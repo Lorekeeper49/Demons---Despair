@@ -65,7 +65,7 @@ class _TitleScreenState extends State<TitleScreen> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 const RandomizedText(text: "Demons", options: titleWords, gradient: LinearGradient(colors: [Colors.black, Colors.red], begin: Alignment.topCenter, end: Alignment.bottomCenter), style: TextStyle(fontSize: 100), textAlign: TextAlign.center),
-                const Text("&", style: TextStyle(fontSize: 25, color: Colors.red, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
+                const Text("&", style: TextStyle(fontSize: 50, color: Colors.red), textAlign: TextAlign.center),
                 const RandomizedText(text: "Despair", options: titleWords, gradient: LinearGradient(colors: [Colors.red, Colors.black], begin: Alignment.topCenter, end: Alignment.bottomCenter), style: TextStyle(fontSize: 100), textAlign: TextAlign.center),
                 const Text("A Tabletop RPG online interface."),
                 const SizedBox(height: 40),

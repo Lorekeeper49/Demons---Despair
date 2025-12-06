@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 import 'dart:math';
+import 'dart:async';
 
-class RandomizedText extends StatelessWidget {
+class RandomizedText extends StatefulWidget {
   final String text;
   final List<String> options;
   final Gradient gradient;
@@ -35,38 +36,89 @@ class RandomizedText extends StatelessWidget {
     this.strutStyle,
     this.textWidthBasis,
     this.textHeightBehavior,
-    this.minimumSwitchTime = 1.0,
-    this.maximumSwitchTime = 10.0,
-    this.minimumSwitchBackTime = 0.25,
-    this.maximumSwitchBackTime = 0.5,
+    this.minimumSwitchTime = 0,
+    this.maximumSwitchTime = 1.5,
+    this.minimumSwitchBackTime = 0,
+    this.maximumSwitchBackTime = 0.15,
   });
+
+  @override
+  State<RandomizedText> createState() => _RandomizedTextState();
+}
+
+class _RandomizedTextState extends State<RandomizedText> {
+  late String _currentText;
+  Timer? _timer;
+  final Random _random = Random();
+  bool _isShowingRandom = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _currentText = widget.text;
+    _scheduleSwitch();
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleSwitch() {
+    _timer?.cancel();
+    
+    final duration = _isShowingRandom
+        ? _getRandomDuration(
+            widget.minimumSwitchBackTime!,
+            widget.maximumSwitchBackTime!,
+          )
+        : _getRandomDuration(
+            widget.minimumSwitchTime!,
+            widget.maximumSwitchTime!,
+          );
+
+    _timer = Timer(duration, () {
+      if (_isShowingRandom) {
+        // Switch back to default text
+        setState(() {
+          _currentText = widget.text;
+          _isShowingRandom = false;
+        });
+      } else {
+        // Switch to random option
+        setState(() {
+          _currentText = widget.options[_random.nextInt(widget.options.length)];
+          _isShowingRandom = true;
+        });
+      }
+      _scheduleSwitch(); // Schedule next switch
+    });
+  }
+
+  Duration _getRandomDuration(double min, double max) {
+    final seconds = _random.nextDouble() * (max - min) + min;
+    return Duration(milliseconds: (seconds * 1000).round());
+  }
 
   @override
   Widget build(BuildContext context) {
     return AnimatedSwitcher(
-      duration: Duration(
-        milliseconds: ((Random().nextDouble() *
-            (maximumSwitchTime! - minimumSwitchTime!) +
-            minimumSwitchTime!)*1000).round(),
-      ),
-      reverseDuration: Duration(
-        milliseconds: ((Random().nextDouble() *
-            (maximumSwitchBackTime! - minimumSwitchBackTime!) +
-            minimumSwitchBackTime!)*1000).round(),
-      ),
+      duration: const Duration(),
       child: GradientText(
-        text: options[Random().nextInt(options.length)],
-        gradient: gradient,
-        style: style,
-        textAlign: textAlign,
-        textDirection: textDirection,
-        softWrap: softWrap,
-        overflow: overflow,
-        maxLines: maxLines,
-        locale: locale,
-        strutStyle: strutStyle,
-        textWidthBasis: textWidthBasis,
-        textHeightBehavior: textHeightBehavior,
+        key: ValueKey(_currentText),
+        text: _currentText,
+        gradient: widget.gradient,
+        style: widget.style,
+        textAlign: widget.textAlign,
+        textDirection: widget.textDirection,
+        softWrap: widget.softWrap,
+        overflow: widget.overflow,
+        maxLines: widget.maxLines,
+        locale: widget.locale,
+        strutStyle: widget.strutStyle,
+        textWidthBasis: widget.textWidthBasis,
+        textHeightBehavior: widget.textHeightBehavior,
       ),
     );
   }
