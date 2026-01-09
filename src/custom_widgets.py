@@ -6,9 +6,10 @@ class RandomizedText(ft.Text):
         self._text = text
         self.others = others
 
-    def update_text(self, text: str):
+    def update_text(self, text:str):
         self._text = text
         self.value = text
+        super().update()
 
     def animate_text(self):
         import random
