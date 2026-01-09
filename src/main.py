@@ -1,10 +1,10 @@
 import flet as ft
-from custom_widgets import RandomizedText
-from CONSTANTS import TITLE_WORDS
+from title import *
+import asyncio
 
 
-def main(page: ft.Page):
-    page.title = "Title Screen"
+async def main(page: ft.Page):
+    page.title = "Demons & Despair"
     page.vertical_alignment = ft.MainAxisAlignment.CENTER
     page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
     page.fonts = {
@@ -12,61 +12,23 @@ def main(page: ft.Page):
     }
     page.bgcolor = "#000000"
 
-    language_dropdown = ft.Row(
-        [
-            ft.Dropdown(
-                width=150,
-                hint_text="Language",
-                options=[
-                    ft.dropdown.Option("English"),
-                    ft.dropdown.Option("日本語"),
-                ],
-            )
-        ],
-        alignment=ft.MainAxisAlignment.END,
-    )
+    def route_change():
+        page.views.clear()
+        
+        match (page.route):
+            case _:
+                page.views.append(TitleScreen(page))
+                page.run_task(demons.animate_text_loop)
+                page.run_task(despair.animate_text_loop)
+        page.update()
 
-    demons = RandomizedText(
-                "Demons", 
-                others=TITLE_WORDS,
-                size=60, color="red",
-                weight="bold",
-                font_family="Cinzel"
-            )
-    
-    despair = RandomizedText(
-                "Despair", 
-                others=TITLE_WORDS,
-                size=60, color="red",
-                weight="bold",
-                font_family="Cinzel"
-            )
+    async def view_pop(view):
+        page.views.pop()
+        top_view = page.views[-1]
+        await page.push_route(top_view.route)
 
-    page.add(
-        language_dropdown,
-        ft.Container(
-            expand=True,
-            content=ft.Column(
-                [
-                    ft.Stack(
-                        [
-                            ft.Text("&", size=120, color="red", opacity=0.5, font_family="Cinzel"),
-                            ft.Column([demons, despair], horizontal_alignment="center", spacing=-25),
-                        ],
-                        alignment=ft.Alignment.CENTER
-                    ),
-                    ft.Container(height=40),
-                    ft.Button("Tables", width=120)
-                ],
-                horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                expand=True,
-            ),
-            alignment=ft.Alignment.CENTER,
-        )
-    )
-
-    page.run_task(demons.animate_text_loop)
-    page.run_task(despair.animate_text_loop)
-
+    page.on_route_change = route_change
+    page.on_view_pop = view_pop
+    route_change()
 
 ft.run(main)
