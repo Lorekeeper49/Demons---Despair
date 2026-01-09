@@ -1,2 +1,0 @@
-final String gameTitle = "Demons & Despair";
-const List<String> titleWords = ["Demons", "Despair", "Divisions", "Death", "Dungeons", "Destiny", "Dragons", "Destruction", "Desperation", "Devastation", "Doom"];
