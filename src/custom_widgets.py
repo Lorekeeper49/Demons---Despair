@@ -1,7 +1,7 @@
 import flet as ft
 
 class RandomizedText(ft.Text):
-    def __init__(self, text: str, others:list[str], **kwargs):
+    def __init__(self, text:str, others:list[str], **kwargs):
         super().__init__(value=text, **kwargs)
         self._text = text
         self.others = others
