@@ -1,6 +1,7 @@
 import flet as ft
-from title import *
 import asyncio
+from title import *
+from tables import *
 
 
 async def main(page: ft.Page):
@@ -16,6 +17,8 @@ async def main(page: ft.Page):
         page.views.clear()
         
         match (page.route):
+            case "/tables":
+                page.views.append(TablesScreen(page))
             case _:
                 page.views.append(TitleScreen(page))
                 page.run_task(demons.animate_text_loop)
