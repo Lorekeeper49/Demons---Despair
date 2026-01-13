@@ -22,7 +22,7 @@ despair = RandomizedText(
 def TitleScreen(page: ft.Page):
     async def access_tables():
         await page.push_route("/tables")
-        
+
     language_dropdown = ft.Row(
         [
             ft.Dropdown(
@@ -46,7 +46,7 @@ def TitleScreen(page: ft.Page):
                     [
                         ft.Stack(
                             [
-                                ft.Text("&", size=120, color="red", opacity=0.5, font_family="Cinzel"),
+                                ft.Text("&", size=120, color="red", opacity=0.5, font_family="Cinzel", offset=ft.Offset(x=0, y=0.03)),
                                 ft.Column([demons, despair], horizontal_alignment="center", spacing=-25),
                             ],
                             alignment=ft.Alignment.CENTER

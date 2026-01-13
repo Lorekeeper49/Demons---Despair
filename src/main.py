@@ -9,7 +9,7 @@ async def main(page: ft.Page):
     page.vertical_alignment = ft.MainAxisAlignment.CENTER
     page.horizontal_alignment = ft.CrossAxisAlignment.CENTER
     page.fonts = {
-        "Cinzel": "/fonts/Cinzel/Cinzel-VariableFont_wght.ttf"
+        "Cinzel": "/fonts/Cinzel.ttf"
     }
     page.bgcolor = "#000000"
 
