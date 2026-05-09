@@ -1,1 +1,1 @@
-flet run
+py src/main.py

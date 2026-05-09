@@ -1,17 +1,20 @@
 import flet as ft
+import flet_audio as fa
+import json
 from custom_widgets import RandomizedText
 from CONSTANTS import TITLE_WORDS
+from modifiables import *
 
 demons = RandomizedText(
-                "Demons", 
+                "Demons",
                 others=TITLE_WORDS,
                 size=60, color="red",
                 weight="bold",
                 font_family="Cinzel"
             )
-    
+
 despair = RandomizedText(
-                "Despair", 
+                "Despair",
                 others=TITLE_WORDS,
                 size=60, color="red",
                 weight="bold",
@@ -20,18 +23,88 @@ despair = RandomizedText(
 
 
 def TitleScreen(page: ft.Page):
-    async def access_tables():
+    async def access_tables(e):
         await page.push_route("/tables")
 
-    language_dropdown = ft.Row(
+    async def access_characters(e):
+        await page.push_route("/characters")
+
+    def close_options(e):
+        options_dialog.open = False
+        page.update()
+
+    def on_music_volume_change(e):
+        bg_music.volume = e.control.value
+        options["music_volume"] = e.control.value
+        with open("options.json", "w") as f:
+            json.dump(options, f)
+        bg_music.update()
+    
+    def on_sound_effects_volume_change(e):
+        options["sound_effects_volume"] = e.control.value
+        with open("options.json", "w") as f:
+            json.dump(options, f)
+    
+    def on_language_change(e):
+        options["language"] = e.control.value
+        with open("options.json", "w") as f:
+            json.dump(options, f)
+
+    options_dialog = ft.AlertDialog(
+        title=ft.Text("Options", font_family="Cinzel", color="red", weight="bold"),
+        bgcolor="#111111",
+        content=ft.Column(
+            [
+                ft.Text("Music Volume", color="white", size=14),
+                ft.Slider(
+                    min=0, max=1, value=options["music_volume"], divisions=20,
+                    active_color="red",
+                    on_change=on_music_volume_change,
+                    width=280,
+                ),
+                ft.Text("Sound Effects Volume", color="white", size=14),
+                ft.Slider(
+                    min=0, max=1, value=options["sound_effects_volume"], divisions=20,
+                    active_color="red",
+                    width=280,
+                    on_change=on_sound_effects_volume_change,
+                ),
+                ft.Container(height=8),
+                ft.Text("Language", color="white", size=14),
+                ft.Dropdown(
+                    width=200,
+                    hint_text="Language",
+                    value=options["language"],
+                    options=[
+                        ft.dropdown.Option("English"),
+                        ft.dropdown.Option("日本語"),
+                    ],
+                    on_select=on_language_change,
+                ),
+            ],
+            tight=True,
+            spacing=4,
+        ),
+        actions=[
+            ft.TextButton(
+                "Close",
+                on_click=close_options,
+                style=ft.ButtonStyle(color="red"),
+            )
+        ],
+    )
+    page.overlay.append(options_dialog)
+
+    def open_options(e):
+        options_dialog.open = True
+        page.update()
+
+    options_button = ft.Row(
         [
-            ft.Dropdown(
-                width=150,
-                hint_text="Language",
-                options=[
-                    ft.dropdown.Option("English"),
-                    ft.dropdown.Option("日本語"),
-                ],
+            ft.TextButton(
+                "Options",
+                on_click=open_options,
+                style=ft.ButtonStyle(color="white"),
             )
         ],
         alignment=ft.MainAxisAlignment.END,
@@ -39,7 +112,7 @@ def TitleScreen(page: ft.Page):
 
     return ft.View(
         [
-            language_dropdown,
+            options_button,
             ft.Container(
                 expand=True,
                 content=ft.Column(
@@ -52,7 +125,14 @@ def TitleScreen(page: ft.Page):
                             alignment=ft.Alignment.CENTER
                         ),
                         ft.Container(height=40),
-                        ft.Button("Tables", width=120, on_click=access_tables),
+                        ft.Row(
+                            [
+                                ft.Button("Tables", width=120, on_click=access_tables),
+                                ft.Button("Characters", width=120, on_click=access_characters),
+                            ],
+                            alignment=ft.MainAxisAlignment.CENTER,
+                            spacing=20,
+                        ),
                     ],
                     horizontal_alignment=ft.CrossAxisAlignment.CENTER,
                     expand=True,

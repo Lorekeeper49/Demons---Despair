@@ -8,7 +8,8 @@ authors = [
     { name = "Lorekeeper49", email = "roakiipaayoku@gmail.com" }
 ]
 dependencies = [
-  "flet>=0.80.1"
+  "flet>=0.80.1",
+  "flet-audio>=0.1.0"
 ]
 
 [dependency-groups]

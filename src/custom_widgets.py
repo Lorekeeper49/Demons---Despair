@@ -1,4 +1,5 @@
 import flet as ft
+import flet_audio as fa
 import asyncio
 import random
 
@@ -33,3 +34,30 @@ class RandomizedText(ft.Text):
     def will_unmount(self):
         self.stop()
         super().will_unmount()
+
+class Music(fa.Audio):
+    def __init__(self, src, loop_start: ft.DurationValue, loop_end: ft.DurationValue, title: str, **kwargs):
+        super().__init__(src=src, **kwargs)
+        self.loop_start = loop_start
+        self.loop_end = loop_end
+        self.title = title
+    
+    async def music_loop(self):
+        while True:
+            try:
+                current = await self.get_current_position()
+                if current.in_milliseconds >= self.loop_end:
+                    # await self.pause()
+                    await self.seek(self.loop_start)
+                    self.update()
+            except:
+                pass
+    
+    def change_music(self, src, title):
+        self.src = src
+        self.title = title
+        self.update()
+    
+    def change_loop(self, loop_start, loop_end):
+        self.loop_start = loop_start
+        self.loop_end = loop_end

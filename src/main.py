@@ -1,7 +1,11 @@
 import flet as ft
+import flet_audio as fa
 import asyncio
+from custom_widgets import Music
+from modifiables import *
 from title import *
 from tables import *
+from characters import *
 
 
 async def main(page: ft.Page):
@@ -13,16 +17,28 @@ async def main(page: ft.Page):
     }
     page.bgcolor = "#000000"
 
+    bg_music = Music(
+        src="/audio/background.mp3",
+        loop_start=29645,
+        loop_end=108002,
+        title="Background Music",
+        volume=options["music_volume"],
+        autoplay=True,
+    )
+
     def route_change():
         page.views.clear()
-        
+
         match (page.route):
             case "/tables":
                 page.views.append(TablesScreen(page))
+            case "/characters":
+                page.views.append(CharactersScreen(page))
             case _:
                 page.views.append(TitleScreen(page))
                 page.run_task(demons.animate_text_loop)
                 page.run_task(despair.animate_text_loop)
+                page.run_task(bg_music.music_loop)
         page.update()
 
     async def view_pop(view):
