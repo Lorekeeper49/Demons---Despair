@@ -53,11 +53,11 @@ class Music(fa.Audio):
             except:
                 pass
     
-    def change_music(self, src, title):
+    def change_music(self, src: str, title: str):
         self.src = src
         self.title = title
         self.update()
     
-    def change_loop(self, loop_start, loop_end):
+    def change_loop(self, loop_start: ft.DurationValue, loop_end: ft.DurationValue):
         self.loop_start = loop_start
         self.loop_end = loop_end

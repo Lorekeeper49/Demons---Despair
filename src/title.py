@@ -1,7 +1,7 @@
 import flet as ft
 import flet_audio as fa
 import json
-from custom_widgets import RandomizedText
+from custom_widgets import RandomizedText, Music
 from CONSTANTS import TITLE_WORDS
 from modifiables import *
 
@@ -22,7 +22,7 @@ despair = RandomizedText(
             )
 
 
-def TitleScreen(page: ft.Page):
+def TitleScreen(page: ft.Page, bg_music: Music):
     async def access_tables(e):
         await page.push_route("/tables")
 
@@ -99,20 +99,26 @@ def TitleScreen(page: ft.Page):
         options_dialog.open = True
         page.update()
 
-    options_button = ft.Row(
+    top_bar = ft.Row(
         [
+            ft.Text(
+                f"♪ {bg_music.title}",
+                color="#888888",
+                size=12,
+                italic=True,
+            ),
             ft.TextButton(
                 "Options",
                 on_click=open_options,
                 style=ft.ButtonStyle(color="white"),
-            )
+            ),
         ],
-        alignment=ft.MainAxisAlignment.END,
+        alignment=ft.MainAxisAlignment.SPACE_BETWEEN,
     )
 
     return ft.View(
         [
-            options_button,
+            top_bar,
             ft.Container(
                 expand=True,
                 content=ft.Column(

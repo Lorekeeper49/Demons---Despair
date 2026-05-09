@@ -19,7 +19,7 @@ async def main(page: ft.Page):
 
     bg_music = Music(
         src="/audio/background.mp3",
-        loop_start=29645,
+        loop_start=29650,
         loop_end=108002,
         title="Background Music",
         volume=options["music_volume"],
@@ -35,7 +35,7 @@ async def main(page: ft.Page):
             case "/characters":
                 page.views.append(CharactersScreen(page))
             case _:
-                page.views.append(TitleScreen(page))
+                page.views.append(TitleScreen(page, bg_music))
                 page.run_task(demons.animate_text_loop)
                 page.run_task(despair.animate_text_loop)
                 page.run_task(bg_music.music_loop)
