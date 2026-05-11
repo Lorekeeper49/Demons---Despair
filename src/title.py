@@ -1,5 +1,6 @@
 import flet as ft
 import flet_audio as fa
+# import flet_video as fv  # uncomment when ready (pip install flet-video)
 import json
 from custom_widgets import RandomizedText, Music
 from CONSTANTS import TITLE_WORDS
@@ -118,32 +119,54 @@ def TitleScreen(page: ft.Page, bg_music: Music):
 
     return ft.View(
         [
-            top_bar,
-            ft.Container(
+            ft.Stack(
+                [
+                    # --- Video background ---
+                    # Place your video at: src/assets/video/background.mp4
+                    # Then uncomment the import at the top and the block below.
+                    # fv.Video(
+                    #     playlist=[fv.VideoMedia("/video/background.mp4")],
+                    #     playlist_mode=fv.PlaylistMode.LOOP,
+                    #     volume=0,
+                    #     autoplay=True,
+                    #     fullscreen=True,
+                    #     muted=True,
+                    # ),
+                    # --- End video background ---
+                    ft.Column(
+                        [
+                            top_bar,
+                            ft.Container(
+                                expand=True,
+                                content=ft.Column(
+                                    [
+                                        ft.Stack(
+                                            [
+                                                ft.Text("&", size=120, color="red", opacity=0.5, font_family="Cinzel", offset=ft.Offset(x=0, y=0.03)),
+                                                ft.Column([demons, despair], horizontal_alignment="center", spacing=-25),
+                                            ],
+                                            alignment=ft.Alignment.CENTER
+                                        ),
+                                        ft.Container(height=40),
+                                        ft.Row(
+                                            [
+                                                ft.Button("Tables", width=120, on_click=access_tables),
+                                                ft.Button("Characters", width=120, on_click=access_characters),
+                                            ],
+                                            alignment=ft.MainAxisAlignment.CENTER,
+                                            spacing=20,
+                                        ),
+                                    ],
+                                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
+                                    expand=True,
+                                ),
+                                alignment=ft.Alignment.CENTER,
+                            ),
+                        ],
+                        expand=True,
+                    ),
+                ],
                 expand=True,
-                content=ft.Column(
-                    [
-                        ft.Stack(
-                            [
-                                ft.Text("&", size=120, color="red", opacity=0.5, font_family="Cinzel", offset=ft.Offset(x=0, y=0.03)),
-                                ft.Column([demons, despair], horizontal_alignment="center", spacing=-25),
-                            ],
-                            alignment=ft.Alignment.CENTER
-                        ),
-                        ft.Container(height=40),
-                        ft.Row(
-                            [
-                                ft.Button("Tables", width=120, on_click=access_tables),
-                                ft.Button("Characters", width=120, on_click=access_characters),
-                            ],
-                            alignment=ft.MainAxisAlignment.CENTER,
-                            spacing=20,
-                        ),
-                    ],
-                    horizontal_alignment=ft.CrossAxisAlignment.CENTER,
-                    expand=True,
-                ),
-                alignment=ft.Alignment.CENTER,
             )
         ],
         "/"

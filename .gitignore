@@ -163,5 +163,5 @@ cython_debug/
 storage/
 
 .claude
-
+.vscode
 options.json

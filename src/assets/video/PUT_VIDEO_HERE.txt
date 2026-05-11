@@ -1,0 +1,7 @@
+Place your background video file here as:
+
+    background.mp4
+
+Then in title.py:
+  1. Uncomment: # import flet_video as fv
+  2. Uncomment the fv.Video(...) block inside the Stack
