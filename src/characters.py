@@ -3,6 +3,7 @@ from custom_widgets import *
 import random
 import json
 import pickle
+from modifiables import *
 
 characters: list[DemonCharacter] = []
 
@@ -27,12 +28,7 @@ def CharactersScreen(page: ft.Page):
             return [], None  # No save yet
         except Exception as e:
             # Show your warning message
-            error_msg = (
-                "Couldn't load your characters from your save file, possibly due to "
-                "a change in character structure or other unknown reasons. Please "
-                "be sure to export your characters to JSON to have them backed up. "
-                "The import option is available in the 'Add Character' menu."
-            )
+            error_msg = (t("error_loading_characters"))
             return [], error_msg  # Start fresh with warning
     
     characters, warning_msg = load_or_initialize_characters()
@@ -41,7 +37,7 @@ def CharactersScreen(page: ft.Page):
             title=ft.Text("Warning"),
             content=ft.Text(warning_msg),
             actions=[
-                ft.TextButton("OK")
+                ft.TextButton(t("OK"))
             ]
         ))
 

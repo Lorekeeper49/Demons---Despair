@@ -50,20 +50,21 @@ def TitleScreen(page: ft.Page, bg_music: Music):
         options["language"] = e.control.value
         with open("options.json", "w") as f:
             json.dump(options, f)
+        page.go(page.route)  # Rebuild the view so all strings update
 
     options_dialog = ft.AlertDialog(
-        title=ft.Text("Options", font_family="Cinzel", color="red", weight="bold"),
+        title=ft.Text(t("options"), font_family="Cinzel", color="red", weight="bold"),
         bgcolor="#111111",
         content=ft.Column(
             [
-                ft.Text("Music Volume", color="white", size=14),
+                ft.Text(t("music_volume"), color="white", size=14),
                 ft.Slider(
                     min=0, max=1, value=options["music_volume"], divisions=20,
                     active_color="red",
                     on_change=on_music_volume_change,
                     width=280,
                 ),
-                ft.Text("Sound Effects Volume", color="white", size=14),
+                ft.Text(t("sound_effects_volume"), color="white", size=14),
                 ft.Slider(
                     min=0, max=1, value=options["sound_effects_volume"], divisions=20,
                     active_color="red",
@@ -71,14 +72,13 @@ def TitleScreen(page: ft.Page, bg_music: Music):
                     on_change=on_sound_effects_volume_change,
                 ),
                 ft.Container(height=8),
-                ft.Text("Language", color="white", size=14),
+                ft.Text(t("language"), color="white", size=14),
                 ft.Dropdown(
                     width=200,
-                    hint_text="Language",
+                    hint_text=t("language"),
                     value=options["language"],
                     options=[
-                        ft.dropdown.Option("English"),
-                        ft.dropdown.Option("日本語"),
+                        ft.dropdown.Option(language) for language in get_language_options()
                     ],
                     on_select=on_language_change,
                 ),
@@ -88,7 +88,7 @@ def TitleScreen(page: ft.Page, bg_music: Music):
         ),
         actions=[
             ft.TextButton(
-                "Close",
+                t("close"),
                 on_click=close_options,
                 style=ft.ButtonStyle(color="red"),
             )
@@ -109,7 +109,7 @@ def TitleScreen(page: ft.Page, bg_music: Music):
                 italic=True,
             ),
             ft.TextButton(
-                "Options",
+                t("options"),
                 on_click=open_options,
                 style=ft.ButtonStyle(color="white"),
             ),
@@ -150,8 +150,8 @@ def TitleScreen(page: ft.Page, bg_music: Music):
                                         ft.Container(height=40),
                                         ft.Row(
                                             [
-                                                ft.Button("Tables", width=120, on_click=access_tables),
-                                                ft.Button("Characters", width=120, on_click=access_characters),
+                                                ft.Button(t("tables"), width=120, on_click=access_tables),
+                                                ft.Button(t("characters"), width=120, on_click=access_characters),
                                             ],
                                             alignment=ft.MainAxisAlignment.CENTER,
                                             spacing=20,
