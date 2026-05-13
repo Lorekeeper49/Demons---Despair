@@ -1,6 +1,10 @@
 import json
+from pathlib import Path
+
+_TRANSLATIONS_FILE = Path(__file__).parent.parent / "translations.json"
 
 page_subroute:str = "" # might need this, but not sure yet
+selected_character = None  # set before pushing /character_detail
 
 options = {
     "music_volume": 0.5,
@@ -14,19 +18,13 @@ try:
 except:
     pass
 
+with open(_TRANSLATIONS_FILE, "r", encoding="utf-8") as _f:
+    TRANSLATIONS: dict = json.load(_f)
 
 def t(key: str) -> str:
-    """Return the translated string for the current language.
-    Falls back to English if the key is missing in the selected language."""
-    TRANSLATIONS = {}
-    with open("translations.json", "r", encoding="utf-8") as f:
-        TRANSLATIONS = json.load(f)
     lang = options.get("language", "English")
     lang_table = TRANSLATIONS.get(lang, TRANSLATIONS["English"])
     return lang_table.get(key, TRANSLATIONS["English"].get(key, key))
 
-def get_language_options():
-    TRANSLATIONS = {}
-    with open("translations.json", "r", encoding="utf-8") as f:
-        TRANSLATIONS = json.load(f)
+def get_language_options() -> list[str]:
     return list(TRANSLATIONS.keys())

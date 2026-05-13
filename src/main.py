@@ -34,6 +34,10 @@ async def main(page: ft.Page):
                 page.views.append(TablesScreen(page))
             case "/characters":
                 page.views.append(CharactersScreen(page))
+            case "/character_detail":
+                page.views.append(CharacterDetailScreen(page))
+            case "/character_creator":
+                page.views.append(CharacterCreatorScreen(page))
             case _:
                 page.views.append(TitleScreen(page, bg_music))
                 page.run_task(demons.animate_text_loop)

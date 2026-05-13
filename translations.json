@@ -4,12 +4,25 @@
         "characters":               "Characters",
         "options":                  "Options",
         "close":                    "Close",
-  
+        "error":                    "Error",
         "music_volume":             "Music Volume",
         "sound_effects_volume":     "Sound Effects Volume",
         "language":                 "Language",
-        "OK":                       "OK",
-        "error_loading_characters": "Couldn't load your characters from your save file, possibly due to\na change in character structure or other unknown reasons. Please\nbe sure to export your characters to JSON to have them backed up.\nThe import option is available in the 'Add Character' menu."
+        "ok":                       "OK",
+        "error_loading_characters": "Couldn't load your characters from your save file, possibly due to\na change in character structure or other unknown reasons. Please\nbe sure to export your characters to JSON to have them backed up.\nThe import option is available in the 'Add Character' menu.",
+        "lan_username":             "Username",
+        "lan_message_hint":         "Type a message...",
+        "lan_connecting":           "Starting...",
+        "lan_connected":            "Broadcasting on port {port}",
+        "lan_error":                "Could not start — {error}",
+        "autosave_warning":         "Your characters are automatically saved every time you add/remove a character or edit a character's information.  However, any time the app updates, loading your save could fail.  It is recommended that you export your characters to ensure they are backed up.",
+        "select_character_file":    "Select a character file",
+        "cancel":                   "Cancel",
+        "add_character":            "Add Character",
+        "remove_character":         "Remove Character",
+        "import_from_file":         "Import from file",
+        "export_to_file":           "Export to file",
+        "character_creator":        "Character Creator"
     },
 
     "日本語": {
@@ -17,11 +30,24 @@
         "characters":               "キャラクター",
         "options":                  "オプション",
         "close":                    "閉じる",
-  
+        "error":                    "エラー",
         "music_volume":             "音楽の音量",
         "sound_effects_volume":     "効果音の音量",
         "language":                 "言語",
-        "OK":                       "OK",
-        "error_loading_characters": "セーブデータからキャラクターを読み込めませんでした。\nキャラクターの構造が変更されたか、その他の不明な理由による可能性があります。\nバックアップとして、必ずキャラクターをJSON形式でエクスポートして下さい。\nインポート機能は「キャラクターを追加」メニューから利用できます。"
+        "ok":                       "オーケー",
+        "error_loading_characters": "セーブデータからキャラクターを読み込めませんでした。\nキャラクターの構造が変更されたか、その他の不明な理由による可能性があります。\nバックアップとして、必ずキャラクターをJSON形式でエクスポートして下さい。\nインポート機能は「キャラクターを追加」メニューから利用できます。",
+        "lan_username":             "ユーザー名",
+        "lan_message_hint":         "メッセージを入力...",
+        "lan_connecting":           "接続中...",
+        "lan_connected":            "ポート {port} でブロードキャスト中",
+        "lan_error":                "起動できません — {error}",
+        "autosave_warning":         "キャラクターを追加/削除したり、キャラクターの情報を編集したりするたびに、キャラクターは自動的に保存されます。ただし、アプリが更新されるたびに、保存の読み込みが失敗する可能性があります。キャラクターがバックアップされていることを確認するために、キャラクターをエクスポートすることをお勧めします。",
+        "select_character_file":    "キャラクターファイルを選択",
+        "cancel":                   "キャンセル",
+        "add_character":            "キャラクターを追加",
+        "remove_character":         "キャラクターを削除",
+        "import_from_file":         "ファイルからインポート",
+        "export_to_file":           "ファイルにエクスポート",
+        "character_creator":        "キャラクター作成者"
     }
 }
