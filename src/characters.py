@@ -162,7 +162,7 @@ def CharactersScreen(page: ft.Page):
                 [
                     icon_widget,
                     ft.Text(
-                        character.names[options["language"]],
+                        character.names.get(options["language"], character.names[character.names.keys()[0]]),
                         size=13,
                         weight="bold",
                         color="white",
@@ -298,7 +298,7 @@ def CharacterDetailScreen(page: ft.Page):
                                 on_click=go_back,
                             ),
                             ft.Text(
-                                character.names[options["language"]] if character else "—",
+                                character.names.get(options["language"], character.names[character.names.keys()[0]]) if character else "—",
                                 size=28,
                                 weight="bold",
                                 color="red",
