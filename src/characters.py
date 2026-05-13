@@ -162,7 +162,7 @@ def CharactersScreen(page: ft.Page):
                 [
                     icon_widget,
                     ft.Text(
-                        character.name,
+                        character.names[options["language"]],
                         size=13,
                         weight="bold",
                         color="white",
@@ -298,7 +298,7 @@ def CharacterDetailScreen(page: ft.Page):
                                 on_click=go_back,
                             ),
                             ft.Text(
-                                character.name if character else "—",
+                                character.names[options["language"]] if character else "—",
                                 size=28,
                                 weight="bold",
                                 color="red",
@@ -363,8 +363,8 @@ def CharacterCreatorScreen(page: ft.Page):
 # ── Game data classes ──────────────────────────────────────────────────────────
 
 class DemonCharacter:
-    def __init__(self, name: str, species: str, background: str, appearance: str, *, health: int, strength: int, defense: int, dexterity: int, technique: int, support: int, constitution: int, intelligence: int, wisdom: int, charisma: int, proficencies: dict[str, int], image: str = None, icon: str = None, theme_song: Music = None, actions: list = [], health_exp: int = 0, strength_exp: int = 0, defense_exp: int = 0, dexterity_exp: int = 0, technique_exp: int = 0, support_exp: int = 0, constitution_exp: int = 0, intelligence_exp: int = 0, wisdom_exp: int = 0, charisma_exp: int = 0, locker: list = [], attachments: dict = {}, credits: int = 0):
-        self.name = name
+    def __init__(self, names: dict[str, str], species: str, background: str, appearance: str, *, health: int, strength: int, defense: int, dexterity: int, technique: int, support: int, constitution: int, intelligence: int, wisdom: int, charisma: int, proficencies: dict[str, int], image: str = None, icon: str = None, theme_song: Music = None, actions: list = [], health_exp: int = 0, strength_exp: int = 0, defense_exp: int = 0, dexterity_exp: int = 0, technique_exp: int = 0, support_exp: int = 0, constitution_exp: int = 0, intelligence_exp: int = 0, wisdom_exp: int = 0, charisma_exp: int = 0, locker: list = [], attachments: dict = {}, credits: int = 0):
+        self.names = names
         self.species = species
         self.background = background
         self.appearance = appearance
