@@ -18,11 +18,10 @@ async def main(page: ft.Page):
     page.bgcolor = "#000000"
 
     bg_music = Music(
-        src="/audio/background.mp3",
+        src="background",
         loop_start=29650,
         loop_end=108002,
         title="Background Music",
-        volume=options["music_volume"],
         autoplay=True,
     )
 

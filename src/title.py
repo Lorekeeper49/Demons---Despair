@@ -2,7 +2,7 @@ import flet as ft
 import flet_audio as fa
 # import flet_video as fv  # uncomment when ready (pip install flet-video)
 import json
-from custom_widgets import RandomizedText, Music
+from custom_widgets import *
 from CONSTANTS import TITLE_WORDS
 from modifiables import *
 
@@ -33,18 +33,6 @@ def TitleScreen(page: ft.Page, bg_music: Music):
     def close_options(e):
         options_dialog.open = False
         page.update()
-
-    def on_music_volume_change(e):
-        bg_music.volume = e.control.value
-        options["music_volume"] = e.control.value
-        with open("options.json", "w") as f:
-            json.dump(options, f)
-        bg_music.update()
-    
-    def on_sound_effects_volume_change(e):
-        options["sound_effects_volume"] = e.control.value
-        with open("options.json", "w") as f:
-            json.dump(options, f)
     
     def on_language_change(e):
         options["language"] = e.control.value
@@ -70,6 +58,13 @@ def TitleScreen(page: ft.Page, bg_music: Music):
                     active_color="red",
                     width=280,
                     on_change=on_sound_effects_volume_change,
+                ),
+                ft.Text(t("voice_volume"), color="white", size=14),
+                ft.Slider(
+                    min=0, max=1, value=options["voice_volume"], divisions=20,
+                    active_color="red",
+                    width=280,
+                    on_change=on_voice_volume_change,
                 ),
                 ft.Container(height=8),
                 ft.Text(t("language"), color="white", size=14),

@@ -4,6 +4,7 @@ import asyncio
 import random
 import json
 from pathlib import Path
+from modifiables import *
 
 class RandomizedText(ft.Text):
     def __init__(self, text:str, others:list[str], *, start_min=0.5, start_max=3.0, end_min=0.1, end_max=0.3, **kwargs):
@@ -58,15 +59,37 @@ def resolve_audio(name: str, audio_type: str) -> str:
     )
 
 class Sound(fa.Audio):
-    def __init__(self, src, *args, **kwargs):
-        super().__init__(src=resolve_audio(src, "sounds"), *args, **kwargs)
+    def __init__(self, src, volume: float = 1.0, *args, **kwargs):
+        super().__init__(src=resolve_audio(src, "sounds"), *args, volume=volume*options["sound_effects_volume"], **kwargs)
+        self.true_volume = volume
+        sound_effects.append(self)
+    
+    def change_volume(self, volume: float):
+        self.true_volume = volume
+        self.volume = volume*options["sound_effects_volume"]
+        self.update()
+    
+    def change_volume_options(self):
+        self.volume = self.true_volume*options["sound_effects_volume"]
+        self.update()
+
+sound_effects = []
+    
+def on_sound_effects_volume_change(e):
+    options["sound_effects_volume"] = e.control.value
+    for sound in sound_effects:
+        sound.change_volume_options()
+    with open("options.json", "w") as f:
+        json.dump(options, f)
 
 class Music(fa.Audio):
-    def __init__(self, src, loop_start: ft.DurationValue, loop_end: ft.DurationValue, title: str, *args, **kwargs):
-        super().__init__(src=resolve_audio(src, "music"), *args, **kwargs)
+    def __init__(self, src, loop_start: ft.DurationValue, loop_end: ft.DurationValue, title: str, volume: float = 1.0, *args, **kwargs):
+        super().__init__(src=resolve_audio(src, "music"), *args, volume=volume*options["music_volume"], **kwargs)
         self.loop_start = loop_start
         self.loop_end = loop_end
         self.title = title
+        self.true_volume = volume
+        BGMs.append(self)
     
     async def music_loop(self):
         while True:
@@ -87,7 +110,24 @@ class Music(fa.Audio):
     def change_loop(self, loop_start: ft.DurationValue, loop_end: ft.DurationValue):
         self.loop_start = loop_start
         self.loop_end = loop_end
+    
+    def change_volume(self, volume: float):
+        self.true_volume = volume
+        self.volume = volume*options["music_volume"]
+        self.update()
+    
+    def change_volume_options(self):
+        self.volume = self.true_volume*options["music_volume"]
+        self.update()
 
+BGMs = []
+
+def on_music_volume_change(e):
+    options["music_volume"] = e.control.value
+    for music in BGMs:
+        music.change_volume_options()
+    with open("options.json", "w") as f:
+        json.dump(options, f)
 
 class Voice(fa.Audio):
     """Audio control that drives a subtitle ft.Text from a .srt or .json file.
@@ -125,13 +165,15 @@ class Voice(fa.Audio):
         src: str,
         subtitle_text: ft.Text,
         title: str = "",
+        volume: float = 1.0,
         *args,
         **kwargs,
     ):
-        super().__init__(src=resolve_audio(src, "voicelines"), *args, **kwargs)
+        super().__init__(src=resolve_audio(src, "voicelines"), *args, volume=volume*options["voice_volume"], **kwargs)
         self.title = title
         self.subtitle_file = self._resolve_subtitle(src)
         self.subtitle_text = subtitle_text
+        self.true_volume = volume
         # List of (start_ms, end_ms, text) once loaded
         self._subtitles: list[tuple[int, int, str]] = []
         self._loaded = False
@@ -232,6 +274,14 @@ class Voice(fa.Audio):
         self.subtitle_text.update()
         self.update()
 
+voicelines = []
+
+def on_voice_volume_change(e):
+    options["voice_volume"] = e.control.value
+    for voice in voicelines:
+        voice.change_volume_options()
+    with open("options.json", "w") as f:
+        json.dump(options, f)
 
 # ── Voice singleton ────────────────────────────────────────────────────────────
 
