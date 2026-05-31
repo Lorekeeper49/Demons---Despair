@@ -193,29 +193,9 @@ def CharactersScreen(page: ft.Page):
             ink_color="#ff000022",
         )
 
-    translated_label = t("characters")
-    english_label = "CHARACTERS"
-    show_translation = translated_label.upper() != english_label
-
     header = ft.Row(
         [
-            ft.Text(
-                english_label,
-                size=34,
-                weight="bold",
-                color="red",
-                font_family="Cinzel",
-            ),
-            *(
-                [ft.Text(
-                    translated_label,
-                    size=16,
-                    color="#444444",
-                    italic=True,
-                    font_family="Cinzel",
-                )]
-                if show_translation else []
-            ),
+            RandomizedText("CHARACTERS", ["CLUSTERS"], page=page, spans=[ft.TextSpan(t("characters"), style=ft.TextStyle(size=16, color="#ff000084"))], size=34, font_family="Cinzel", color="red", weight="bold")
         ],
         vertical_alignment=ft.CrossAxisAlignment.END,
         spacing=12,
@@ -280,36 +260,277 @@ def CharactersScreen(page: ft.Page):
 
 # ── Character detail screen ────────────────────────────────────────────────────
 
+_DETAIL_TABS = ["overview", "stats", "skills", "actions", "locker"]
+
 def CharacterDetailScreen(page: ft.Page):
     character: DemonCharacter = modifiables.selected_character
 
+    # ── Helpers ────────────────────────────────────────────────────────────────
+
+    lang = options.get("language", "English")
+    keys = list(character.names.keys()) if character else []
+    char_name = character.names.get(lang, character.names[keys[0]] if keys else "—") if character else "—"
+
+    active = modifiables.page_subroute if modifiables.page_subroute in _DETAIL_TABS else "overview"
+
+    def get_locked() -> list:
+        return list(getattr(character, "locked_tabs", []))
+
+    def set_locked(locked: list):
+        object.__setattr__(character, "locked_tabs", locked)
+        save_characters()
+
+    def is_locked(tab: str) -> bool:
+        return tab in get_locked()
+
+    # ── Navigation ─────────────────────────────────────────────────────────────
+
     async def go_back(e):
+        modifiables.page_subroute = ""
         await page.push_route("/characters")
+
+    def make_switch(tab: str):
+        async def handler(e):
+            modifiables.page_subroute = tab
+            await page.push_route("/character_detail")
+        return handler
+
+    async def toggle_lock(e):
+        locked = get_locked()
+        if active in locked:
+            locked.remove(active)
+        else:
+            locked.append(active)
+        set_locked(locked)
+        await page.push_route("/character_detail")
+
+    # ── Tab bar ────────────────────────────────────────────────────────────────
+
+    def make_tab(tab: str) -> ft.Control:
+        locked    = is_locked(tab)
+        is_active = tab == active
+        return ft.Container(
+            content=ft.Row(
+                [
+                    ft.Text(
+                        t(tab),
+                        size=13,
+                        color="white" if is_active else ("#555555" if locked else "#aaaaaa"),
+                        weight="bold" if is_active else None,
+                    ),
+                    # Active tab: live lock-toggle button
+                    ft.IconButton(
+                        icon=ft.Icons.LOCK if locked else ft.Icons.LOCK_OPEN,
+                        icon_color="#888888",
+                        icon_size=14,
+                        tooltip=t("unlock_tab") if locked else t("lock_tab"),
+                        on_click=toggle_lock,
+                        style=ft.ButtonStyle(padding=ft.Padding(4, 0, 4, 0)),
+                    ) if is_active else (
+                        # Inactive locked tab: static lock icon
+                        ft.Icon(ft.Icons.LOCK, size=13, color="#444444") if locked else
+                        ft.Container(width=0)
+                    ),
+                ],
+                spacing=2,
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                tight=True,
+            ),
+            on_click=None if locked else make_switch(tab),
+            bgcolor="#1e1e1e" if is_active else "transparent",
+            border_radius=6,
+            border=ft.border.all(1, "#333333") if is_active else None,
+            padding=ft.Padding(12, 6, 8 if is_active else 12, 6),
+        )
+
+    tab_bar = ft.Container(
+        content=ft.Row(
+            [make_tab(tab) for tab in _DETAIL_TABS],
+            scroll=ft.ScrollMode.ADAPTIVE,
+            spacing=6,
+        ),
+        padding=ft.Padding(12, 0, 12, 8),
+        border=ft.border.only(bottom=ft.BorderSide(1, "#2a2a2a")),
+    )
+
+    # ── Content via match ──────────────────────────────────────────────────────
+
+    def _section(label: str, value: str) -> ft.Column:
+        return ft.Column(
+            [
+                ft.Text(label.upper(), size=10, color="#555555", weight="bold", font_family="Cinzel"),
+                ft.Text(value or "—", size=14, color="white"),
+            ],
+            spacing=2, tight=True,
+        )
+
+    def _stat_row(label: str, value: int, exp: int, current: int = None) -> ft.Control:
+        progress = min(exp / value, 1.0) if value > 0 else 0.0
+        value_text = f"{current}/{value}" if current is not None else str(value)
+        return ft.Container(
+            content=ft.Row(
+                [
+                    ft.Text(label, size=13, color="white", width=130),
+                    ft.Text(value_text, size=13, color="red", weight="bold", width=52),
+                    ft.ProgressBar(value=progress, width=120, color="red", bgcolor="#2a2a2a", border_radius=4),
+                    ft.Text(f"{exp}/{value}", size=10, color="#555555", width=60, text_align=ft.TextAlign.RIGHT),
+                ],
+                vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                spacing=8,
+            ),
+            padding=ft.Padding(0, 6, 0, 6),
+        )
+
+    content: ft.Control
+
+    match modifiables.page_subroute:
+        case "stats":
+            c = character
+            content = ft.Column(
+                [
+                    _stat_row(t("health"),       c.max_health,   c.health_exp,       current=c.health),
+                    _stat_row(t("strength"),     c.strength,     c.strength_exp),
+                    _stat_row(t("defense"),      c.defense,      c.defense_exp),
+                    _stat_row(t("dexterity"),    c.dexterity,    c.dexterity_exp),
+                    _stat_row(t("technique"),    c.technique,    c.technique_exp),
+                    _stat_row(t("support"),      c.support,      c.support_exp),
+                    _stat_row(t("constitution"), c.constitution, c.constitution_exp),
+                    _stat_row(t("intelligence"), c.intelligence, c.intelligence_exp),
+                    _stat_row(t("wisdom"),       c.wisdom,       c.wisdom_exp),
+                    _stat_row(t("charisma"),     c.charisma,     c.charisma_exp),
+                ],
+                scroll=ft.ScrollMode.ADAPTIVE, spacing=0,
+            )
+
+        case "skills":
+            profs = getattr(character, "proficencies", {}) or {}
+            rows = [
+                ft.Container(
+                    content=ft.Row(
+                        [
+                            ft.Text(skill, size=13, color="white", expand=True),
+                            ft.Text(str(rank), size=13, color="red", weight="bold"),
+                        ],
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    bgcolor="#111111",
+                    border=ft.border.all(1, "#2a2a2a"),
+                    border_radius=8,
+                    padding=ft.Padding(14, 10, 14, 10),
+                )
+                for skill, rank in profs.items()
+            ]
+            content = ft.Column(
+                rows if rows else [ft.Text(t("no_skills"), color="#555555", italic=True)],
+                scroll=ft.ScrollMode.ADAPTIVE, spacing=8,
+            )
+
+        case "actions":
+            actions = [a for a in getattr(character, "actions", []) if isinstance(a, Action)]
+            cards = [
+                ft.Container(
+                    content=ft.Column(
+                        [
+                            ft.Text(a.name, size=14, weight="bold", color="white"),
+                            ft.Text(a.description, size=12, color="#888888"),
+                            ft.Row(
+                                [
+                                    ft.Text(f"×{a.multiplier}", size=11, color="#aaaaaa"),
+                                    ft.Text(f"+{a.modifier}", size=11, color="#aaaaaa"),
+                                    ft.Text(f"{t('cost')}: {a.cost}AP", size=11, color="#aaaaaa"),
+                                    ft.Text(f"{t('range')}: {a.range}", size=11, color="#aaaaaa"),
+                                    *([] if not a.aoe else [ft.Text(f"AoE: {a.aoe}", size=11, color="#aaaaaa")]),
+                                ],
+                                spacing=12, wrap=True,
+                            ),
+                        ],
+                        spacing=4, tight=True,
+                    ),
+                    bgcolor="#111111",
+                    border=ft.border.all(1, "#2a2a2a"),
+                    border_radius=8,
+                    padding=ft.Padding(14, 12, 14, 12),
+                )
+                for a in actions
+            ]
+            content = ft.Column(
+                cards if cards else [ft.Text(t("no_actions"), color="#555555", italic=True)],
+                scroll=ft.ScrollMode.ADAPTIVE, spacing=8,
+            )
+
+        case "locker":
+            items = [i for i in getattr(character, "locker", []) if isinstance(i, Item)]
+            rows = [
+                ft.Container(
+                    content=ft.Row(
+                        [
+                            ft.Column(
+                                [
+                                    ft.Text(i.name, size=13, weight="bold", color="white"),
+                                    ft.Text(i.description, size=11, color="#888888"),
+                                ],
+                                spacing=2, tight=True, expand=True,
+                            ),
+                            ft.Text(f"{i.value}¢", size=12, color="#aaaaaa"),
+                        ],
+                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                    ),
+                    bgcolor="#111111",
+                    border=ft.border.all(1, "#2a2a2a"),
+                    border_radius=8,
+                    padding=ft.Padding(14, 10, 14, 10),
+                )
+                for i in items
+            ]
+            content = ft.Column(
+                rows if rows else [ft.Text(t("empty_locker"), color="#555555", italic=True)],
+                scroll=ft.ScrollMode.ADAPTIVE, spacing=8,
+            )
+
+        case _:  # overview
+            image_widget = (
+                ft.Image(src=character.image, width=120, height=120,
+                         fit=ft.ImageFit.COVER, border_radius=ft.BorderRadius(8, 8, 8, 8))
+                if getattr(character, "image", None) else
+                ft.Container(
+                    content=ft.Icon(ft.Icons.PERSON, size=60, color="#555555"),
+                    width=120, height=120, bgcolor="#1e1e1e", border_radius=8,
+                    alignment=ft.Alignment.CENTER,
+                )
+            )
+            content = ft.Column(
+                [
+                    ft.Row([image_widget], alignment=ft.MainAxisAlignment.CENTER),
+                    ft.Container(height=16),
+                    _section(t("species"),    getattr(character, "species", "")),
+                    ft.Container(height=12),
+                    _section(t("background"), getattr(character, "background", "")),
+                    ft.Container(height=12),
+                    _section(t("appearance"), getattr(character, "appearance", "")),
+                ],
+                scroll=ft.ScrollMode.ADAPTIVE, spacing=0,
+            )
+
+    # ── View ───────────────────────────────────────────────────────────────────
 
     return ft.View(
         [
             ft.Column(
                 [
-                    ft.Row(
-                        [
-                            ft.IconButton(
-                                ft.Icons.ARROW_BACK,
-                                icon_color="white",
-                                on_click=go_back,
-                            ),
-                            ft.Text(
-                                character.names.get(options["language"], character.names[character.names.keys()[0]]) if character else "—",
-                                size=28,
-                                weight="bold",
-                                color="red",
-                                font_family="Cinzel",
-                            ),
-                        ],
-                        vertical_alignment=ft.CrossAxisAlignment.CENTER,
-                        spacing=8,
+                    ft.Container(
+                        content=ft.Row(
+                            [
+                                ft.IconButton(ft.Icons.ARROW_BACK, icon_color="white", on_click=go_back),
+                                ft.Text(char_name, size=26, weight="bold", color="red",
+                                        font_family="Cinzel", expand=True),
+                            ],
+                            vertical_alignment=ft.CrossAxisAlignment.CENTER,
+                            spacing=4,
+                        ),
+                        padding=ft.Padding(8, 8, 16, 8),
                     ),
-                    ft.Divider(height=1, color="#2a2a2a"),
-                    ft.Text("TODO: Implement character detail view", color="#555555", italic=True),
+                    tab_bar,
+                    ft.Container(content=content, expand=True, padding=ft.Padding(16, 12, 16, 12)),
                 ],
                 expand=True,
                 spacing=0,
@@ -480,8 +701,11 @@ class Action:
             percent = damage / 100.0
             if target.ally:
                 total_damage = -(user.support * percent * self.multiplier)
+                target.increase_stat("health", -total_damage)
+                user.increase_stat("support", -total_damage)
             else:
                 total_damage = user.strength * percent * self.multiplier
+                user.increase_stat("strength", total_damage)
             target.health -= total_damage
 
 
