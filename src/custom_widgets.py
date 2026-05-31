@@ -7,8 +7,8 @@ from pathlib import Path
 from modifiables import *
 
 class RandomizedText(ft.Text):
-    def __init__(self, text:str, others:list[str], *, start_min=0.5, start_max=3.0, end_min=0.1, end_max=0.3, **kwargs):
-        super().__init__(value=text, **kwargs)
+    def __init__(self, text:str, others:list[str], *args, page: ft.Page = None, start_min=0.5, start_max=3.0, end_min=0.1, end_max=0.3, **kwargs):
+        super().__init__(value=text, *args, **kwargs)
         self.original_text = text
         self.others = others
         self.running = False
@@ -16,6 +16,8 @@ class RandomizedText(ft.Text):
         self.start_max = start_max
         self.end_min = end_min
         self.end_max = end_max
+        if page:
+            page.run_task(self.animate_text_loop)
 
     async def animate_text_loop(self):
         self.running = True
@@ -79,8 +81,8 @@ def on_sound_effects_volume_change(e):
     options["sound_effects_volume"] = e.control.value
     for sound in sound_effects:
         sound.change_volume_options()
-    with open("options.json", "w") as f:
-        json.dump(options, f)
+    with open("options.json", "w", encoding="utf-8") as f:
+        json.dump(options, f, ensure_ascii=False, indent=4)
 
 class Music(fa.Audio):
     def __init__(self, src, loop_start: ft.DurationValue, loop_end: ft.DurationValue, title: str, volume: float = 1.0, *args, **kwargs):
@@ -126,8 +128,8 @@ def on_music_volume_change(e):
     options["music_volume"] = e.control.value
     for music in BGMs:
         music.change_volume_options()
-    with open("options.json", "w") as f:
-        json.dump(options, f)
+    with open("options.json", "w", encoding="utf-8") as f:
+        json.dump(options, f, ensure_ascii=False, indent=4)
 
 class Voice(fa.Audio):
     """Audio control that drives a subtitle ft.Text from a .srt or .json file.
@@ -280,8 +282,8 @@ def on_voice_volume_change(e):
     options["voice_volume"] = e.control.value
     for voice in voicelines:
         voice.change_volume_options()
-    with open("options.json", "w") as f:
-        json.dump(options, f)
+    with open("options.json", "w", encoding="utf-8") as f:
+        json.dump(options, f, ensure_ascii=False, indent=4)
 
 # ── Voice singleton ────────────────────────────────────────────────────────────
 

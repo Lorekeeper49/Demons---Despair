@@ -36,12 +36,12 @@ def TitleScreen(page: ft.Page, bg_music: Music):
     
     def on_language_change(e):
         options["language"] = e.control.value
-        with open("options.json", "w") as f:
-            json.dump(options, f)
-        page.go(page.route)  # Rebuild the view so all strings update
+        with open("options.json", "w", encoding="utf-8") as f:
+            json.dump(options, f, ensure_ascii=False, indent=4)
+        # page.go(page.route)  # Rebuild the view so all strings update
 
     options_dialog = ft.AlertDialog(
-        title=ft.Text(t("options"), font_family="Cinzel", color="red", weight="bold"),
+        title=RandomizedText("OPTIONS", ["OBJECTS"], page=page, spans=[ft.TextSpan(t("options"), style=ft.TextStyle(size=15, color="#ff000084"))], font_family="Cinzel", color="red", weight="bold"),
         bgcolor="#111111",
         content=ft.Column(
             [

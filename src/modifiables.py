@@ -9,11 +9,12 @@ selected_character = None  # set before pushing /character_detail
 options = {
     "music_volume": 0.5,
     "sound_effects_volume": 0.5,
+    "voice_volume": 0.5,
     "language": "English",
 }
 
 try:
-    with open("options.json", "r") as f:
+    with open("options.json", "r", encoding="utf-8") as f:
         options = json.load(f)
 except:
     pass
