@@ -38,7 +38,7 @@ def TitleScreen(page: ft.Page, bg_music: Music):
         options["language"] = e.control.value
         with open("options.json", "w", encoding="utf-8") as f:
             json.dump(options, f, ensure_ascii=False, indent=4)
-        # page.go(page.route)  # Rebuild the view so all strings update
+        # page.go(page.route)  # Rebuild the view so all strings update.  Commented because this doesn't fricking work!
 
     options_dialog = ft.AlertDialog(
         title=RandomizedText("OPTIONS", ["OBJECTS"], page=page, spans=[ft.TextSpan(t("options"), style=ft.TextStyle(size=15, color="#ff000084"))], font_family="Cinzel", color="red", weight="bold"),
