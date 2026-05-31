@@ -195,7 +195,7 @@ def CharactersScreen(page: ft.Page):
 
     header = ft.Row(
         [
-            RandomizedText("CHARACTERS", ["CLUSTERS"], page=page, spans=[ft.TextSpan(t("characters"), style=ft.TextStyle(size=16, color="#ff000084"))], size=34, font_family="Cinzel", color="red", weight="bold")
+            RandomizedText("CHARACTERS", ["CLUSTERS", "CREATIONS"], page=page, spans=[ft.TextSpan(t("characters"), style=ft.TextStyle(size=16, color="#ff000084"))], size=34, font_family="Cinzel", color="red", weight="bold")
         ],
         vertical_alignment=ft.CrossAxisAlignment.END,
         spacing=12,
