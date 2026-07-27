@@ -1,0 +1,173 @@
+import json
+import asyncio
+from pathlib import Path
+from nicegui import ui
+
+import desktop.state as state
+from core.i18n import options, t
+from core.models import DemonCharacter
+from core.store import characters, load_characters, save_characters
+from desktop.theme import apply_global_styles
+
+
+def _char_name(character: DemonCharacter) -> str:
+    lang = options.get("language", "English")
+    keys = list(character.names.keys())
+    return character.names.get(lang, character.names[keys[0]] if keys else "—")
+
+
+@ui.page("/characters")
+def characters_page() -> None:
+    apply_global_styles()
+    ui.query("body").style("margin: 0;")
+
+    err = load_characters()
+    if err:
+        ui.notify(t("error_loading_characters"), type="negative")
+
+    grid_container = ui.element("div")
+
+    # ── Add-character dialog ──────────────────────────────────────────────────────
+
+    def open_add_dialog() -> None:
+        with ui.dialog() as add_dialog, ui.card().style(
+            "background: #111111; border: 1px solid #333; min-width: 300px; padding: 20px;"
+        ):
+            ui.label(t("add_character")).classes("cinzel text-red-accent").style(
+                "font-size: 18px; font-weight: bold; margin-bottom: 16px;"
+            )
+
+            def import_json() -> None:
+                add_dialog.close()
+                _pick_and_import(grid_container)
+
+            def go_creator() -> None:
+                add_dialog.close()
+                ui.navigate.to("/character_creator")
+
+            with ui.column().style("gap: 10px; width: 100%;"):
+                _choice_btn("upload", t("import_from_file"), import_json)
+                _choice_btn("edit_note", t("character_creator"), go_creator)
+
+            ui.element("div").style("height: 8px;")
+            ui.button(t("cancel"), on_click=add_dialog.close).classes("dnd-btn-ghost").style(
+                "width: 100%; color: #888; font-size: 13px;"
+            )
+
+        add_dialog.open()
+
+    # ── Top bar ───────────────────────────────────────────────────────────────────
+
+    with ui.row().classes("w-full items-center justify-between").style(
+        "padding: 8px 16px 8px 16px; border-bottom: 1px solid #2a2a2a;"
+    ):
+        with ui.row().classes("items-end gap-3"):
+            ui.label("CHARACTERS").classes("cinzel").style(
+                "font-size: 28px; color: #cc2222; font-weight: 900; letter-spacing: 0.1em;"
+            )
+            ui.label(t("characters")).style(
+                "font-size: 14px; color: rgba(255,0,0,0.4); margin-bottom: 3px;"
+            )
+
+        ui.button(icon="person_add", on_click=open_add_dialog).props("flat round").style(
+            "color: white;"
+        ).tooltip(t("add_character"))
+
+    # ── Grid ─────────────────────────────────────────────────────────────────────
+
+    with ui.scroll_area().style("flex: 1; padding: 16px;"):
+        with grid_container:
+            _rebuild_grid(grid_container)
+
+    # ── Autosave warning ─────────────────────────────────────────────────────────
+
+    ui.label(t("autosave_warning")).style(
+        "color: rgba(255,255,255,0.2); font-size: 11px; font-style: italic;"
+        "text-align: center; padding: 8px 16px 12px;"
+    )
+
+
+def _choice_btn(icon_name: str, label: str, on_click) -> None:
+    with ui.element("div").classes("dnd-card-dark").style(
+        "padding: 14px 16px; cursor: pointer; display: flex; align-items: center; gap: 12px;"
+    ).on("click", on_click):
+        ui.icon(icon_name).style("color: white; font-size: 20px;")
+        ui.label(label).style("color: white; font-size: 14px; font-weight: bold;")
+
+
+def _rebuild_grid(container: ui.element) -> None:
+    container.clear()
+    with container:
+        with ui.element("div").style(
+            "display: grid;"
+            "grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));"
+            "gap: 12px;"
+        ):
+            for char in characters:
+                _make_card(char)
+
+
+def _make_card(character: DemonCharacter) -> None:
+    def open_char():
+        state.selected_character = character
+        state.page_subroute = ""
+        ui.navigate.to("/character_detail")
+
+    with ui.element("div").classes("dnd-card").style(
+        "padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column;"
+        "align-items: center; gap: 6px; transition: border-color 0.15s;"
+    ).on("click", open_char).on(
+        "mouseenter", lambda e: e.sender.style("border-color: #cc2222;")
+    ).on(
+        "mouseleave", lambda e: e.sender.style("border-color: #2a2a2a;")
+    ):
+        if getattr(character, "icon", None):
+            ui.image(character.icon).style(
+                "width: 64px; height: 64px; object-fit: cover; border-radius: 6px;"
+            )
+        else:
+            with ui.element("div").style(
+                "width: 64px; height: 64px; background: #1e1e1e; border-radius: 6px;"
+                "display: flex; align-items: center; justify-content: center;"
+            ):
+                ui.icon("person").style("color: #555; font-size: 36px;")
+
+        ui.label(_char_name(character)).style(
+            "color: white; font-size: 13px; font-weight: bold;"
+            "text-align: center; max-width: 126px;"
+            "white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+        )
+        ui.label(getattr(character, "species", "")).style(
+            "color: #888; font-size: 11px; font-style: italic; text-align: center;"
+            "max-width: 126px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+        )
+
+
+def _pick_and_import(grid_container: ui.element) -> None:
+    """Open a native file dialog and import a character JSON."""
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        path = filedialog.askopenfilename(
+            title=t("select_character_file"),
+            filetypes=[("JSON files", "*.json")],
+        )
+        root.destroy()
+    except Exception:
+        ui.notify(t("error"), type="negative")
+        return
+
+    if not path:
+        return
+
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        stem = Path(path).stem
+        character = DemonCharacter(**data, file_id=stem)
+        _rebuild_grid(grid_container)
+    except Exception as exc:
+        ui.notify(f"{t('error')}: {exc}", type="negative")

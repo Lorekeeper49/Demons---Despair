@@ -8,20 +8,18 @@ authors = [
     { name = "Lorekeeper49", email = "roakiipaayoku@gmail.com" }
 ]
 dependencies = [
-  "flet>=0.80.1",
-  "flet-audio>=0.1.0"
+  "nicegui>=1.4.0",
+  "pywebview>=4.0",
 ]
 
 [dependency-groups]
 dev = [
-  "flet[all]>=0.80.1",
+  "nicegui[native]>=1.4.0",
 ]
 
-[tool.flet]
-org = "com.mycompany"
-product = "dnd"
-company = "Flet"
-copyright = "Copyright (C) 2026 by Flet"
+[tool.nicegui]
+# Package with: nicegui-pack --onefile --name "Demons and Despair" src/desktop/main.py
+# Or: pyinstaller --onefile --name "Demons and Despair" src/desktop/main.py
 
-[tool.flet.app]
-path = "src"
+[project.scripts]
+demons-and-despair = "desktop.main:main"

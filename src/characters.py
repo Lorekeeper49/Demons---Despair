@@ -1,10 +1,14 @@
 import flet as ft
 from custom_widgets import *
 import random
+import re
 import json
 import pickle
 import modifiables
 from modifiables import *
+
+# remove on release:
+from test_data import test_character
 
 characters: list[DemonCharacter] = []
 
@@ -18,7 +22,7 @@ def CharactersScreen(page: ft.Page):
     global characters
 
     def export_character(character: DemonCharacter):
-        with open(f"characters/{character.name}.json", "w") as f:
+        with open(f"characters/{character.file_id}.json", "w") as f:
             json.dump(dict(character), f, indent=4)
 
     def load_or_initialize_characters():
@@ -47,11 +51,12 @@ def CharactersScreen(page: ft.Page):
         page.update()
         if not e.files:
             return
-        path = e.files[0].path
+        path: str = e.files[0].path
+        path = path.replace("\\", "/")
         try:
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
-            character = DemonCharacter(**data)
+            character = DemonCharacter(**data, file_id=path[path.rfind("/"):path.rfind(".")])
             grid.controls.append(make_card(character))
             grid.update()
         except Exception as ex:
@@ -584,8 +589,9 @@ def CharacterCreatorScreen(page: ft.Page):
 # ── Game data classes ──────────────────────────────────────────────────────────
 
 class DemonCharacter:
-    def __init__(self, names: dict[str, str], species: str, background: str, appearance: str, *, health: int, strength: int, defense: int, dexterity: int, technique: int, support: int, constitution: int, intelligence: int, wisdom: int, charisma: int, proficencies: dict[str, int], image: str = None, icon: str = None, theme_song: Music = None, actions: list = [], health_exp: int = 0, strength_exp: int = 0, defense_exp: int = 0, dexterity_exp: int = 0, technique_exp: int = 0, support_exp: int = 0, constitution_exp: int = 0, intelligence_exp: int = 0, wisdom_exp: int = 0, charisma_exp: int = 0, locker: list = [], attachments: dict = {}, credits: int = 0):
+    def __init__(self, names: dict[str, str], species: str, background: str, appearance: str, *, health: int, strength: int, defense: int, dexterity: int, technique: int, support: int, constitution: int, intelligence: int, wisdom: int, charisma: int, proficencies: list[str], proficiency_bonus: int, image: str = None, icon: str = None, theme_song: Music = None, actions: list = [], health_exp: int = 0, strength_exp: int = 0, defense_exp: int = 0, dexterity_exp: int = 0, technique_exp: int = 0, support_exp: int = 0, constitution_exp: int = 0, intelligence_exp: int = 0, wisdom_exp: int = 0, charisma_exp: int = 0, locker: list = [], attachments: dict = {}, credits: int = 0, file_id: str = None):
         self.names = names
+        self.file_id = file_id or re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", self.names["English"].lower().replace(" ", "_"))
         self.species = species
         self.background = background
         self.appearance = appearance
@@ -611,6 +617,7 @@ class DemonCharacter:
         self.charisma = charisma
         self.charisma_exp = charisma_exp
         self.proficencies = proficencies
+        self.proficency_bonus = proficiency_bonus
         self.image = image
         self.icon = icon
         self.theme_song = theme_song
@@ -650,7 +657,7 @@ class DemonCharacter:
         yield from r.items()
     
     def __setattr__(self, name, value):
-        setattr(self, name, value)
+        object.__setattr__(self, name, value)
         save_characters()
 
     def increase_stat(self, stat: str, amount: int):

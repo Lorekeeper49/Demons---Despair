@@ -1,0 +1,55 @@
+"""Global CSS and styling helpers for the NiceGUI desktop app."""
+from nicegui import ui
+
+
+def apply_global_styles() -> None:
+    ui.add_head_html("""
+    <style>
+        @font-face {
+            font-family: 'Cinzel';
+            src: url('/assets/fonts/Cinzel.woff2') format('woff2'),
+                 url('/assets/fonts/Cinzel.ttf')   format('truetype');
+        }
+
+        body, .q-page {
+            background-color: #000000 !important;
+            color: #ffffff !important;
+        }
+
+        .nicegui-content { background: #000000 !important; }
+
+        /* Scrollbar */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: #000; }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 3px; }
+
+        /* Reusable classes */
+        .cinzel         { font-family: 'Cinzel', serif !important; }
+        .dnd-card       { background: #111111; border: 1px solid #2a2a2a; border-radius: 8px; }
+        .dnd-card-dark  { background: #1e1e1e; border: 1px solid #333333; border-radius: 8px; }
+        .text-dim       { color: #888888 !important; }
+        .text-dimmer    { color: #555555 !important; }
+        .text-red-accent{ color: #cc2222 !important; }
+
+        /* Tab active indicator */
+        .tab-active { background: #1e1e1e; border: 1px solid #333; border-radius: 6px; }
+
+        /* Stat bar */
+        .stat-bar { height: 6px; border-radius: 3px; background: #2a2a2a; }
+        .stat-bar-fill { height: 100%; border-radius: 3px; background: #cc2222; }
+
+        /* Buttons */
+        .dnd-btn {
+            background: #1e1e1e !important;
+            color: white !important;
+            border: 1px solid #333 !important;
+            border-radius: 6px !important;
+        }
+        .dnd-btn:hover { border-color: #cc2222 !important; }
+        .dnd-btn-ghost {
+            background: transparent !important;
+            color: #888888 !important;
+            border: none !important;
+        }
+    </style>
+    """)

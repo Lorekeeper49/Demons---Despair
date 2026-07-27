@@ -1,0 +1,235 @@
+import asyncio
+from nicegui import ui
+
+import desktop.state as state
+from core.i18n import options, t
+from core.models import DemonCharacter, Action, Item
+from core.store import save_characters
+from desktop.theme import apply_global_styles
+
+_DETAIL_TABS = ["overview", "stats", "skills", "actions", "locker"]
+
+
+@ui.page("/character_detail")
+def character_detail_page() -> None:
+    apply_global_styles()
+    ui.query("body").style("margin: 0;")
+
+    character: DemonCharacter = state.selected_character
+    if character is None:
+        ui.label(t("no_character_selected")).style("color: #888; padding: 32px;")
+        ui.button(t("back"), on_click=lambda: ui.navigate.to("/characters")).classes("dnd-btn")
+        return
+
+    lang = options.get("language", "English")
+    keys = list(character.names.keys())
+    char_name = character.names.get(lang, character.names[keys[0]] if keys else "—")
+
+    active = state.page_subroute if state.page_subroute in _DETAIL_TABS else "overview"
+
+    # ── Lock helpers ──────────────────────────────────────────────────────────────
+
+    def get_locked() -> list:
+        return list(getattr(character, "locked_tabs", []))
+
+    def is_locked(tab: str) -> bool:
+        return tab in get_locked()
+
+    def toggle_lock(tab: str) -> None:
+        locked = get_locked()
+        if tab in locked:
+            locked.remove(tab)
+        else:
+            locked.append(tab)
+        object.__setattr__(character, "locked_tabs", locked)
+        save_characters()
+        # Re-render the tab bar
+        tab_bar_ref.refresh()
+
+    # ── Top bar ───────────────────────────────────────────────────────────────────
+
+    with ui.row().classes("w-full items-center").style(
+        "padding: 8px 16px 8px 8px; gap: 4px;"
+    ):
+        ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/characters")).props(
+            "flat round"
+        ).style("color: white;")
+        ui.label(char_name).classes("cinzel").style(
+            "font-size: 22px; font-weight: bold; color: #cc2222; flex: 1;"
+        )
+
+    # ── Tab bar ───────────────────────────────────────────────────────────────────
+
+    @ui.refreshable
+    def tab_bar_ref() -> None:
+        with ui.row().style(
+            "padding: 0 12px 8px; gap: 6px; border-bottom: 1px solid #2a2a2a;"
+            "overflow-x: auto; flex-wrap: nowrap;"
+        ):
+            for tab in _DETAIL_TABS:
+                _make_tab(tab, active, is_locked, toggle_lock)
+
+    tab_bar_ref()
+
+    # ── Tab content panel ─────────────────────────────────────────────────────────
+
+    with ui.scroll_area().style("flex: 1; padding: 16px 16px;"):
+        _render_content(active, character)
+
+
+def _make_tab(tab: str, active: str, is_locked_fn, toggle_lock_fn) -> None:
+    locked    = is_locked_fn(tab)
+    is_active = tab == active
+
+    base_style = (
+        "padding: 6px 8px 6px 12px; border-radius: 6px; cursor: pointer;"
+        "display: flex; align-items: center; gap: 4px; white-space: nowrap;"
+    )
+    if is_active:
+        base_style += "background: #1e1e1e; border: 1px solid #333;"
+    else:
+        base_style += "background: transparent;"
+
+    def on_tab_click() -> None:
+        if locked:
+            return
+        state.page_subroute = tab
+        ui.navigate.to("/character_detail")
+
+    with ui.element("div").style(base_style).on("click", on_tab_click):
+        text_color = "white" if is_active else ("#555" if locked else "#aaa")
+        ui.label(t(tab)).style(
+            f"color: {text_color}; font-size: 13px;"
+            + (" font-weight: bold;" if is_active else "")
+        )
+        if locked:
+            ui.icon("lock").style("color: #444; font-size: 14px;")
+        elif is_active:
+            icon_label = "lock_open"
+            ui.button(icon=icon_label, on_click=lambda t=tab: toggle_lock_fn(t)).props(
+                "flat round dense"
+            ).style("color: #888; font-size: 14px; width: 20px; height: 20px;").tooltip(
+                t("lock_tab")
+            )
+
+
+def _render_content(active: str, character: DemonCharacter) -> None:
+    match active:
+        case "stats":
+            _render_stats(character)
+        case "skills":
+            _render_skills(character)
+        case "actions":
+            _render_actions(character)
+        case "locker":
+            _render_locker(character)
+        case _:
+            _render_overview(character)
+
+
+# ── Content renderers ─────────────────────────────────────────────────────────────
+
+def _section(label: str, value: str) -> None:
+    with ui.column().style("gap: 2px; margin-bottom: 12px;"):
+        ui.label(label.upper()).style(
+            "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif;"
+        )
+        ui.label(value or "—").style("color: white; font-size: 14px;")
+
+
+def _stat_row(label: str, value: int, exp: int, current: int | None = None) -> None:
+    progress = min(exp / value, 1.0) if value > 0 else 0.0
+    val_text = f"{current}/{value}" if current is not None else str(value)
+
+    with ui.element("div").style(
+        "display: flex; align-items: center; gap: 8px;"
+        "padding: 6px 0; border-bottom: 1px solid #111;"
+    ):
+        ui.label(label).style("color: white; font-size: 13px; width: 130px; flex-shrink: 0;")
+        ui.label(val_text).style("color: #cc2222; font-weight: bold; font-size: 13px; width: 52px;")
+        with ui.element("div").classes("stat-bar").style("flex: 1;"):
+            ui.element("div").classes("stat-bar-fill").style(f"width: {progress*100:.1f}%;")
+        ui.label(f"{exp}/{value}").style("color: #555; font-size: 10px; width: 60px; text-align: right;")
+
+
+def _render_overview(character: DemonCharacter) -> None:
+    with ui.column().classes("items-center").style("gap: 0; width: 100%;"):
+        if getattr(character, "image", None):
+            ui.image(character.image).style(
+                "width: 120px; height: 120px; object-fit: cover; border-radius: 8px;"
+            )
+        else:
+            with ui.element("div").style(
+                "width: 120px; height: 120px; background: #1e1e1e; border-radius: 8px;"
+                "display: flex; align-items: center; justify-content: center;"
+            ):
+                ui.icon("person").style("color: #555; font-size: 56px;")
+
+        ui.element("div").style("height: 16px;")
+
+    _section(t("species"),    getattr(character, "species", ""))
+    _section(t("background"), getattr(character, "background", ""))
+    _section(t("appearance"), getattr(character, "appearance", ""))
+
+
+def _render_stats(character: DemonCharacter) -> None:
+    c = character
+    _stat_row(t("health"),       c.max_health,   c.health_exp,       current=c.health)
+    _stat_row(t("strength"),     c.strength,     c.strength_exp)
+    _stat_row(t("defense"),      c.defense,      c.defense_exp)
+    _stat_row(t("dexterity"),    c.dexterity,    c.dexterity_exp)
+    _stat_row(t("technique"),    c.technique,    c.technique_exp)
+    _stat_row(t("support"),      c.support,      c.support_exp)
+    _stat_row(t("constitution"), c.constitution, c.constitution_exp)
+    _stat_row(t("intelligence"), c.intelligence, c.intelligence_exp)
+    _stat_row(t("wisdom"),       c.wisdom,       c.wisdom_exp)
+    _stat_row(t("charisma"),     c.charisma,     c.charisma_exp)
+
+
+def _render_skills(character: DemonCharacter) -> None:
+    profs = getattr(character, "proficencies", []) or []
+    if not profs:
+        ui.label(t("no_skills")).style("color: #555; font-style: italic;")
+        return
+    for skill in profs:
+        with ui.element("div").classes("dnd-card").style(
+            "display: flex; align-items: center; padding: 10px 14px; margin-bottom: 8px;"
+        ):
+            ui.label(skill).style("color: white; font-size: 13px; flex: 1;")
+
+
+def _render_actions(character: DemonCharacter) -> None:
+    actions = [a for a in getattr(character, "actions", []) if isinstance(a, Action)]
+    if not actions:
+        ui.label(t("no_actions")).style("color: #555; font-style: italic;")
+        return
+    for a in actions:
+        with ui.element("div").classes("dnd-card").style(
+            "padding: 12px 14px; margin-bottom: 8px;"
+        ):
+            ui.label(a.name).style("color: white; font-size: 14px; font-weight: bold;")
+            ui.label(a.description).style("color: #888; font-size: 12px; margin-top: 4px;")
+            with ui.row().style("gap: 12px; flex-wrap: wrap; margin-top: 6px;"):
+                for badge in [
+                    f"×{a.multiplier}",
+                    f"+{a.modifier}",
+                    f"{t('cost')}: {a.cost}AP",
+                    f"{t('range')}: {a.range}",
+                    *([] if not a.aoe else [f"AoE: {a.aoe}"]),
+                ]:
+                    ui.label(badge).style("color: #aaa; font-size: 11px;")
+
+
+def _render_locker(character: DemonCharacter) -> None:
+    items = [i for i in getattr(character, "locker", []) if isinstance(i, Item)]
+    if not items:
+        ui.label(t("empty_locker")).style("color: #555; font-style: italic;")
+        return
+    for item in items:
+        with ui.element("div").classes("dnd-card").style(
+            "display: flex; align-items: center; padding: 10px 14px; margin-bottom: 8px;"
+        ):
+            with ui.column().style("gap: 2px; flex: 1;"):
+                ui.label(item.name).style("color: white; font-size: 13px; font-weight: bold;")
+                ui.label(item.description).style("color: #888; font-size: 11px;")
+            ui.label(f"{item.value}¢").style("color: #aaa; font-size: 12px;")

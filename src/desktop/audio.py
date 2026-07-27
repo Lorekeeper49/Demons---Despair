@@ -1,0 +1,305 @@
+"""
+Desktop audio — four singleton HTML5 channels controlled via JavaScript.
+
+Channels
+--------
+bg-music  : looping background music  (change_music / start_music)
+ambience  : looping ambient track     (change_ambience / start_ambience)
+sfx       : one-shot sound effect     (play_sfx)
+voice     : one-shot voice line       (play_voice, optional subtitle sync)
+
+All loop points are in seconds as floats.
+Add all four elements to a page with setup_audio_elements().
+"""
+from __future__ import annotations
+
+import asyncio
+from nicegui import ui, Client
+
+from core.audio import resolve_audio, resolve_subtitle, load_subtitles
+from core.i18n import options
+import desktop.state as state
+
+
+# ── URL helpers ───────────────────────────────────────────────────────────────
+
+def _audio_url(src: str, audio_type: str) -> str:
+    try:
+        path = resolve_audio(src, audio_type)
+        return f"/audio/{audio_type}/{path.name}"
+    except FileNotFoundError:
+        return f"/audio/{audio_type}/{src}.mp3"
+
+def music_url(src: str)    -> str: return _audio_url(src, "music")
+def ambience_url(src: str) -> str: return _audio_url(src, "ambience")
+def sfx_url(src: str)      -> str: return _audio_url(src, "sounds")
+def voice_url(src: str)    -> str: return _audio_url(src, "voicelines")
+
+
+# ── Page setup ────────────────────────────────────────────────────────────────
+
+def setup_audio_elements() -> None:
+    """
+    Inject all four audio channel elements into the current page.
+    Call once near the top of each page handler that needs audio.
+    """
+    m = state.current_music
+    a = state.current_ambience
+    ui.add_body_html(
+        f'<audio id="bg-music" src="{music_url(m.src) if m.src else ""}"'
+        f' preload="auto"  style="display:none"></audio>'
+        f'<audio id="ambience"  src="{ambience_url(a.src) if a.src else ""}"'
+        f' preload="none" style="display:none"></audio>'
+        f'<audio id="voice"     src=""'
+        f' preload="none" style="display:none"></audio>'
+        f'<audio id="sfx"       src=""'
+        f' preload="none" style="display:none"></audio>'
+    )
+
+
+# ── Internal: generic looping JS ─────────────────────────────────────────────
+
+def _loop_js(elem_id: str, loop_start: float, loop_end: float, volume: float, src_url: str = "") -> str:
+    """
+    (Re-)attach a custom loop handler on the named element.
+    Optionally swap the src first. Loop points in seconds.
+    """
+    load_block = f"a.src = '{src_url}'; a.load();" if src_url else ""
+    return f"""
+    (function() {{
+        var a = document.getElementById('{elem_id}');
+        if (!a) return;
+        a.volume = {volume:.3f};
+        {load_block}
+        if (a._loopHandler) a.removeEventListener('timeupdate', a._loopHandler);
+        a._loopHandler = function() {{
+            if (a.currentTime >= {loop_end:.3f}) a.currentTime = {loop_start:.3f};
+        }};
+        a.addEventListener('timeupdate', a._loopHandler);
+        if (a.paused) a.play().catch(function(){{}});
+    }})();
+    """
+
+
+def _set_volume_js(elem_id: str, volume: float) -> str:
+    return (
+        f"(function(){{"
+        f"var a=document.getElementById('{elem_id}');"
+        f"if(a) a.volume={volume:.3f};"
+        f"}})();"
+    )
+
+
+def _stop_js(elem_id: str) -> str:
+    return (
+        f"(function(){{"
+        f"var a=document.getElementById('{elem_id}');"
+        f"if(a){{a.pause();a.currentTime=0;}}"
+        f"}})();"
+    )
+
+
+# ── Music ─────────────────────────────────────────────────────────────────────
+
+async def start_music(client: Client) -> None:
+    """Start the current music track (call after page load)."""
+    m = state.current_music
+    vol = options.get("music_volume", 0.5)
+    await client.run_javascript(
+        f"document.getElementById('bg-music').play().catch(function(){{}});"
+        + _loop_js("bg-music", m.loop_start, m.loop_end, vol)
+    )
+
+
+async def change_music(
+    client: Client,
+    src: str,
+    loop_start: float,
+    loop_end: float,
+    title: str = "",
+) -> None:
+    """Swap the background music track at runtime."""
+    state.current_music.src = src
+    state.current_music.loop_start = loop_start
+    state.current_music.loop_end = loop_end
+    if title:
+        state.current_music.title = title
+    vol = options.get("music_volume", 0.5)
+    await client.run_javascript(
+        _loop_js("bg-music", loop_start, loop_end, vol, src_url=music_url(src))
+    )
+
+
+async def stop_music(client: Client) -> None:
+    await client.run_javascript(_stop_js("bg-music"))
+
+
+async def set_music_volume(client: Client, volume: float) -> None:
+    options["music_volume"] = volume
+    await client.run_javascript(_set_volume_js("bg-music", volume))
+
+
+# ── Ambience ──────────────────────────────────────────────────────────────────
+
+async def start_ambience(client: Client) -> None:
+    """Start the current ambience track."""
+    a = state.current_ambience
+    if not a.src:
+        return
+    vol = options.get("ambience_volume", 0.5)
+    await client.run_javascript(
+        f"document.getElementById('ambience').play().catch(function(){{}});"
+        + _loop_js("ambience", a.loop_start, a.loop_end, vol)
+    )
+
+
+async def change_ambience(
+    client: Client,
+    src: str,
+    loop_start: float,
+    loop_end: float,
+    title: str = "",
+) -> None:
+    """Swap the ambience track at runtime."""
+    state.current_ambience.src = src
+    state.current_ambience.loop_start = loop_start
+    state.current_ambience.loop_end = loop_end
+    if title:
+        state.current_ambience.title = title
+    vol = options.get("ambience_volume", 0.5)
+    await client.run_javascript(
+        _loop_js("ambience", loop_start, loop_end, vol, src_url=ambience_url(src))
+    )
+
+
+async def stop_ambience(client: Client) -> None:
+    await client.run_javascript(_stop_js("ambience"))
+
+
+async def set_ambience_volume(client: Client, volume: float) -> None:
+    options["ambience_volume"] = volume
+    await client.run_javascript(_set_volume_js("ambience", volume))
+
+
+# ── SFX ───────────────────────────────────────────────────────────────────────
+
+async def play_sfx(client: Client, src: str) -> None:
+    """Play a one-shot sound effect. Interrupts any currently playing SFX."""
+    url = sfx_url(src)
+    vol = options.get("sound_effects_volume", 0.5)
+    await client.run_javascript(f"""
+    (function() {{
+        var a = document.getElementById('sfx');
+        if (!a) return;
+        if (a._loopHandler) {{ a.removeEventListener('timeupdate', a._loopHandler); a._loopHandler = null; }}
+        a.src = '{url}';
+        a.volume = {vol:.3f};
+        a.load();
+        a.play().catch(function(){{}});
+    }})();
+    """)
+
+
+# ── Voice ─────────────────────────────────────────────────────────────────────
+
+_voice_timer: ui.timer | None = None
+
+
+async def play_voice(
+    client: Client,
+    src: str,
+    subtitle_el: ui.element | None = None,
+) -> None:
+    """
+    Play a one-shot voice line (non-looping). Interrupts any current voice.
+
+    If subtitle_el is provided it must be a NiceGUI container element. The
+    function builds a name / divider / text structure inside it and updates
+    the text every 50 ms while the audio plays:
+
+        Speaker Name
+        ────────────
+        What's said
+
+    Subtitle file is auto-detected by filename (.srt preferred, .json fallback).
+    Times are in seconds (floats) in both formats.
+    """
+    global _voice_timer
+
+    await stop_voice(client)
+
+    url = voice_url(src)
+    vol = options.get("voice_volume", 0.5)
+    await client.run_javascript(f"""
+    (function() {{
+        var a = document.getElementById('voice');
+        if (!a) return;
+        a.src = '{url}';
+        a.volume = {vol:.3f};
+        a.load();
+        a.play().catch(function(){{}});
+    }})();
+    """)
+
+    if subtitle_el is None:
+        return
+
+    sub_path = resolve_subtitle(src, "voicelines")
+    subtitles = load_subtitles(sub_path) if sub_path else []
+
+    # Build the fixed structure once; update text values each tick.
+    subtitle_el.clear()
+    subtitle_el.set_visibility(False)
+    with subtitle_el:
+        name_label = ui.label("").style(
+            "color: white; font-weight: bold; font-size: 14px; font-family: 'Cinzel', serif;"
+        )
+        ui.separator().style("border-color: rgba(255,255,255,0.6); margin: 4px 0;")
+        text_label = ui.label("").style("color: #dddddd; font-size: 13px;")
+
+    async def _tick() -> None:
+        global _voice_timer
+        try:
+            result = await client.run_javascript(
+                "(function(){"
+                " var a=document.getElementById('voice');"
+                " return [a.currentTime, !a.paused];"
+                "})()"
+            )
+            pos_s, playing = result
+        except Exception:
+            return
+
+        if not playing:
+            subtitle_el.set_visibility(False)
+            if _voice_timer is not None:
+                _voice_timer.cancel()
+                _voice_timer = None
+            return
+
+        current = next(
+            (s for s in subtitles if s["start"] <= pos_s <= s["end"]),
+            None,
+        )
+        if current:
+            name_label.text = current["label"]
+            text_label.text = current["text"]
+            subtitle_el.set_visibility(True)
+        else:
+            subtitle_el.set_visibility(False)
+
+    _voice_timer = ui.timer(0.05, _tick)
+
+
+async def stop_voice(client: Client) -> None:
+    """Stop voice playback and cancel any subtitle timer."""
+    global _voice_timer
+    if _voice_timer is not None:
+        _voice_timer.cancel()
+        _voice_timer = None
+    await client.run_javascript(_stop_js("voice"))
+
+
+async def set_voice_volume(client: Client, volume: float) -> None:
+    options["voice_volume"] = volume
+    await client.run_javascript(_set_volume_js("voice", volume))
