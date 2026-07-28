@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+from enum import IntEnum
+from typing import Iterator
+
+
+class SquareType(IntEnum):
+    """
+    Terrain type for each cell in a Grid.
+
+    To add a new type, append a value here — nothing else changes.
+
+    0 is reserved for EMPTY (void / off-map) and is never rendered.
+    All positive values are renderable terrain.
+    """
+    EMPTY     = 0   # void / off-map — cell exists in the array but isn't part of the map
+    DEFAULT   = 1   # standard traversable terrain
+    DIFFICULT = 2   # costs extra movement to enter
+    DANGEROUS = 3   # deals damage or a penalty on entry
+
+
+class Grid:
+    """
+    A 2D grid of SquareType cells backed by a list of rows.
+
+    Quick-access patterns::
+
+        grid[row][col]          # read via __getitem__
+        grid.get(row, col)      # same, but bounds-checked
+        grid.set(row, col, t)   # write a single cell
+
+    Cells default to SquareType.DEFAULT on construction unless overridden.
+    """
+
+    def __init__(
+        self,
+        rows: int,
+        cols: int,
+        default: SquareType | int = SquareType.DEFAULT,
+    ) -> None:
+        self.rows = rows
+        self.cols = cols
+        fill = SquareType(default)
+        self._cells: list[list[SquareType]] = [
+            [fill] * cols for _ in range(rows)
+        ]
+
+    # ── Single-cell access ────────────────────────────────────────────────────
+
+    def get(self, row: int, col: int) -> SquareType:
+        if not (0 <= row < self.rows and 0 <= col < self.cols):
+            raise IndexError(f"({row}, {col}) out of bounds for {self}")
+        return self._cells[row][col]
+
+    def set(self, row: int, col: int, square_type: SquareType | int) -> None:
+        if not (0 <= row < self.rows and 0 <= col < self.cols):
+            raise IndexError(f"({row}, {col}) out of bounds for {self}")
+        self._cells[row][col] = SquareType(square_type)
+
+    def __getitem__(self, row: int) -> list[SquareType]:
+        """Allow grid[row][col] read access."""
+        return self._cells[row]
+
+    # ── Bulk operations ───────────────────────────────────────────────────────
+
+    def fill(self, square_type: SquareType | int) -> None:
+        """Fill every cell with the same type."""
+        t = SquareType(square_type)
+        for row in self._cells:
+            for i in range(self.cols):
+                row[i] = t
+
+    def fill_rect(
+        self,
+        r1: int, c1: int,
+        r2: int, c2: int,
+        square_type: SquareType | int,
+    ) -> None:
+        """Fill a rectangular region (bounds inclusive)."""
+        t = SquareType(square_type)
+        for r in range(r1, r2 + 1):
+            for c in range(c1, c2 + 1):
+                self._cells[r][c] = t
+
+    # ── Iteration ─────────────────────────────────────────────────────────────
+
+    def iter_cells(self) -> Iterator[tuple[int, int, SquareType]]:
+        """Yield (row, col, type) for every cell."""
+        for r, row in enumerate(self._cells):
+            for c, t in enumerate(row):
+                yield r, c, t
+
+    def iter_rows(self) -> Iterator[tuple[int, list[SquareType]]]:
+        """Yield (row_index, row) for each row."""
+        yield from enumerate(self._cells)
+
+    # ── Resize ────────────────────────────────────────────────────────────────
+
+    def resize(
+        self,
+        rows: int,
+        cols: int,
+        fill: SquareType | int = SquareType.EMPTY,
+    ) -> None:
+        """
+        Resize the grid in-place. New cells are filled with *fill*.
+        Existing content within the new bounds is preserved.
+        """
+        t = SquareType(fill)
+
+        # Adjust column count on existing rows
+        for row in self._cells:
+            if cols > len(row):
+                row.extend([t] * (cols - len(row)))
+            elif cols < len(row):
+                del row[cols:]
+
+        # Adjust row count
+        if rows > self.rows:
+            self._cells.extend([[t] * cols for _ in range(rows - self.rows)])
+        elif rows < self.rows:
+            del self._cells[rows:]
+
+        self.rows = rows
+        self.cols = cols
+
+    # ── Serialisation ─────────────────────────────────────────────────────────
+
+    def to_list(self) -> list[list[int]]:
+        """Export as a plain int 2D list (JSON / pickle friendly)."""
+        return [[int(t) for t in row] for row in self._cells]
+
+    @classmethod
+    def from_list(cls, data: list[list[int]]) -> Grid:
+        """Reconstruct a Grid from a 2D int list (e.g. loaded from JSON)."""
+        rows = len(data)
+        cols = max((len(row) for row in data), default=0)
+        grid = cls.__new__(cls)
+        grid.rows = rows
+        grid.cols = cols
+        grid._cells = [
+            [SquareType(v) for v in row] + [SquareType.EMPTY] * (cols - len(row))
+            for row in data
+        ]
+        return grid
+
+    # ── Dunder ────────────────────────────────────────────────────────────────
+
+    def __repr__(self) -> str:
+        return f"Grid({self.rows}×{self.cols})"
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Grid):
+            return NotImplemented
+        return self._cells == other._cells

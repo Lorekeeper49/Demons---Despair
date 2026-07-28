@@ -13,11 +13,12 @@ app.add_static_files("/assets", str(_ASSETS_DIR))
 app.add_media_files("/audio",   str(_ASSETS_DIR / "audio"))
 
 # Register all pages (decorators fire on import)
-from desktop.pages import title           # noqa: F401  /
-from desktop.pages import characters      # noqa: F401  /characters
-from desktop.pages import character_detail  # noqa: F401  /character_detail
+from desktop.pages import title              # noqa: F401  /
+from desktop.pages import characters         # noqa: F401  /characters
+from desktop.pages import character_detail   # noqa: F401  /character_detail
 from desktop.pages import character_creator  # noqa: F401  /character_creator
-from desktop.pages import tables          # noqa: F401  /tables
+from desktop.pages import tables             # noqa: F401  /tables
+from desktop.pages import dm_display         # noqa: F401  /dm_display  (DM desktop only)
 
 if __name__ in {"__main__", "__mp_main__"}:
     ui.run(
@@ -27,4 +28,5 @@ if __name__ in {"__main__", "__mp_main__"}:
         dark=True,
         reload=False,
         favicon="🔴",
+        port=8080,
     )

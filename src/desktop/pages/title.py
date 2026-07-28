@@ -102,6 +102,21 @@ def _show_options_dialog(client: Client) -> None:
 
         ui.element("div").style("height: 12px;")
 
+        # Ambience volume
+        ui.label(t("ambience_volume")).style("color: #888; font-size: 12px; margin-bottom: 4px;")
+        ambience_slider = ui.slider(min=0, max=1, step=0.05, value=options.get("ambience_volume", 0.5)).style("width: 100%;")
+
+        async def on_ambience_change(e) -> None:
+            options["ambience_volume"] = e.value
+            save_options()
+            await client.run_javascript(
+                f"(function(){{var a=document.getElementById('ambience');if(a)a.volume={e.value:.3f};}})()"
+            )
+
+        ambience_slider.on_value_change(on_ambience_change)
+
+        ui.element("div").style("height: 12px;")
+
         # SFX volume
         ui.label(t("sfx_volume")).style("color: #888; font-size: 12px; margin-bottom: 4px;")
         sfx_slider = ui.slider(min=0, max=1, step=0.05, value=options["sound_effects_volume"]).style("width: 100%;")
