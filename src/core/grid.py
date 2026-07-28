@@ -36,15 +36,25 @@ class Grid:
         self, *,
         rows: int | None = None,
         cols: int | None = None,
-        default: SquareType | int = SquareType.DEFAULT,
+        default: SquareType | int = 0,
         cells: list[list[SquareType | int]] | None = None,
     ) -> None:
-        self.rows = rows or len(cells)
-        self.cols = cols or max((len(row) for row in cells), default=0)
         fill = SquareType(default)
-        self._cells: list[list[SquareType]] = cells or [
-            [fill] * cols for _ in range(rows)
-        ]
+        if cells is not None:
+            self.rows = rows if rows is not None else len(cells)
+            self.cols = cols if cols is not None else max((len(row) for row in cells), default=0)
+            self._cells: list[list[SquareType]] = [
+                [SquareType(v) for v in row] + [fill] * (self.cols - len(row))
+                for row in cells
+            ]
+            if self.rows > len(cells):
+                self._cells.extend([[fill] * self.cols for _ in range(self.rows - len(cells))])
+        else:
+            if rows is None or cols is None:
+                raise ValueError("provide either 'cells' or both 'rows' and 'cols'")
+            self.rows = rows
+            self.cols = cols
+            self._cells = [[fill] * cols for _ in range(rows)]
 
     # ── Single-cell access ────────────────────────────────────────────────────
 
@@ -134,16 +144,7 @@ class Grid:
     @classmethod
     def from_list(cls, data: list[list[int]]) -> Grid:
         """Reconstruct a Grid from a 2D int list (e.g. loaded from JSON)."""
-        rows = len(data)
-        cols = max((len(row) for row in data), default=0)
-        grid = cls.__new__(cls)
-        grid.rows = rows
-        grid.cols = cols
-        grid._cells = [
-            [SquareType(v) for v in row] + [SquareType.EMPTY] * (cols - len(row))
-            for row in data
-        ]
-        return grid
+        return cls(cells=data)
 
     # ── Dunder ────────────────────────────────────────────────────────────────
 
