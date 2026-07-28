@@ -33,15 +33,16 @@ class Grid:
     """
 
     def __init__(
-        self,
-        rows: int,
-        cols: int,
+        self, *,
+        rows: int | None = None,
+        cols: int | None = None,
         default: SquareType | int = SquareType.DEFAULT,
+        cells: list[list[SquareType | int]] | None = None,
     ) -> None:
-        self.rows = rows
-        self.cols = cols
+        self.rows = rows or len(cells)
+        self.cols = cols or max((len(row) for row in cells), default=0)
         fill = SquareType(default)
-        self._cells: list[list[SquareType]] = [
+        self._cells: list[list[SquareType]] = cells or [
             [fill] * cols for _ in range(rows)
         ]
 
