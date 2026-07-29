@@ -1,7 +1,9 @@
 import re
 import random
 
+from nicegui import ui, app, Client
 from core.store import characters, save_characters
+import asyncio
 
 
 class Action:
@@ -214,3 +216,13 @@ class DemonCharacter:
         attachment = self.attachments.pop(slot)
         for stat, bonus in attachment.stat_buffs.items():
             setattr(self, stat, getattr(self, stat) - bonus)
+
+async def _animate_word(label: ui.label, base: str, *pool: str, base_wait_min=1.5, base_wait_max=5.0, random_wait_min=0.08, random_wait_max=0.18) -> None:
+    """Randomly flicker a label between base and pool words."""
+    if not pool:
+        raise ValueError("pool must contain at least one word")
+    while True:
+        await asyncio.sleep(random.uniform(base_wait_min, base_wait_max))
+        label.text = random.choice(pool)
+        await asyncio.sleep(random.uniform(random_wait_min, random_wait_max))
+        label.text = base

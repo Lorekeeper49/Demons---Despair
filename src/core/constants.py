@@ -1,6 +1,6 @@
 GAME_TITLE = "Demons & Despair"
 TITLE_WORDS = [
-    "Demons", "Despair", "Divisions", "Death", "Dungeons", "Destiny",
-    "Dragons", "Destruction", "Desperation", "Devastation", "Doom",
-    "Dread", "Decrees", "Deities", "Dynasties", "Data", "Dirges", "Dangers",
+    "DEMONS", "DESPAIR", "DIVISIONS", "DEATH", "DUNGEONS", "DESTINY",
+    "DRAGONS", "DESTRUCTION", "DESPERATION", "DEVASTATION", "DOOM",
+    "DREAD", "DECREES", "DEITIES", "DYNASTIES", "DATA", "DIRGES", "DANGERS",
 ]

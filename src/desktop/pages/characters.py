@@ -5,7 +5,7 @@ from nicegui import ui
 
 import desktop.state as state
 from core.i18n import options, t
-from core.models import DemonCharacter
+from core.models import DemonCharacter, _animate_word
 from core.store import characters, load_characters, save_characters
 from desktop.theme import apply_global_styles
 
@@ -17,18 +17,16 @@ def _char_name(character: DemonCharacter) -> str:
 
 
 @ui.page("/characters")
-def characters_page() -> None:
+async def characters_page() -> None:
     apply_global_styles()
-    ui.query("body").style("margin: 0;")
+    ui.query("body").style("margin: 0; overflow: hidden;")
+    ui.query(".q-page").style("display: flex; flex-direction: column; height: 100vh;")
 
     err = load_characters()
     if err:
         ui.notify(t("error_loading_characters"), type="negative")
 
-    grid_container = ui.element("div")
-
-    # ── Add-character dialog ──────────────────────────────────────────────────────
-
+    # open_add_dialog references grid_container by name; it's assigned below before any click fires
     def open_add_dialog() -> None:
         with ui.dialog() as add_dialog, ui.card().style(
             "background: #111111; border: 1px solid #333; min-width: 300px; padding: 20px;"
@@ -56,34 +54,43 @@ def characters_page() -> None:
 
         add_dialog.open()
 
-    # ── Top bar ───────────────────────────────────────────────────────────────────
+    # ── Top bar (pinned) ──────────────────────────────────────────────────────────
 
     with ui.row().classes("w-full items-center justify-between").style(
-        "padding: 8px 16px 8px 16px; border-bottom: 1px solid #2a2a2a;"
+        "padding: 8px 16px; border-bottom: 1px solid #2a2a2a; flex-shrink: 0;"
     ):
-        with ui.row().classes("items-end gap-3"):
-            ui.label("CHARACTERS").classes("cinzel").style(
-                "font-size: 28px; color: #cc2222; font-weight: 900; letter-spacing: 0.1em;"
-            )
-            ui.label(t("characters")).style(
-                "font-size: 14px; color: rgba(255,0,0,0.4); margin-bottom: 3px;"
-            )
+        with ui.row().classes("items-center gap-2"):
+            ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/")).props(
+                "flat round"
+            ).style("color: white;")
+            with ui.row().classes("items-end gap-3"):
+                page_title = ui.label("CHARACTERS").classes("cinzel").style(
+                    "font-size: 28px; color: #cc2222; font-weight: 900; letter-spacing: 0.1em;"
+                )
+                ui.label(t("characters")).style(
+                    "font-size: 14px; color: rgba(255,0,0,0.4); margin-bottom: 3px;"
+                )
 
         ui.button(icon="person_add", on_click=open_add_dialog).props("flat round").style(
             "color: white;"
         ).tooltip(t("add_character"))
 
-    # ── Grid ─────────────────────────────────────────────────────────────────────
+    asyncio.create_task(_animate_word(page_title, "CHARACTERS", "OBJECTS", "CREATIONS", "HUMANOIDS"))
 
-    with ui.scroll_area().style("flex: 1; padding: 16px;"):
+    # ── Grid (scrollable middle) ──────────────────────────────────────────────────
+
+    with ui.element("div").style("flex: 1; overflow-y: auto; padding: 16px; min-height: 0;"):
+        grid_container = ui.element("div")
         with grid_container:
             _rebuild_grid(grid_container)
 
-    # ── Autosave warning ─────────────────────────────────────────────────────────
+    # ── Autosave warning (pinned to bottom) ───────────────────────────────────────
 
     ui.label(t("autosave_warning")).style(
+        "position: fixed; bottom: 0; left: 0; right: 0;"
         "color: rgba(255,255,255,0.2); font-size: 11px; font-style: italic;"
-        "text-align: center; padding: 8px 16px 12px;"
+        "text-align: center; padding: 6px 16px;"
+        "border-top: 1px solid #1a1a1a; background: #000;"
     )
 
 

@@ -6,16 +6,8 @@ from core.constants import TITLE_WORDS
 from core.i18n import options, t, get_language_options, save_options
 from desktop.theme import apply_global_styles
 from desktop.audio import setup_audio_elements, start_music, set_music_volume
+from core.models import _animate_word
 import desktop.state as state
-
-
-async def _animate_word(label: ui.label, base: str, pool: list[str]) -> None:
-    """Randomly flicker a label between base and pool words."""
-    while True:
-        await asyncio.sleep(random.uniform(1.5, 5.0))
-        label.text = random.choice(pool)
-        await asyncio.sleep(random.uniform(0.08, 0.18))
-        label.text = base
 
 
 @ui.page("/")
@@ -71,8 +63,8 @@ async def title_page(client: Client) -> None:
         ui.button(t("characters"), on_click=lambda: ui.navigate.to("/characters")).classes("dnd-btn").style("padding: 10px 28px;")
 
     # ── Kick off tasks ────────────────────────────────────────────────────────────
-    asyncio.create_task(_animate_word(demons,  "DEMONS",  [w.upper() for w in TITLE_WORDS]))
-    asyncio.create_task(_animate_word(despair, "DESPAIR", [w.upper() for w in TITLE_WORDS]))
+    asyncio.create_task(_animate_word(demons,  "DEMONS",  *TITLE_WORDS))
+    asyncio.create_task(_animate_word(despair, "DESPAIR", *TITLE_WORDS))
     asyncio.create_task(_delayed_start(client))
 
 
