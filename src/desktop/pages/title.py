@@ -45,14 +45,15 @@ async def title_page(client: Client) -> None:
 
         demons  = ui.label("DEMONS").classes("cinzel").style(
             "font-size: clamp(48px, 10vw, 96px); color: #cc2222; font-weight: 900;"
-            "letter-spacing: 0.15em; line-height: 1;"
+            "letter-spacing: 0.15em; line-height: 1; position: relative; z-index: 1; margin-bottom: -100px;"
         )
         ui.label("&").style(
-            "font-size: clamp(24px, 4vw, 48px); color: #555555; line-height: 1.4;"
+            "font-size: clamp(100px, 25vw, 200px); color: #CC22224D; line-height: 1;"
+            "position: relative; z-index: 0;"
         )
         despair = ui.label("DESPAIR").classes("cinzel").style(
             "font-size: clamp(48px, 10vw, 96px); color: #cc2222; font-weight: 900;"
-            "letter-spacing: 0.15em; line-height: 1;"
+            "letter-spacing: 0.15em; line-height: 1; position: relative; z-index: 1; margin-top: -100px;"
         )
 
     # ── Bottom nav buttons ────────────────────────────────────────────────────────
