@@ -96,7 +96,7 @@ class DemonCharacter:
         intelligence: int,
         wisdom: int,
         charisma: int,
-        proficencies: list[str],
+        proficencies: dict[str, int],
         proficiency_bonus: int,
         image: str = None,
         icon: str = None,
@@ -147,7 +147,7 @@ class DemonCharacter:
         _set("wisdom_exp", wisdom_exp)
         _set("charisma", charisma)
         _set("charisma_exp", charisma_exp)
-        _set("proficencies", proficencies or [])
+        _set("proficencies", proficencies or {})
         _set("proficency_bonus", proficiency_bonus)
         _set("image", image)
         _set("icon", icon)
@@ -216,6 +216,33 @@ class DemonCharacter:
         attachment = self.attachments.pop(slot)
         for stat, bonus in attachment.stat_buffs.items():
             setattr(self, stat, getattr(self, stat) - bonus)
+
+    def get_stat_bonus(self, stat: str) -> int:
+        return (getattr(self, stat) - 10) // 2
+
+    def get_skill_bonus(self, skill: str, stat: str) -> int:
+        return self.get_stat_bonus(stat) + self.proficency_bonus * self.proficencies.get(skill, 0)
+
+# -- asynchronous tasks --
+
+class StopTaskWithValue(Exception):
+    def __init__(self, value):
+        self.value = value
+        super().__init__(f"Stopped with value: {value}")
+
+async def animate_roulette(label: ui.label, *all_choices: str, hold: float = 0.01) -> None:
+    """Cycle through all_choices in order at `hold` seconds each, looping forever."""
+    if not all_choices:
+        raise ValueError("all_choices must contain at least one item")
+    try:
+        i = 0
+        while True:
+            label.text = all_choices[i % len(all_choices)]
+            await asyncio.sleep(hold)
+            i += 1
+    except StopTaskWithValue as e:
+        label.text = all_choices[e.value] or e.value
+
 
 async def _animate_word(label: ui.label, base: str, *pool: str, base_wait_min=1.5, base_wait_max=5.0, random_wait_min=0.08, random_wait_max=0.18) -> None:
     """Randomly flicker a label between base and pool words."""
