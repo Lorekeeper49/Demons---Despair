@@ -247,7 +247,7 @@ async def animate_roulette(label: ui.label, *all_choices, hold: float = 0.01, ra
         try:
             label.text = all_choices[e.value]
         except (IndexError, TypeError):
-            label.text = e.value
+            label.text = str(e.value)
 
 
 async def _animate_word(label: ui.label, base: str, *pool: str, base_wait_min=1.5, base_wait_max=5.0, random_wait_min=0.08, random_wait_max=0.18) -> None:
