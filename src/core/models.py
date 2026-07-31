@@ -230,7 +230,7 @@ class StopTaskWithValue(Exception):
         self.value = value
         super().__init__(f"Stopped with value: {value}")
 
-async def animate_roulette(label: ui.label, *all_choices, hold: float = 0.01, rand=False) -> None:
+async def animate_roulette(label: ui.label, *all_choices, hold: float = 0.01, rand: bool = False) -> None:
     """Cycle through all_choices in order at `hold` seconds each, looping forever."""
     if not all_choices:
         raise ValueError("all_choices must contain at least one item")
