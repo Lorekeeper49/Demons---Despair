@@ -7,7 +7,7 @@ import desktop.state as state
 from core.i18n import options, t
 from core.models import DemonCharacter, _animate_word
 from core.store import characters, load_characters, save_characters
-from desktop.theme import apply_global_styles
+from desktop.lifecycle import cancel_on_unmount
 
 
 def _char_name(character: DemonCharacter) -> str:
@@ -16,9 +16,7 @@ def _char_name(character: DemonCharacter) -> str:
     return character.names.get(lang, character.names[keys[0]] if keys else "—")
 
 
-@ui.page("/characters")
-async def characters_page() -> None:
-    apply_global_styles()
+async def characters_view() -> None:
     ui.query("body").style("margin: 0; overflow: hidden;")
     ui.query(".q-page").style("display: flex; flex-direction: column; height: 100vh;")
 
@@ -75,7 +73,8 @@ async def characters_page() -> None:
             "color: white;"
         ).tooltip(t("add_character"))
 
-    asyncio.create_task(_animate_word(page_title, "CHARACTERS", "OBJECTS", "CREATIONS", "HUMANOIDS"))
+    title_task = asyncio.create_task(_animate_word(page_title, "CHARACTERS", "OBJECTS", "CREATIONS", "HUMANOIDS"))
+    cancel_on_unmount(title_task)
 
     # ── Grid (scrollable middle) ──────────────────────────────────────────────────
 

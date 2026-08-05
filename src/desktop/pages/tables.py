@@ -3,10 +3,9 @@ from __future__ import annotations
 import asyncio
 import webbrowser
 from datetime import datetime
-from nicegui import ui, Client
+from nicegui import ui, context
 
 from core.i18n import t
-from desktop.theme import apply_global_styles
 from desktop.network import network
 from desktop.pages.dm_display import push_content, display_client_count
 
@@ -16,9 +15,8 @@ _APP_PORT = 8080
 _RENDER_URL_PLACEHOLDER = "wss://your-app.onrender.com/ws"
 
 
-@ui.page("/tables")
-async def tables_page(client: Client) -> None:
-    apply_global_styles()
+async def tables_view() -> None:
+    client = context.client
     ui.query("body").style("margin: 0;")
 
     # ── Header ────────────────────────────────────────────────────────────────

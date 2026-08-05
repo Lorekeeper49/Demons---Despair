@@ -1,11 +1,8 @@
 from nicegui import ui
 from core.i18n import t
-from desktop.theme import apply_global_styles
 
 
-@ui.page("/character_creator")
-def character_creator_page() -> None:
-    apply_global_styles()
+def character_creator_view() -> None:
     ui.query("body").style("margin: 0;")
 
     with ui.row().classes("w-full items-center").style("padding: 8px 16px 8px 8px; gap: 4px;"):

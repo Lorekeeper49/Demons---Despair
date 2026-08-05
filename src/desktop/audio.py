@@ -38,14 +38,10 @@ def voice_url(src: str)    -> str: return _audio_url(src, "voicelines")
 
 # ── Page setup ────────────────────────────────────────────────────────────────
 
-def setup_audio_elements() -> None:
-    """
-    Inject all four audio channel elements into the current page.
-    Call once near the top of each page handler that needs audio.
-    """
+def _audio_elements_html() -> str:
     m = state.current_music
     a = state.current_ambience
-    ui.add_body_html(
+    return (
         f'<audio id="bg-music" src="{music_url(m.src) if m.src else ""}"'
         f' preload="auto"  style="display:none"></audio>'
         f'<audio id="ambience"  src="{ambience_url(a.src) if a.src else ""}"'
@@ -55,6 +51,33 @@ def setup_audio_elements() -> None:
         f'<audio id="sfx"       src=""'
         f' preload="none" style="display:none"></audio>'
     )
+
+
+def setup_audio_elements() -> None:
+    """
+    Inject all four audio channel elements into the current page.
+    Call once near the top of each page handler that needs audio.
+    """
+    ui.add_body_html(_audio_elements_html())
+
+
+async def setup_persistent_audio(client: Client) -> None:
+    """
+    Register with app.on_connect(). The app is a single-page app (see
+    desktop/pages/app_shell.py) — ui.navigate.to() between views never
+    reloads the page, so this only ever runs once per real session and the
+    <audio> elements it creates live for the lifetime of that session.
+
+    Awaits the injection directly via run_javascript rather than relying on
+    ui.add_body_html()'s fire-and-forget scheduling, so the elements are
+    guaranteed to exist before start_music()/start_ambience() try to play
+    them.
+    """
+    await client.run_javascript(
+        f'document.querySelector("#app").insertAdjacentHTML("beforebegin", {_audio_elements_html()!r});'
+    )
+    await start_music(client)
+    await start_ambience(client)
 
 
 # ── Internal: generic looping JS ─────────────────────────────────────────────
@@ -77,6 +100,31 @@ def _loop_js(elem_id: str, loop_start: float, loop_end: float, volume: float, sr
         }};
         a.addEventListener('timeupdate', a._loopHandler);
         if (a.paused) a.play().catch(function(){{}});
+    }})();
+    """
+
+
+def _play_js(elem_id: str) -> str:
+    """
+    Play the named element. If the browser blocks autoplay (e.g. the very
+    first page of a fresh pywebview session, before any user gesture), retry
+    on the next click/tap/keypress anywhere in the page instead of staying
+    silent forever.
+    """
+    return f"""
+    (function() {{
+        var a = document.getElementById('{elem_id}');
+        if (!a) return;
+        function attemptPlay() {{
+            var p = a.play();
+            if (p && p.catch) {{
+                p.catch(function() {{
+                    document.addEventListener('pointerdown', attemptPlay, {{once: true}});
+                    document.addEventListener('keydown', attemptPlay, {{once: true}});
+                }});
+            }}
+        }}
+        attemptPlay();
     }})();
     """
 
@@ -106,7 +154,7 @@ async def start_music(client: Client) -> None:
     m = state.current_music
     vol = options.get("music_volume", 0.5)
     await client.run_javascript(
-        f"document.getElementById('bg-music').play().catch(function(){{}});"
+        _play_js("bg-music")
         + _loop_js("bg-music", m.loop_start, m.loop_end, vol)
     )
 
@@ -148,7 +196,7 @@ async def start_ambience(client: Client) -> None:
         return
     vol = options.get("ambience_volume", 0.5)
     await client.run_javascript(
-        f"document.getElementById('ambience').play().catch(function(){{}});"
+        _play_js("ambience")
         + _loop_js("ambience", a.loop_start, a.loop_end, vol)
     )
 

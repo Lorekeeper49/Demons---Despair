@@ -12,13 +12,20 @@ _ASSETS_DIR = Path(__file__).parent.parent / "assets"
 app.add_static_files("/assets", str(_ASSETS_DIR))
 app.add_media_files("/audio",   str(_ASSETS_DIR / "audio"))
 
-# Register all pages (decorators fire on import)
-from desktop.pages import title              # noqa: F401  /
-from desktop.pages import characters         # noqa: F401  /characters
-from desktop.pages import character_detail   # noqa: F401  /character_detail
-from desktop.pages import character_creator  # noqa: F401  /character_creator
-from desktop.pages import tables             # noqa: F401  /tables
-from desktop.pages import dm_display         # noqa: F401  /dm_display  (DM desktop only)
+# The whole app is a single page (see app_shell.py), so this only ever fires
+# once per real session — set up audio then.
+from desktop.audio import setup_persistent_audio
+app.on_connect(setup_persistent_audio)
+
+# dm_display is a real, separate page (opened in its own browser window on a
+# second monitor) — register its exact route before the SPA shell's catch-all
+# so it isn't swallowed by "/{_:path}".
+from desktop.pages import dm_display  # noqa: F401  /dm_display  (DM desktop only)
+
+# app_shell registers "/" plus a catch-all that hosts every other in-app view
+# (title, characters, character_detail, character_creator, tables) as
+# ui.sub_pages() — navigating between them never reloads the page.
+from desktop.pages import app_shell  # noqa: F401
 
 if __name__ in {"__main__", "__mp_main__"}:
     ui.run(

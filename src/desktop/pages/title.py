@@ -1,24 +1,20 @@
 import asyncio
 import random
-from nicegui import ui, app, Client
+from nicegui import ui, context, Client
 
 from core.constants import TITLE_WORDS
 from core.i18n import options, t, get_language_options, save_options
-from desktop.theme import apply_global_styles
-from desktop.audio import setup_audio_elements, start_music, set_music_volume
+from desktop.audio import set_music_volume
+from desktop.lifecycle import cancel_on_unmount
 from core.models import _animate_word
 import desktop.state as state
 
 
-@ui.page("/")
-async def title_page(client: Client) -> None:
-    apply_global_styles()
+async def title_view() -> None:
+    client = context.client
     ui.query("body").style("overflow: hidden; margin: 0;")
 
     m = state.current_music
-
-    # ── Audio channels ───────────────────────────────────────────────────────────
-    setup_audio_elements()
 
     # ── Top bar ──────────────────────────────────────────────────────────────────
     with ui.row().classes("w-full items-center justify-between px-4 py-2").style(
@@ -64,15 +60,9 @@ async def title_page(client: Client) -> None:
         ui.button(t("characters"), on_click=lambda: ui.navigate.to("/characters")).classes("dnd-btn").style("padding: 10px 28px;")
 
     # ── Kick off tasks ────────────────────────────────────────────────────────────
-    asyncio.create_task(_animate_word(demons,  "DEMONS",  *TITLE_WORDS))
-    asyncio.create_task(_animate_word(despair, "DESPAIR", *TITLE_WORDS))
-    asyncio.create_task(_delayed_start(client))
-
-
-async def _delayed_start(client: Client) -> None:
-    await client.connected()
-    await asyncio.sleep(0.2)
-    await start_music(client)
+    demons_task  = asyncio.create_task(_animate_word(demons,  "DEMONS",  *TITLE_WORDS))
+    despair_task = asyncio.create_task(_animate_word(despair, "DESPAIR", *TITLE_WORDS))
+    cancel_on_unmount(demons_task, despair_task)
 
 
 def _show_options_dialog(client: Client) -> None:

@@ -1,18 +1,14 @@
-import asyncio
 from nicegui import ui
 
 import desktop.state as state
 from core.i18n import options, t
 from core.models import DemonCharacter, Action, Item
 from core.store import save_characters
-from desktop.theme import apply_global_styles
 
 _DETAIL_TABS = ["overview", "stats", "skills", "actions", "locker"]
 
 
-@ui.page("/character_detail")
-def character_detail_page() -> None:
-    apply_global_styles()
+def character_detail_view() -> None:
     ui.query("body").style("margin: 0;")
 
     character: DemonCharacter = state.selected_character
@@ -25,7 +21,8 @@ def character_detail_page() -> None:
     keys = list(character.names.keys())
     char_name = character.names.get(lang, character.names[keys[0]] if keys else "—")
 
-    active = state.page_subroute if state.page_subroute in _DETAIL_TABS else "overview"
+    if state.page_subroute not in _DETAIL_TABS:
+        state.page_subroute = "overview"
 
     # ── Lock helpers ──────────────────────────────────────────────────────────────
 
@@ -45,6 +42,17 @@ def character_detail_page() -> None:
         save_characters()
         # Re-render the tab bar
         tab_bar_ref.refresh()
+
+    def select_tab(tab: str) -> None:
+        # Switching tabs stays on "/character_detail", and ui.sub_pages()
+        # skips rebuilding a view when the target route is already the
+        # current one — so update state in place and refresh, rather than
+        # navigating to ourselves (a no-op).
+        if is_locked(tab) or tab == state.page_subroute:
+            return
+        state.page_subroute = tab
+        tab_bar_ref.refresh()
+        content_ref.refresh()
 
     # ── Top bar ───────────────────────────────────────────────────────────────────
 
@@ -67,17 +75,21 @@ def character_detail_page() -> None:
             "overflow-x: auto; flex-wrap: nowrap;"
         ):
             for tab in _DETAIL_TABS:
-                _make_tab(tab, active, is_locked, toggle_lock)
+                _make_tab(tab, state.page_subroute, is_locked, toggle_lock, select_tab)
 
     tab_bar_ref()
 
     # ── Tab content panel ─────────────────────────────────────────────────────────
 
+    @ui.refreshable
+    def content_ref() -> None:
+        _render_content(state.page_subroute, character)
+
     with ui.scroll_area().style("flex: 1; padding: 16px 16px;"):
-        _render_content(active, character)
+        content_ref()
 
 
-def _make_tab(tab: str, active: str, is_locked_fn, toggle_lock_fn) -> None:
+def _make_tab(tab: str, active: str, is_locked_fn, toggle_lock_fn, select_tab_fn) -> None:
     locked    = is_locked_fn(tab)
     is_active = tab == active
 
@@ -91,10 +103,7 @@ def _make_tab(tab: str, active: str, is_locked_fn, toggle_lock_fn) -> None:
         base_style += "background: transparent;"
 
     def on_tab_click() -> None:
-        if locked:
-            return
-        state.page_subroute = tab
-        ui.navigate.to("/character_detail")
+        select_tab_fn(tab)
 
     with ui.element("div").style(base_style).on("click", on_tab_click):
         text_color = "white" if is_active else ("#555" if locked else "#aaa")
