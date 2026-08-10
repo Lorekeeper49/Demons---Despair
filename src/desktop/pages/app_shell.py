@@ -21,6 +21,7 @@ from desktop.pages.characters import characters_view
 from desktop.pages.character_detail import character_detail_view
 from desktop.pages.character_creator import character_creator_view
 from desktop.pages.tables import tables_view
+from desktop.pages.dm_operator import dm_operator_view
 
 _ROUTES = {
     "/": title_view,
@@ -28,6 +29,7 @@ _ROUTES = {
     "/character_detail": character_detail_view,
     "/character_creator": character_creator_view,
     "/tables": tables_view,
+    "/dm_operator": dm_operator_view,
 }
 
 

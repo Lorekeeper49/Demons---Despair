@@ -86,6 +86,11 @@ def _loop_js(elem_id: str, loop_start: float, loop_end: float, volume: float, sr
     """
     (Re-)attach a custom loop handler on the named element.
     Optionally swap the src first. Loop points in seconds.
+
+    Also sets the native `loop` attribute as a fallback so a track played
+    without precisely-tuned loop points (e.g. from the DM operator screen)
+    still restarts seamlessly once it reaches its actual end, before the
+    custom loop_start/loop_end are ever reached.
     """
     load_block = f"a.src = '{src_url}'; a.load();" if src_url else ""
     return f"""
@@ -93,6 +98,7 @@ def _loop_js(elem_id: str, loop_start: float, loop_end: float, volume: float, sr
         var a = document.getElementById('{elem_id}');
         if (!a) return;
         a.volume = {volume:.3f};
+        a.loop = true;
         {load_block}
         if (a._loopHandler) a.removeEventListener('timeupdate', a._loopHandler);
         a._loopHandler = function() {{

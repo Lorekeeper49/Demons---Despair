@@ -23,7 +23,8 @@
         "remove_character":         "Remove Character",
         "import_from_file":         "Import from file",
         "export_to_file":           "Export to file",
-        "character_creator":        "Character Creator"
+        "character_creator":        "Character Creator",
+        "dm_operator":              "DM Operator"
     },
 
     "日本語": {
@@ -50,6 +51,7 @@
         "remove_character":         "キャラクターを削除",
         "import_from_file":         "ファイルからインポート",
         "export_to_file":           "ファイルにエクスポート",
-        "character_creator":        "キャラクター作成者"
+        "character_creator":        "キャラクター作成者",
+        "dm_operator":              "DMオペレーター"
     }
 }

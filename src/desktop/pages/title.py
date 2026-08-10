@@ -56,8 +56,9 @@ async def title_view() -> None:
     with ui.row().classes("items-center justify-center gap-4").style(
         "position: absolute; bottom: 48px; left: 0; right: 0;"
     ):
-        ui.button(t("tables"),     on_click=lambda: ui.navigate.to("/tables")).classes("dnd-btn").style("padding: 10px 28px;")
-        ui.button(t("characters"), on_click=lambda: ui.navigate.to("/characters")).classes("dnd-btn").style("padding: 10px 28px;")
+        ui.button(t("tables"),      on_click=lambda: ui.navigate.to("/tables")).classes("dnd-btn").style("padding: 10px 28px;")
+        ui.button(t("characters"),  on_click=lambda: ui.navigate.to("/characters")).classes("dnd-btn").style("padding: 10px 28px;")
+        ui.button(t("dm_operator"), on_click=lambda: ui.navigate.to("/dm_operator")).classes("dnd-btn").style("padding: 10px 28px;")
 
     # ── Kick off tasks ────────────────────────────────────────────────────────────
     demons_task  = asyncio.create_task(_animate_word(demons,  "DEMONS",  *TITLE_WORDS))

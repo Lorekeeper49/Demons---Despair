@@ -1,0 +1,334 @@
+"""
+DM operator screen — the DM's private control panel (not player-facing).
+
+Grid layout (see the wireframe this was built from):
+    | manuscript | video | voice  | roster | display  |
+    | (2fr)      | clips |        | (party |selector) |
+    |            |       |        |/enemy) |          |
+    |------------|--------------- |------------------- |
+    | music      | sfx (2fr)      | ambience (2fr)     |
+
+Music/SFX/ambience/voice panels are fully wired to the existing desktop/audio.py
+channels. Manuscript (docx/markdown) and video are simple file-pickers with a
+basic viewer. The roster panel is read-only, split by DemonCharacter.ally.
+The display-selector panel reuses dm_display.py's push_content() — the same
+mechanism tables.py's "DM Display" card uses.
+"""
+import asyncio
+from pathlib import Path
+from nicegui import ui, context
+
+from core.i18n import options, t
+from core.audio import list_audio_files
+from core.manuscript import load_manuscript
+from core.store import characters, load_characters
+from desktop.audio import (
+    change_music, stop_music, set_music_volume,
+    change_ambience, stop_ambience, set_ambience_volume,
+    play_sfx,
+    play_voice, stop_voice,
+)
+from desktop.pages.dm_display import push_content
+
+
+async def dm_operator_view() -> None:
+    client = context.client
+    ui.query("body").style("margin: 0; overflow: hidden;")
+    ui.query(".q-page").style("display: flex; flex-direction: column; height: 100vh;")
+
+    load_characters()
+
+    with ui.row().classes("w-full items-center").style(
+        "padding: 8px 16px 8px 8px; gap: 4px; flex-shrink: 0;"
+    ):
+        ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/")).props(
+            "flat round"
+        ).style("color: white;")
+        ui.label(t("dm_operator")).classes("cinzel").style(
+            "font-size: 22px; font-weight: bold; color: #cc2222;"
+        )
+
+    with ui.element("div").style(
+        "flex: 1; min-height: 0; padding: 12px; display: grid;"
+        "grid-template-columns: 2fr 1fr 1fr 1fr 1fr;"
+        "grid-template-rows: 2fr 1fr;"
+        "gap: 12px;"
+    ):
+        _manuscript_panel(grid_style="grid-column: 1; grid-row: 1;")
+        _video_panel(grid_style="grid-column: 2; grid-row: 1;")
+        _voice_panel(client, grid_style="grid-column: 3; grid-row: 1;")
+        _roster_panel(grid_style="grid-column: 4; grid-row: 1;")
+        _display_selector_panel(client, grid_style="grid-column: 5; grid-row: 1;")
+        _music_panel(client, grid_style="grid-column: 1; grid-row: 2;")
+        _sfx_panel(client, grid_style="grid-column: 2 / span 2; grid-row: 2;")
+        _ambient_panel(client, grid_style="grid-column: 4 / span 2; grid-row: 2;")
+
+
+# ── Shared helpers ───────────────────────────────────────────────────────────────
+
+def _panel(title_text: str, *, grid_style: str) -> ui.column:
+    col = ui.column().classes("dnd-card").style(
+        f"{grid_style} padding: 10px 12px; gap: 8px; overflow: hidden; min-height: 0; min-width: 0;"
+    )
+    with col:
+        ui.label(title_text.upper()).style(
+            "color: #888; font-size: 10px; font-weight: bold; letter-spacing: 0.08em; flex-shrink: 0;"
+        )
+    return col
+
+
+def _pick_file(title: str, filetypes: list[tuple[str, str]]) -> str | None:
+    try:
+        import tkinter as tk
+        from tkinter import filedialog
+        root = tk.Tk()
+        root.withdraw()
+        root.attributes("-topmost", True)
+        path = filedialog.askopenfilename(title=title, filetypes=filetypes)
+        root.destroy()
+    except Exception:
+        return None
+    return path or None
+
+
+def _track_picker(tracks: list[str]) -> dict:
+    """A {"value": ...} box so the on_change closure below can mutate the selection."""
+    return {"value": tracks[0] if tracks else None}
+
+
+# ── Manuscript ────────────────────────────────────────────────────────────────────
+
+def _manuscript_panel(*, grid_style: str) -> None:
+    with _panel("Manuscript", grid_style=grid_style):
+        ui.button("Load manuscript…", on_click=lambda: _load_manuscript_clicked(content)).classes(
+            "dnd-btn"
+        ).style("font-size: 12px; padding: 4px 10px; flex-shrink: 0; align-self: flex-start;")
+
+        with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; width: 100%;"):
+            content = ui.markdown("*No manuscript loaded.*").style("color: #ccc; font-size: 13px;")
+
+
+def _load_manuscript_clicked(content: ui.markdown) -> None:
+    path = _pick_file(
+        "Select a manuscript file",
+        [("Word / Markdown / Text", "*.docx *.md *.txt"), ("All files", "*.*")],
+    )
+    if not path:
+        return
+    try:
+        content.set_content(load_manuscript(path))
+    except Exception as exc:
+        ui.notify(f"{t('error')}: {exc}", type="negative")
+
+
+# ── Video ─────────────────────────────────────────────────────────────────────────
+
+def _video_panel(*, grid_style: str) -> None:
+    with _panel("Video", grid_style=grid_style):
+        ui.button("Load video…", on_click=lambda: _load_video_clicked(video_area)).classes(
+            "dnd-btn"
+        ).style("font-size: 12px; padding: 4px 10px; flex-shrink: 0; align-self: flex-start;")
+
+        video_area = ui.column().style(
+            "flex: 1; min-height: 0; width: 100%; align-items: center; justify-content: center;"
+        )
+        with video_area:
+            ui.label("No video loaded.").style("color: #555; font-style: italic; font-size: 12px;")
+
+
+def _load_video_clicked(video_area: ui.column) -> None:
+    path = _pick_file("Select a video file", [("Video files", "*.mp4 *.webm *.ogv"), ("All files", "*.*")])
+    if not path:
+        return
+    video_area.clear()
+    with video_area:
+        ui.video(Path(path)).props("controls").style("width: 100%; max-height: 100%;")
+
+
+# ── Voice clips ───────────────────────────────────────────────────────────────────
+
+def _voice_panel(client, *, grid_style: str) -> None:
+    with _panel("Voice Clips", grid_style=grid_style):
+        files = list_audio_files("voicelines")
+        if not files:
+            ui.label("No voice clips found.").style("color: #555; font-style: italic; font-size: 12px;")
+            return
+
+        picked = _track_picker(files)
+        ui.select(files, value=picked["value"], on_change=lambda e: picked.__setitem__("value", e.value)).style(
+            "background: #1e1e1e; color: white; width: 100%;"
+        ).props("dense outlined")
+
+        subtitle_area = ui.column().style("width: 100%; flex: 1; min-height: 0; overflow-y: auto;")
+
+        async def play() -> None:
+            if picked["value"]:
+                await play_voice(client, picked["value"], subtitle_area)
+
+        async def stop() -> None:
+            await stop_voice(client)
+
+        with ui.row().style("gap: 8px;"):
+            ui.button("Play", on_click=lambda: asyncio.create_task(play())).classes("dnd-btn").style(
+                "font-size: 12px; padding: 4px 12px;"
+            )
+            ui.button("Stop", on_click=lambda: asyncio.create_task(stop())).classes("dnd-btn-ghost").style(
+                "font-size: 12px; padding: 4px 12px; color: #666;"
+            )
+
+
+# ── Party / enemy roster ────────────────────────────────────────────────────────────
+
+def _roster_panel(*, grid_style: str) -> None:
+    with _panel("Party & Enemies", grid_style=grid_style):
+        with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; width: 100%; gap: 10px;"):
+            allies = [c for c in characters if getattr(c, "ally", True)]
+            enemies = [c for c in characters if not getattr(c, "ally", True)]
+            _roster_group("Party", allies)
+            _roster_group("Enemies", enemies)
+
+
+def _roster_group(label: str, chars: list) -> None:
+    ui.label(label.upper()).style("color: #555; font-size: 10px; font-weight: bold;")
+    if not chars:
+        ui.label("—").style("color: #444; font-size: 12px; font-style: italic;")
+        return
+    lang = options.get("language", "English")
+    for c in chars:
+        keys = list(c.names.keys())
+        name = c.names.get(lang, c.names[keys[0]] if keys else "—")
+        with ui.row().classes("items-center").style("gap: 8px; width: 100%;"):
+            ui.label(name).style("color: white; font-size: 12px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;")
+            ui.label(f"{c.health}/{c.max_health} HP").style("color: #cc2222; font-size: 11px; flex-shrink: 0;")
+
+
+# ── Player-view display selector ────────────────────────────────────────────────────
+
+def _display_selector_panel(client, *, grid_style: str) -> None:
+    with _panel("Player Display", grid_style=grid_style):
+        text_input = ui.input(placeholder="Text…").style(
+            "background: #1e1e1e; color: white; width: 100%;"
+        ).props("outlined dense")
+        image_input = ui.input(placeholder="Image URL…").style(
+            "background: #1e1e1e; color: white; width: 100%;"
+        ).props("outlined dense")
+
+        async def push() -> None:
+            text = text_input.value.strip()
+            url = image_input.value.strip()
+            if text and url:
+                await push_content({"type": "both", "text": text, "url": url, "caption": ""})
+            elif url:
+                await push_content({"type": "image", "url": url, "caption": ""})
+            elif text:
+                await push_content({"type": "text", "text": text})
+
+        async def clear() -> None:
+            await push_content({"type": "clear"})
+
+        with ui.row().style("gap: 6px;"):
+            ui.button("Push", on_click=lambda: asyncio.create_task(push())).classes("dnd-btn").style(
+                "font-size: 12px; padding: 4px 12px;"
+            )
+            ui.button("Clear", on_click=lambda: asyncio.create_task(clear())).classes("dnd-btn-ghost").style(
+                "font-size: 12px; padding: 4px 12px; color: #666;"
+            )
+
+        icons = [(getattr(c, "icon", None) or getattr(c, "image", None)) for c in characters]
+        icons = [i for i in icons if i]
+        if icons:
+            ui.label("Quick push").style("color: #555; font-size: 10px; margin-top: 4px;")
+            with ui.row().style("flex-wrap: wrap; gap: 6px; overflow-y: auto;"):
+                for icon in icons:
+                    ui.image(icon).style(
+                        "width: 36px; height: 36px; object-fit: cover; border-radius: 4px; cursor: pointer;"
+                    ).on(
+                        "click",
+                        lambda _, url=icon: asyncio.create_task(
+                            push_content({"type": "image", "url": url, "caption": ""})
+                        ),
+                    )
+
+
+# ── Music ─────────────────────────────────────────────────────────────────────────
+
+def _music_panel(client, *, grid_style: str) -> None:
+    with _panel("Music", grid_style=grid_style):
+        tracks = list_audio_files("music")
+        if not tracks:
+            ui.label("No music tracks found.").style("color: #555; font-style: italic; font-size: 12px;")
+            return
+
+        picked = _track_picker(tracks)
+        ui.select(tracks, value=picked["value"], on_change=lambda e: picked.__setitem__("value", e.value)).style(
+            "background: #1e1e1e; color: white; width: 100%;"
+        ).props("dense outlined")
+
+        async def play() -> None:
+            if picked["value"]:
+                await change_music(client, picked["value"], 0.0, 99999.0, title=picked["value"])
+
+        async def stop() -> None:
+            await stop_music(client)
+
+        with ui.row().classes("items-center").style("gap: 8px; width: 100%;"):
+            ui.button("Play", on_click=lambda: asyncio.create_task(play())).classes("dnd-btn").style(
+                "font-size: 12px; padding: 4px 12px;"
+            )
+            ui.button("Stop", on_click=lambda: asyncio.create_task(stop())).classes("dnd-btn-ghost").style(
+                "font-size: 12px; padding: 4px 12px; color: #666;"
+            )
+            ui.slider(
+                min=0, max=1, step=0.05, value=options.get("music_volume", 0.5),
+                on_change=lambda e: asyncio.create_task(set_music_volume(client, e.value)),
+            ).style("flex: 1;")
+
+
+# ── SFX ───────────────────────────────────────────────────────────────────────────
+
+def _sfx_panel(client, *, grid_style: str) -> None:
+    with _panel("SFX", grid_style=grid_style):
+        files = list_audio_files("sounds")
+        if not files:
+            ui.label("No sound effects found.").style("color: #555; font-style: italic; font-size: 12px;")
+            return
+        with ui.row().style("flex-wrap: wrap; gap: 6px; flex: 1; min-height: 0; overflow-y: auto; align-content: flex-start;"):
+            for name in files:
+                ui.button(
+                    name,
+                    on_click=lambda _, n=name: asyncio.create_task(play_sfx(client, n)),
+                ).classes("dnd-btn").style("font-size: 11px; padding: 4px 10px;")
+
+
+# ── Ambience ──────────────────────────────────────────────────────────────────────
+
+def _ambient_panel(client, *, grid_style: str) -> None:
+    with _panel("Ambience", grid_style=grid_style):
+        tracks = list_audio_files("ambience")
+        if not tracks:
+            ui.label("No ambience tracks found.").style("color: #555; font-style: italic; font-size: 12px;")
+            return
+
+        picked = _track_picker(tracks)
+        ui.select(tracks, value=picked["value"], on_change=lambda e: picked.__setitem__("value", e.value)).style(
+            "background: #1e1e1e; color: white; width: 100%;"
+        ).props("dense outlined")
+
+        async def play() -> None:
+            if picked["value"]:
+                await change_ambience(client, picked["value"], 0.0, 99999.0, title=picked["value"])
+
+        async def stop() -> None:
+            await stop_ambience(client)
+
+        with ui.row().classes("items-center").style("gap: 8px; width: 100%;"):
+            ui.button("Play", on_click=lambda: asyncio.create_task(play())).classes("dnd-btn").style(
+                "font-size: 12px; padding: 4px 12px;"
+            )
+            ui.button("Stop", on_click=lambda: asyncio.create_task(stop())).classes("dnd-btn-ghost").style(
+                "font-size: 12px; padding: 4px 12px; color: #666;"
+            )
+            ui.slider(
+                min=0, max=1, step=0.05, value=options.get("ambience_volume", 0.5),
+                on_change=lambda e: asyncio.create_task(set_ambience_volume(client, e.value)),
+            ).style("flex: 1;")

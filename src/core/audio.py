@@ -6,6 +6,14 @@ from pathlib import Path
 _ASSETS_DIR = Path(__file__).parent.parent / "assets"
 
 
+def list_audio_files(audio_type: str) -> list[str]:
+    """List available track names (no extension) for a channel, e.g. list_audio_files('music')."""
+    base = _ASSETS_DIR / "audio" / audio_type
+    if not base.exists():
+        return []
+    return sorted({p.stem for p in base.iterdir() if p.suffix.lower() in (".mp3", ".ogg", ".wav")})
+
+
 def resolve_audio(name: str, audio_type: str) -> Path:
     """Return the Path to an audio file, checking mp3/ogg/wav. Raises FileNotFoundError if none found."""
     base = _ASSETS_DIR / "audio" / audio_type
