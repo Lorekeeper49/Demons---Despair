@@ -10,3 +10,16 @@ services:
         value: "3.12"
       - key: PYTHONPATH
         value: src
+
+  # Browser build of the character-manager UI (see src/desktop/main.py --web).
+  # Native-only features (tkinter file pickers for manuscript/character/video
+  # import) won't work for a client connecting from a different machine.
+  - type: web
+    name: demons-and-despair-app
+    runtime: python
+    plan: free
+    buildCommand: pip install .
+    startCommand: python src/desktop/main.py --web
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.12"

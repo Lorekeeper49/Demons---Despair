@@ -1,4 +1,5 @@
-"""Desktop entry point — NiceGUI native window."""
+"""Desktop entry point — NiceGUI native window, or a browser build with --web."""
+import os
 import sys
 from pathlib import Path
 
@@ -27,13 +28,30 @@ from desktop.pages import dm_display  # noqa: F401  /dm_display  (DM desktop onl
 # ui.sub_pages() — navigating between them never reloads the page.
 from desktop.pages import app_shell  # noqa: F401
 
+_WEB_MODE = "--web" in sys.argv or os.environ.get("DND_WEB") == "1"
+
 if __name__ in {"__main__", "__mp_main__"}:
-    ui.run(
-        title="Demons & Despair",
-        native=True,
-        window_size=(1280, 800),
-        dark=True,
-        reload=False,
-        favicon="🔴",
-        port=8080,
-    )
+    if _WEB_MODE:
+        # Browser build — reachable over the network instead of a pywebview
+        # window. Native-only features (tkinter file pickers for manuscript
+        # import, character import, video load) won't work for a client
+        # connecting from a different machine than the one running this.
+        ui.run(
+            title="Demons & Despair",
+            native=False,
+            dark=True,
+            reload=False,
+            favicon="🔴",
+            host="0.0.0.0",
+            port=int(os.environ.get("PORT", 8080)),
+        )
+    else:
+        ui.run(
+            title="Demons & Despair",
+            native=True,
+            window_size=(1280, 800),
+            dark=True,
+            reload=False,
+            favicon="🔴",
+            port=8080,
+        )
