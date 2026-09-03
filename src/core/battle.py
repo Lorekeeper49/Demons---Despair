@@ -120,6 +120,8 @@ class Battle:
             object.__setattr__(character, "stat_modifiers", [])
             object.__setattr__(character, "discovered_elements", set())
             object.__setattr__(character, "attacks_remaining", 0)
+            object.__setattr__(character, "action_points", character.technique)
+            object.__setattr__(character, "action_meter", 0.0)
 
         self.combatants: list[Combatant] = [Combatant(c) for c in (*allies, *enemies)]
         self.turn_order: list[Combatant] = []

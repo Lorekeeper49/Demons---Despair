@@ -130,6 +130,9 @@ If the target is an ally rather than an enemy, the same roll instead heals them:
 
 ### Action meter → action points
 
+You start every battle with action points equal to your `technique` stat, and an empty
+(0) action meter.
+
 On a hit, action meter gained is `(technique_stat * d100_result) / 100.0`. Action meter is
 a 0–100 percentage; once a gain pushes it to 100 or past, 100 is subtracted and the
 combatant gains one action point. (Leftover overflow carries over rather than being
