@@ -30,6 +30,14 @@ _TERRAIN_COLORS = {
 _SELECT_STYLE = "background: #1e1e1e; color: white; min-width: 130px;"
 _NO_ELEMENT = "— BASIC —"
 
+_FACING_ARROWS = {"up": "▲", "down": "▼", "left": "◀", "right": "▶"}
+_FACING_OFFSET = {
+    "up":    "top: -2px; left: 50%; transform: translateX(-50%);",
+    "down":  "bottom: -2px; left: 50%; transform: translateX(-50%);",
+    "left":  "left: -2px; top: 50%; transform: translateY(-50%);",
+    "right": "right: -2px; top: 50%; transform: translateY(-50%);",
+}
+
 
 def _char_name(character) -> str:
     lang = options.get("language", "English")
@@ -156,10 +164,12 @@ def _start_battle(picks: dict, refresh_screen) -> None:
     try:
         battle = Battle(battle_type, allies, enemies, grid=grid, attacks_per_turn=picks["attacks_per_turn"])
         if battle_type is BattleType.TACTICS:
+            # Allies start on the left edge facing the enemy line (right); enemies
+            # start on the right edge facing back at them (left).
             for i, c in enumerate(allies):
-                battle.place(c, (min(i, grid.rows - 1), 0))
+                battle.place(c, (min(i, grid.rows - 1), 0), facing="right")
             for i, c in enumerate(enemies):
-                battle.place(c, (min(i, grid.rows - 1), grid.cols - 1))
+                battle.place(c, (min(i, grid.rows - 1), grid.cols - 1), facing="left")
         battle.start()
     except ValueError as exc:
         ui.notify(str(exc), type="negative")
@@ -292,7 +302,8 @@ def _grid_cell(battle: Battle, position, occupant, mode: dict, grid_ui, refresh_
 
     with ui.element("div").style(
         f"width: 34px; height: 34px; background: {bg}; border: 1px solid #222;"
-        "display: flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 3px;"
+        "display: flex; align-items: center; justify-content: center; cursor: pointer;"
+        "border-radius: 3px; position: relative;"
     ).on("click", on_click):
         if occupant:
             is_current = occupant.character is battle.current.character
@@ -303,6 +314,10 @@ def _grid_cell(battle: Battle, position, occupant, mode: dict, grid_ui, refresh_
                 f"color: white; font-size: 12px; font-weight: bold; display: flex;"
                 f"align-items: center; justify-content: center; border: {ring};"
             )
+            ui.label(_FACING_ARROWS[occupant.facing]).style(
+                f"position: absolute; font-size: 9px; color: #ccc; pointer-events: none;"
+                f"{_FACING_OFFSET[occupant.facing]}"
+            ).tooltip(f"Facing {occupant.facing}")
 
 
 # ── Attack / Action / Item / Guard panels ───────────────────────────────────────────
@@ -382,6 +397,14 @@ def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None
 
         if action.description:
             ui.label(action.description).style("color: #666; font-size: 11px;")
+
+        with ui.row().style("gap: 10px; flex-wrap: wrap;"):
+            for badge in [
+                f"range {action.range}",
+                *([f"pushes self {action.self_move[0]} {action.self_move[1]}"] if action.self_move else []),
+                *([f"pushes target {action.target_move[0]} {action.target_move[1]}"] if action.target_move else []),
+            ]:
+                ui.label(badge).style("color: #555; font-size: 10px;")
 
     action_row()
 

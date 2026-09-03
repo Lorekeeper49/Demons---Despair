@@ -126,11 +126,10 @@ If the target is an ally rather than an enemy, the same roll instead heals them:
 
 ### Action meter → action points
 
-**Assumption:** on a hit, action meter gained is `technique_stat * (d100_result / 100.0)`
-— the source description omits the `/ 100.0`, but every other formula here uses that same
-d100-as-percent pattern, so this keeps it consistent. Action meter is a 0–100 percentage;
-once a gain pushes it to 100 or past, 100 is subtracted and the combatant gains one action
-point. (Leftover overflow carries over rather than being discarded.)
+On a hit, action meter gained is `(technique_stat * d100_result) / 100.0`. Action meter is
+a 0–100 percentage; once a gain pushes it to 100 or past, 100 is subtracted and the
+combatant gains one action point. (Leftover overflow carries over rather than being
+discarded.)
 
 ## Items
 
@@ -158,9 +157,11 @@ Actions are the special moves beyond a plain weapon attack:
 | `cost` | Action points spent to use it. |
 | `attacks` | Attacks-for-the-turn required to use it. |
 | `targets` | Number of targets you may choose. |
+| `range` | Tiles the action can reach, checked the same way an `AttackForm`'s is. |
 | `available_elements` | Elements this action can be imbued with. |
-| `ailments` | Optional list of `(ailment, chance, hits)` — `hits` is either a list of which
-  of the action's hits can apply the ailment, or `ALL`. |
+| `ailments` | Optional list of `(ailment, chance, hits)` — `hits` is either a list of which of the action's hits can apply the ailment, or `ALL`. |
+| `self_move` | Optional `(distance, direction)` forcing the user to move as part of using the action. |
+| `target_move` | Optional `(distance, direction)` forcing each hit target to move. |
 
 Every hit of a multi-hit action is resolved exactly like its own attack — its own d20 roll,
 its own d100 roll, same hit/miss/crit rules. That hit's d100 result is also what determines
@@ -171,9 +172,24 @@ stated relationship between them, so every selected target receives the full `hi
 (total resolutions = `hits × len(targets)`), rather than the hits being split across
 targets.
 
-**Assumption — range:** only `AttackForm` carries a `range`; the Action fields above don't,
-so actions are never range-gated in Tactics — they're always treated as in range, the way
-everything already is in Strategy.
+### Facing & forced movement (Tactics only)
+
+Every combatant has a `facing` — one of up/down/left/right on the grid. `direction` for
+`self_move`/`target_move` is one of `forward` / `back` / `left` / `right`, relative to the
+**user's** facing (not the target's) — e.g. `("forward", 2)` on `target_move` shoves the
+target 2 tiles in the direction the user themselves is currently facing, regardless of
+which way the target is facing.
+
+A combatant's facing starts as whatever direction they're set up facing at the start of the
+battle, and turns to match the direction of their most recent voluntary move — being
+forced to move doesn't turn you. Forced movement pushes tile-by-tile up to the requested
+distance, stopping early if the next tile is out of bounds, off-map, or already occupied,
+rather than failing outright if the exact full distance isn't clear.
+
+**Assumption — when it triggers:** `target_move` applies to a target once, after all of
+that target's hits are resolved, only if at least one of them landed. `self_move` applies
+once per use of the action regardless of whether anything was hit — it's the user's own
+motion, not contingent on connecting with anyone.
 
 **Assumption — element cost:** the 3-action-point element imbue cost described under
 Attacks is specific to plain weapon attacks. An action's own `cost` is its full action-point
@@ -191,7 +207,9 @@ still have more than 0 attacks remaining.
 
 ## Guarding
 
-If you haven't attacked or used an item yet this turn, you may guard instead: you become
-immune to weaknesses and take no damage at all, but your evasion class drops to 0 until the
-start of your next turn. Guarding ends your turn immediately. The only thing you're allowed
-to do before guarding is move.
+If you haven't attacked or used an item yet this turn, you may guard instead: every element
+is treated as at least a resist against you — including your own weakness, which takes half
+damage instead of double — but an immunity or an absorb you already have stays as good as
+it was; guarding doesn't downgrade either of those. In exchange, your evasion class drops to
+0 until the start of your next turn. Guarding ends your turn immediately. The only thing
+you're allowed to do before guarding is move.

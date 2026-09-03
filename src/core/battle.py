@@ -37,6 +37,21 @@ class BattleType(Enum):
     STRATEGY = auto()
 
 
+# Absolute facing -> (row delta, col delta) for a single step that way on the grid.
+_FACING_VECTORS: dict[str, Position] = {
+    "up": (-1, 0), "down": (1, 0), "left": (0, -1), "right": (0, 1),
+}
+# Absolute facing -> {relative direction -> absolute facing}, for self_move/target_move
+# (see BATTLE_RULES.md — "forward"/"left"/"right"/"back" are relative to the ACTING
+# character's own facing, not the target's).
+_RELATIVE_TURNS: dict[str, dict[str, str]] = {
+    "up":    {"forward": "up",    "back": "down",  "left": "left",  "right": "right"},
+    "down":  {"forward": "down",  "back": "up",    "left": "right", "right": "left"},
+    "left":  {"forward": "left",  "back": "right", "left": "down",  "right": "up"},
+    "right": {"forward": "right", "back": "left",  "left": "up",    "right": "down"},
+}
+
+
 @dataclass
 class Combatant:
     """Per-battle state that doesn't belong directly on the character — see module docstring."""
@@ -45,6 +60,7 @@ class Combatant:
     turn_start_position: Position | None = None
     initiative: int = 0
     used_item_this_turn: bool = False
+    facing: str = "down"  # one of _FACING_VECTORS' keys — TACTICS only, meaningless in STRATEGY
 
 
 @dataclass
@@ -114,8 +130,8 @@ class Battle:
 
     # ── Setup (before start()) ───────────────────────────────────────────────────
 
-    def place(self, character: DemonCharacter, position: Position) -> None:
-        """Put a combatant on the grid. TACTICS only, call before start()."""
+    def place(self, character: DemonCharacter, position: Position, *, facing: str = "down") -> None:
+        """Put a combatant on the grid, optionally facing a starting direction. TACTICS only, call before start()."""
         if self.battle_type is not BattleType.TACTICS:
             raise ValueError("place() only applies to TACTICS battles")
         r, c = position
@@ -125,7 +141,11 @@ class Battle:
             raise ValueError(f"{position} is not a valid tile")
         if any(combatant.position == position for combatant in self.combatants):
             raise ValueError(f"{position} is already occupied")
-        self._combatant_for(character).position = position
+        if facing not in _FACING_VECTORS:
+            raise ValueError(f"invalid facing: {facing!r}")
+        combatant = self._combatant_for(character)
+        combatant.position = position
+        combatant.facing = facing
 
     def start(self) -> None:
         """Roll initiative and begin round 1."""
@@ -214,6 +234,12 @@ class Battle:
         dist = self.distance(user, target)
         return dist is not None and dist <= form.range
 
+    def _in_range_action(self, user: DemonCharacter, targets: list[DemonCharacter], action: Action) -> bool:
+        if self.battle_type is BattleType.STRATEGY:
+            return True
+        return all(self.distance(user, target) is not None and self.distance(user, target) <= action.range
+                   for target in targets)
+
     def _in_melee_range(self, user: DemonCharacter, target: DemonCharacter) -> bool:
         if self.battle_type is BattleType.STRATEGY or target is user:
             return True
@@ -238,7 +264,12 @@ class Battle:
         if start is not None and _chebyshev(start, position) > character.speed:
             return ActionOutcome(False, reason="too_far")
 
+        previous_position = combatant.position
         combatant.position = position
+        if previous_position is not None and previous_position != position:
+            # Voluntary movement turns you to face the way you walked; being forced to
+            # move (see _apply_forced_move) does not.
+            combatant.facing = self._facing_from_delta(previous_position, position)
         self.log.append(f"{self._name(character)} moves to {position}.")
         return ActionOutcome(True)
 
@@ -249,6 +280,46 @@ class Battle:
         if start is None or combatant.position is None:
             return character.speed
         return max(0.0, character.speed - _chebyshev(start, combatant.position))
+
+    @staticmethod
+    def _facing_from_delta(start: Position, end: Position) -> str:
+        dr, dc = end[0] - start[0], end[1] - start[1]
+        if abs(dr) >= abs(dc):
+            return "down" if dr > 0 else "up"
+        return "right" if dc > 0 else "left"
+
+    def _tile_is_free(self, position: Position) -> bool:
+        r, c = position
+        if not (0 <= r < self.grid.rows and 0 <= c < self.grid.cols):
+            return False
+        if self.grid.get(r, c) == SquareType.EMPTY:
+            return False
+        return not any(combatant.position == position for combatant in self.combatants)
+
+    def _apply_forced_move(self, character: DemonCharacter, mover_facing: str, spec: tuple) -> None:
+        """
+        spec = (distance, direction), direction relative to mover_facing — see
+        BATTLE_RULES.md. A no-op outside TACTICS. Moves tile-by-tile up to distance,
+        stopping early (rather than failing outright) if the next tile isn't free, and
+        does not turn the character to face the direction they were pushed.
+        """
+        if self.battle_type is not BattleType.TACTICS:
+            return
+        distance, direction = spec
+        if direction not in ("forward", "back", "left", "right"):
+            raise ValueError(f"invalid forced-movement direction: {direction!r}")
+        dr, dc = _FACING_VECTORS[_RELATIVE_TURNS[mover_facing][direction]]
+
+        combatant = self._combatant_for(character)
+        moved = 0
+        while moved < distance:
+            next_position = (combatant.position[0] + dr, combatant.position[1] + dc)
+            if not self._tile_is_free(next_position):
+                break
+            combatant.position = next_position
+            moved += 1
+        if moved:
+            self.log.append(f"{self._name(character)} is forced {moved} tile(s) {direction}.")
 
     # ── Attacks ───────────────────────────────────────────────────────────────
 
@@ -292,12 +363,15 @@ class Battle:
             return MultiHitOutcome(False, reason="not_enough_attacks")
         if not targets or len(targets) > action.targets:
             return MultiHitOutcome(False, reason="invalid_target_count")
+        if not self._in_range_action(user, targets, action):
+            return MultiHitOutcome(False, reason="out_of_range")
         if element is not None and element not in action.available_elements:
             return MultiHitOutcome(False, reason="unavailable_element")
 
         user.action_points -= action.cost
         object.__setattr__(user, "attacks_remaining", user.attacks_remaining - action.attacks)
         element = element or "BASIC"
+        user_facing = self._combatant_for(user).facing
 
         results: dict[DemonCharacter, list[HitResult]] = {}
         for target in targets:
@@ -314,6 +388,12 @@ class Battle:
                 target_results.append(result)
                 self._log_hit(user, target, f"{action.name} (hit {hit_index + 1}/{action.hits})", result)
             results[target] = target_results
+
+            if action.target_move and any(r.hit for r in target_results):
+                self._apply_forced_move(target, user_facing, action.target_move)
+
+        if action.self_move:
+            self._apply_forced_move(user, user_facing, action.self_move)
 
         self.next_turn()  # using an action always ends the turn
         return MultiHitOutcome(True, results=results)
@@ -340,11 +420,7 @@ class Battle:
             return HitResult(True, hit=False, element=element, counter=counter)
 
         used_d100 = d100 * 2 if critical else d100
-        self._gain_action_meter(user, user.technique * (used_d100 / 100.0))
-
-        if target.guarding:
-            # immune to weaknesses and takes no damage while guarding
-            return HitResult(True, hit=True, critical=critical, health_delta=0.0, element=element)
+        self._gain_action_meter(user, (user.technique * used_d100) / 100.0)
 
         if target.ally == user.ally:
             delta = self._apply_heal(user, target, heal_mult, used_d100)
@@ -366,10 +442,7 @@ class Battle:
             return HitResult(True, hit=False, element="BASIC")
 
         used_d100 = reused_d100 * 2 if critical else reused_d100
-        self._gain_action_meter(defender, defender.technique * (used_d100 / 100.0))
-
-        if attacker.guarding:
-            return HitResult(True, hit=True, critical=critical, health_delta=0.0, element="BASIC")
+        self._gain_action_meter(defender, (defender.technique * used_d100) / 100.0)
 
         if attacker.ally == defender.ally:
             delta = self._apply_heal(defender, attacker, 1.0, used_d100)
@@ -382,6 +455,12 @@ class Battle:
         affinity = "normal" if element == "BASIC" else target.element_affinities.get(element, "normal")
         if element != "BASIC":
             object.__setattr__(target, "discovered_elements", target.discovered_elements | {element})
+
+        if target.guarding and affinity in ("normal", "weak"):
+            # Guarding treats every element as at least a resist -- including your own
+            # weakness -- but doesn't downgrade an immunity or absorb, since those are
+            # already better than a guard gives you. See BATTLE_RULES.md.
+            affinity = "resist"
 
         if affinity == "weak":
             raw *= 2

@@ -1,6 +1,7 @@
 from nicegui import ui
 
 import desktop.state as state
+from core.constants import ALL_ELEMENTS
 from core.i18n import options, t
 from core.models import DemonCharacter, Action, AttackForm, Item
 from core.store import save_characters
@@ -210,7 +211,6 @@ def _render_skills(character: DemonCharacter) -> None:
 def _render_actions(character: DemonCharacter) -> None:
     forms = [f for f in getattr(character, "known_forms", []) if isinstance(f, AttackForm)]
     actions = [a for a in getattr(character, "actions", []) if isinstance(a, Action)]
-    elements = getattr(character, "known_elements", [])
 
     ui.label("ATTACK FORMS").style(
         "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif; margin-bottom: 6px;"
@@ -230,14 +230,7 @@ def _render_actions(character: DemonCharacter) -> None:
                 ]:
                     ui.label(badge).style("color: #aaa; font-size: 11px;")
 
-    if elements:
-        ui.label("KNOWN ELEMENTS").style(
-            "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif;"
-            "margin: 16px 0 6px;"
-        )
-        with ui.row().style("gap: 8px; flex-wrap: wrap;"):
-            for element in elements:
-                ui.label(element).classes("dnd-card").style("padding: 4px 10px; color: white; font-size: 12px;")
+    _element_picker(character)
 
     ui.label("ACTIONS").style(
         "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif;"
@@ -253,11 +246,54 @@ def _render_actions(character: DemonCharacter) -> None:
             with ui.row().style("gap: 12px; flex-wrap: wrap; margin-top: 6px;"):
                 for badge in [
                     f"{a.hits} hit(s)", f"dmg ×{a.damage_multiplier}", f"heal ×{a.heal_multiplier}",
-                    f"{a.cost} AP", f"{a.attacks} attack(s)", f"{a.targets} target(s)",
+                    f"{a.cost} AP", f"{a.attacks} attack(s)", f"{a.targets} target(s)", f"range {a.range}",
                     *([f"elements: {', '.join(a.available_elements)}"] if a.available_elements else []),
                     *([f"ailments: {', '.join(x[0] for x in a.ailments)}"] if a.ailments else []),
+                    *([f"pushes self {a.self_move[0]} {a.self_move[1]}"] if a.self_move else []),
+                    *([f"pushes target {a.target_move[0]} {a.target_move[1]}"] if a.target_move else []),
                 ]:
                     ui.label(badge).style("color: #aaa; font-size: 11px;")
+
+
+def _element_picker(character: DemonCharacter) -> None:
+    """Toggleable list of every element besides BASIC (always available, never a
+    weakness — nothing to "know") so a DM can actually set which ones a character
+    can imbue an attack with, instead of only ever seeing a read-only list."""
+    ui.label("KNOWN ELEMENTS").style(
+        "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif;"
+        "margin: 16px 0 2px;"
+    )
+    ui.label("Tap an element to toggle whether this character knows it.").style(
+        "color: #555; font-size: 11px; font-style: italic; margin-bottom: 6px;"
+    )
+
+    @ui.refreshable
+    def chips() -> None:
+        known = set(getattr(character, "known_elements", []))
+        with ui.row().style("gap: 8px; flex-wrap: wrap;"):
+            for element in ALL_ELEMENTS:
+                if element == "BASIC":
+                    continue
+                is_known = element in known
+
+                def toggle(element=element, is_known=is_known) -> None:
+                    known_list = list(getattr(character, "known_elements", []))
+                    if is_known:
+                        known_list.remove(element)
+                    else:
+                        known_list.append(element)
+                    character.known_elements = known_list  # normal assignment -> saves
+                    chips.refresh()
+
+                style = "padding: 4px 10px; font-size: 12px; cursor: pointer; border-radius: 6px;"
+                style += (
+                    "background: #2a0000; border: 1px solid #cc2222; color: white;"
+                    if is_known else
+                    "background: #111111; border: 1px solid #333; color: #666;"
+                )
+                ui.label(element).style(style).on("click", toggle)
+
+    chips()
 
 
 def _render_locker(character: DemonCharacter) -> None:
