@@ -1,0 +1,483 @@
+"""
+Battle screen — DM-run TACTICS or STRATEGY combat. See BATTLE_RULES.md for the ruleset;
+core/battle.py is where it's actually implemented — this file is just the UI over it.
+
+Setup screen (no battle in progress): pick battle type, allies, enemies, grid size
+(TACTICS only), attacks-per-turn (see BATTLE_RULES.md — explicitly undecided, so it's a
+setup field rather than a hard-coded guess), then Start.
+
+In-battle screen: turn/round header, HP + status strip, grid (TACTICS only — click a tile
+to move within the active combatant's remaining speed), Attack / Action / Item / Guard
+panels, battle log. Both modes share this exact UI; only core.battle.Battle's range checks
+differ between them. Dice rolls pop a prompt_roll() dialog (see core/models.py) on top of
+whichever of these panels triggered them.
+"""
+from nicegui import ui
+
+import desktop.state as state
+from core.battle import Battle, BattleType
+from core.constants import ALL_ELEMENTS
+from core.grid import Grid, SquareType
+from core.i18n import options
+from core.store import characters, load_characters
+
+_TERRAIN_COLORS = {
+    SquareType.EMPTY:     "#000000",
+    SquareType.DEFAULT:   "#1a1a1a",
+    SquareType.DIFFICULT: "#3a2a10",
+    SquareType.DANGEROUS: "#3a1010",
+}
+_SELECT_STYLE = "background: #1e1e1e; color: white; min-width: 130px;"
+_NO_ELEMENT = "— BASIC —"
+
+
+def _char_name(character) -> str:
+    lang = options.get("language", "English")
+    keys = list(character.names.keys())
+    return character.names.get(lang, character.names[keys[0]] if keys else "—")
+
+
+def battle_view() -> None:
+    ui.query("body").style("margin: 0; overflow: hidden;")
+    ui.query(".q-page").style("display: flex; flex-direction: column; height: 100vh;")
+
+    if state.current_battle is None:
+        load_characters()
+
+    with ui.row().classes("w-full items-center").style(
+        "padding: 8px 16px 8px 8px; gap: 4px; flex-shrink: 0;"
+    ):
+        ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/dm_operator")).props(
+            "flat round"
+        ).style("color: white;")
+        ui.label("BATTLE").classes("cinzel").style(
+            "font-size: 22px; font-weight: bold; color: #cc2222;"
+        )
+
+    with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; padding: 16px; gap: 12px; width: 100%;"):
+        @ui.refreshable
+        def screen() -> None:
+            if state.current_battle is None:
+                _setup_screen(screen.refresh)
+            else:
+                _battle_screen(screen.refresh)
+
+        screen()
+
+
+# ── Setup ─────────────────────────────────────────────────────────────────────────
+
+def _setup_screen(refresh_screen) -> None:
+    picks = {"type": "TACTICS", "allies": set(), "enemies": set(), "rows": 6, "cols": 6, "attacks_per_turn": 1}
+
+    def toggle(group: str, character, checked: bool) -> None:
+        if checked:
+            picks[group].add(character)
+        else:
+            picks[group].discard(character)
+
+    ui.label("New Battle").classes("cinzel text-red-accent").style("font-size: 18px; font-weight: bold;")
+
+    @ui.refreshable
+    def form() -> None:
+        with ui.row().style("gap: 8px;"):
+            for label, value in (("Tactics (grid)", "TACTICS"), ("Strategy (no grid)", "STRATEGY")):
+                cls = "dnd-btn" if picks["type"] == value else "dnd-btn-ghost"
+                ui.button(
+                    label,
+                    on_click=lambda v=value: (picks.__setitem__("type", v), form.refresh()),
+                ).classes(cls).style("padding: 6px 16px;")
+
+        with ui.row().classes("items-center").style("gap: 16px; margin-top: 8px; flex-wrap: wrap;"):
+            if picks["type"] == "TACTICS":
+                with ui.row().classes("items-center").style("gap: 8px;"):
+                    ui.label("Grid size:").style("color: #888; font-size: 12px;")
+                    ui.number(
+                        value=picks["rows"], min=2, max=20,
+                        on_change=lambda e: picks.__setitem__("rows", int(e.value or 6)),
+                    ).style("width: 70px;").props("dense outlined")
+                    ui.label("×").style("color: #888;")
+                    ui.number(
+                        value=picks["cols"], min=2, max=20,
+                        on_change=lambda e: picks.__setitem__("cols", int(e.value or 6)),
+                    ).style("width: 70px;").props("dense outlined")
+
+            with ui.row().classes("items-center").style("gap: 8px;"):
+                ui.label("Attacks/turn:").style("color: #888; font-size: 12px;").tooltip(
+                    "Not settled yet in BATTLE_RULES.md — configurable here for now."
+                )
+                ui.number(
+                    value=picks["attacks_per_turn"], min=1, max=10,
+                    on_change=lambda e: picks.__setitem__("attacks_per_turn", int(e.value or 1)),
+                ).style("width: 70px;").props("dense outlined")
+
+        ui.element("div").style("height: 8px;")
+
+        with ui.row().style("gap: 24px; width: 100%;"):
+            with ui.column().style("gap: 2px; flex: 1;"):
+                ui.label("ALLIES").style("color: #555; font-size: 10px; font-weight: bold;")
+                if not characters:
+                    ui.label("No saved characters.").style("color: #444; font-style: italic; font-size: 12px;")
+                for c in characters:
+                    ui.checkbox(
+                        _char_name(c), value=c in picks["allies"],
+                        on_change=lambda e, c=c: toggle("allies", c, e.value),
+                    ).style("color: white;")
+            with ui.column().style("gap: 2px; flex: 1;"):
+                ui.label("ENEMIES").style("color: #555; font-size: 10px; font-weight: bold;")
+                for c in characters:
+                    ui.checkbox(
+                        _char_name(c), value=c in picks["enemies"],
+                        on_change=lambda e, c=c: toggle("enemies", c, e.value),
+                    ).style("color: white;")
+
+    form()
+
+    ui.element("div").style("height: 8px;")
+    ui.button("Start Battle", on_click=lambda: _start_battle(picks, refresh_screen)).classes(
+        "dnd-btn"
+    ).style("padding: 8px 24px;")
+
+
+def _start_battle(picks: dict, refresh_screen) -> None:
+    allies = list(picks["allies"])
+    enemies = list(picks["enemies"])
+
+    if not allies or not enemies:
+        ui.notify("Pick at least one ally and one enemy.", type="negative")
+        return
+    if picks["allies"] & picks["enemies"]:
+        ui.notify("A character can't be on both sides.", type="negative")
+        return
+
+    battle_type = BattleType.TACTICS if picks["type"] == "TACTICS" else BattleType.STRATEGY
+    grid = Grid(rows=picks["rows"], cols=picks["cols"], default=SquareType.DEFAULT) if battle_type is BattleType.TACTICS else None
+
+    try:
+        battle = Battle(battle_type, allies, enemies, grid=grid, attacks_per_turn=picks["attacks_per_turn"])
+        if battle_type is BattleType.TACTICS:
+            for i, c in enumerate(allies):
+                battle.place(c, (min(i, grid.rows - 1), 0))
+            for i, c in enumerate(enemies):
+                battle.place(c, (min(i, grid.rows - 1), grid.cols - 1))
+        battle.start()
+    except ValueError as exc:
+        ui.notify(str(exc), type="negative")
+        return
+
+    state.current_battle = battle
+    refresh_screen()
+
+
+# ── In battle ─────────────────────────────────────────────────────────────────────
+
+def _battle_screen(refresh_screen) -> None:
+    battle: Battle = state.current_battle
+
+    if battle.is_over():
+        winner = "Party" if battle.winner() == "allies" else "Enemies"
+        ui.label(f"{winner} win!").classes("cinzel text-red-accent").style(
+            "font-size: 24px; font-weight: bold;"
+        )
+        ui.button(
+            "End Battle", on_click=lambda: _end_battle(refresh_screen)
+        ).classes("dnd-btn").style("padding: 8px 24px; margin-top: 4px;")
+        _log_panel(battle)
+        return
+
+    current = battle.current.character
+
+    with ui.row().classes("items-center").style("gap: 12px; width: 100%; flex-wrap: wrap;"):
+        ui.label(f"Round {battle.round}").style("color: #888; font-size: 12px; font-weight: bold;")
+        ui.label(f"{_char_name(current)}'s turn").classes("cinzel text-red-accent").style(
+            "font-size: 16px; font-weight: bold;"
+        )
+        ui.label(f"Attacks: {current.attacks_remaining}").style("color: #aaa; font-size: 12px;")
+        ui.label(f"AP: {current.action_points}").style("color: #aaa; font-size: 12px;")
+        ui.label(f"Meter: {current.action_meter:.0f}%").style("color: #666; font-size: 11px;")
+        ui.button(
+            "End Turn", on_click=lambda: _end_turn(battle, refresh_screen)
+        ).classes("dnd-btn").style("padding: 4px 14px; font-size: 12px; margin-left: auto;")
+
+    with ui.row().style("flex-wrap: wrap; gap: 8px; width: 100%;"):
+        for combatant in battle.combatants:
+            _combatant_chip(battle, combatant, is_current=combatant.character is current)
+
+    if battle.battle_type is BattleType.TACTICS:
+        _grid_panel(battle, refresh_screen)
+
+    others = [c.character for c in battle.combatants if c.character is not current and c.character.health > 0]
+    if not others:
+        ui.label("No valid targets remain.").style("color: #555; font-style: italic; font-size: 12px;")
+    else:
+        if current.known_forms:
+            _attack_panel(battle, current, others, refresh_screen)
+        if current.actions:
+            _action_panel(battle, current, others, refresh_screen)
+        if current.locker:
+            _item_panel(battle, current, others, refresh_screen)
+    _guard_button(battle, current, refresh_screen)
+
+    _log_panel(battle)
+
+
+def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
+    c = combatant.character
+    alive = c.health > 0
+    border = "#cc2222" if is_current else "#333"
+    with ui.element("div").classes("dnd-card").style(
+        f"padding: 6px 10px; border-color: {border}; opacity: {1.0 if alive else 0.4}; min-width: 140px;"
+    ):
+        with ui.row().classes("items-center").style("gap: 4px;"):
+            ui.label(f"{_char_name(c)}{'  (down)' if not alive else ''}").style(
+                f"color: {'#77dd77' if c.ally else '#ff8888'}; font-size: 12px; font-weight: bold;"
+                "white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
+            )
+            if c.guarding:
+                ui.icon("shield").style("color: #4488cc; font-size: 14px;").tooltip("Guarding")
+        with ui.element("div").classes("stat-bar").style("margin-top: 4px;"):
+            pct = (max(0, c.health) / c.max_health * 100) if c.max_health else 0
+            ui.element("div").classes("stat-bar-fill").style(f"width: {pct:.0f}%;")
+        ui.label(f"{max(0, c.health):.0f}/{c.max_health} HP").style("color: #888; font-size: 10px;")
+        if c.ailments:
+            ui.label(", ".join(a[0] for a in c.ailments)).style("color: #cc8844; font-size: 10px;")
+
+
+def _grid_panel(battle: Battle, refresh_screen) -> None:
+    grid = battle.grid
+    mode = {"moving": False}
+
+    @ui.refreshable
+    def grid_ui() -> None:
+        current = battle.current.character
+        with ui.row().classes("items-center").style("gap: 8px; margin: 4px 0 6px;"):
+            ui.label("GRID").style("color: #555; font-size: 10px; font-weight: bold;")
+            ui.button(
+                "Cancel move" if mode["moving"] else "Move",
+                on_click=lambda: (mode.__setitem__("moving", not mode["moving"]), grid_ui.refresh()),
+            ).classes("dnd-btn" if mode["moving"] else "dnd-btn-ghost").style(
+                "font-size: 12px; padding: 4px 12px;"
+            )
+            ui.label(f"{battle.movement_remaining(current):.1f}m left this turn").style(
+                "color: #888; font-size: 11px;"
+            )
+
+        occupant_at = {c.position: c for c in battle.combatants if c.position is not None}
+        with ui.element("div").style(
+            f"display: grid; grid-template-columns: repeat({grid.cols}, 34px);"
+            f"grid-template-rows: repeat({grid.rows}, 34px); gap: 2px; width: fit-content;"
+        ):
+            for r in range(grid.rows):
+                for col in range(grid.cols):
+                    _grid_cell(battle, (r, col), occupant_at.get((r, col)), mode, grid_ui, refresh_screen)
+
+    grid_ui()
+
+
+def _grid_cell(battle: Battle, position, occupant, mode: dict, grid_ui, refresh_screen) -> None:
+    r, col = position
+    terrain = battle.grid.get(r, col)
+    bg = _TERRAIN_COLORS.get(terrain, "#1a1a1a")
+
+    def on_click() -> None:
+        if not mode["moving"]:
+            return
+        outcome = battle.move(battle.current.character, position)
+        if not outcome.success:
+            ui.notify(f"Can't move there ({outcome.reason.replace('_', ' ')}).", type="negative")
+            return
+        mode["moving"] = False
+        grid_ui.refresh()
+        refresh_screen()
+
+    with ui.element("div").style(
+        f"width: 34px; height: 34px; background: {bg}; border: 1px solid #222;"
+        "display: flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 3px;"
+    ).on("click", on_click):
+        if occupant:
+            is_current = occupant.character is battle.current.character
+            token_color = "#3c9d3c" if occupant.character.ally else "#cc2222"
+            ring = "2px solid white" if is_current else "1px solid #000"
+            ui.label(_char_name(occupant.character)[:1].upper()).style(
+                f"width: 24px; height: 24px; border-radius: 50%; background: {token_color};"
+                f"color: white; font-size: 12px; font-weight: bold; display: flex;"
+                f"align-items: center; justify-content: center; border: {ring};"
+            )
+
+
+# ── Attack / Action / Item / Guard panels ───────────────────────────────────────────
+
+def _element_options(available: list[str]) -> dict:
+    return {_NO_ELEMENT: _NO_ELEMENT, **{e: e for e in available}}
+
+
+def _attack_panel(battle: Battle, current, others: list, refresh_screen) -> None:
+    picked = {"form": current.known_forms[0], "target": others[0], "element": _NO_ELEMENT}
+
+    ui.label("ATTACK").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
+    with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
+        ui.select(
+            {f: f.name for f in current.known_forms}, value=picked["form"],
+            on_change=lambda e: picked.__setitem__("form", e.value),
+        ).style(_SELECT_STYLE).props("dense outlined")
+        ui.select(
+            {c: _char_name(c) for c in others}, value=picked["target"],
+            on_change=lambda e: picked.__setitem__("target", e.value),
+        ).style(_SELECT_STYLE).props("dense outlined")
+        if current.known_elements:
+            ui.select(
+                _element_options(current.known_elements), value=picked["element"],
+                on_change=lambda e: picked.__setitem__("element", e.value),
+            ).style(_SELECT_STYLE).props("dense outlined").tooltip("Costs 3 AP to imbue")
+        ui.button(
+            "Attack", on_click=lambda: _do_attack(battle, current, picked, refresh_screen)
+        ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
+
+
+async def _do_attack(battle: Battle, user, picked: dict, refresh_screen) -> None:
+    element = None if picked["element"] == _NO_ELEMENT else picked["element"]
+    result = await battle.attack(user, picked["target"], picked["form"], element=element)
+    _notify_hit_result("Attack", result)
+    refresh_screen()
+
+
+def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None:
+    picked = {"action": current.actions[0], "targets": [others[0]], "element": _NO_ELEMENT}
+
+    ui.label("ACTIONS").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
+
+    @ui.refreshable
+    def action_row() -> None:
+        action = picked["action"]
+        with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
+            ui.select(
+                {a: a.name for a in current.actions}, value=action,
+                on_change=lambda e: (picked.__setitem__("action", e.value), picked.__setitem__("targets", []), action_row.refresh()),
+            ).style(_SELECT_STYLE).props("dense outlined")
+
+            # ui.select needs a scalar value when it's a single-select and a list value
+            # when it's multiple — passing a list to a not-yet-multiple select leaves it
+            # showing blank, so only pass a list once .props("multiple") is actually set.
+            initial_value = picked["targets"] if action.targets > 1 else (picked["targets"][0] if picked["targets"] else None)
+            target_select = ui.select(
+                {c: _char_name(c) for c in others}, value=initial_value,
+                on_change=lambda e: picked.__setitem__(
+                    "targets", e.value if isinstance(e.value, list) else ([e.value] if e.value is not None else [])
+                ),
+            ).style(_SELECT_STYLE).props("dense outlined")
+            if action.targets > 1:
+                target_select.props("multiple")
+                target_select.tooltip(f"Pick up to {action.targets} targets")
+
+            if action.available_elements:
+                ui.select(
+                    _element_options(action.available_elements), value=picked["element"],
+                    on_change=lambda e: picked.__setitem__("element", e.value),
+                ).style(_SELECT_STYLE).props("dense outlined")
+
+            ui.button(
+                "Use Action",
+                on_click=lambda: _do_action(battle, current, picked, refresh_screen),
+            ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
+
+        if action.description:
+            ui.label(action.description).style("color: #666; font-size: 11px;")
+
+    action_row()
+
+
+async def _do_action(battle: Battle, user, picked: dict, refresh_screen) -> None:
+    targets = picked["targets"] or []
+    if not targets:
+        ui.notify("Pick at least one target.", type="negative")
+        return
+    element = None if picked["element"] == _NO_ELEMENT else picked["element"]
+    outcome = await battle.use_action(user, targets, picked["action"], element=element)
+    if not outcome.success:
+        ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
+    else:
+        for target, hits in outcome.results.items():
+            landed = sum(1 for h in hits if h.hit)
+            total = sum(h.health_delta for h in hits)
+            ui.notify(f"{picked['action'].name} on {_char_name(target)}: {landed}/{len(hits)} hits, {total:+.1f} HP",
+                       type="negative" if total < 0 else "positive" if total > 0 else "info")
+    refresh_screen()
+
+
+def _item_panel(battle: Battle, current, others: list, refresh_screen) -> None:
+    self_and_others = [current, *others]
+    picked = {"item": current.locker[0], "target": current}
+
+    ui.label("ITEMS").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
+    with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
+        ui.select(
+            {i: i.name for i in current.locker}, value=picked["item"],
+            on_change=lambda e: picked.__setitem__("item", e.value),
+        ).style(_SELECT_STYLE).props("dense outlined")
+        ui.select(
+            {c: ("Yourself" if c is current else _char_name(c)) for c in self_and_others}, value=picked["target"],
+            on_change=lambda e: picked.__setitem__("target", e.value),
+        ).style(_SELECT_STYLE).props("dense outlined")
+        ui.button(
+            "Use Item", on_click=lambda: _do_item(battle, current, picked, refresh_screen)
+        ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
+
+
+def _do_item(battle: Battle, user, picked: dict, refresh_screen) -> None:
+    outcome = battle.use_item(user, picked["target"], picked["item"])
+    if outcome.success:
+        ui.notify(f"Used {picked['item'].name}.", type="positive")
+    else:
+        ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
+    refresh_screen()
+
+
+def _guard_button(battle: Battle, current, refresh_screen) -> None:
+    ui.button(
+        "Guard", on_click=lambda: _do_guard(battle, current, refresh_screen)
+    ).classes("dnd-btn-ghost").style("padding: 4px 16px; font-size: 12px; color: #4488cc; margin-top: 6px;")
+
+
+def _do_guard(battle: Battle, current, refresh_screen) -> None:
+    outcome = battle.guard(current)
+    if outcome.success:
+        ui.notify(f"{_char_name(current)} guards.", type="info")
+    else:
+        ui.notify(f"Can't guard ({outcome.reason.replace('_', ' ')}).", type="negative")
+    refresh_screen()
+
+
+def _notify_hit_result(label: str, result) -> None:
+    if not result.success:
+        ui.notify(f"Can't do that ({result.reason.replace('_', ' ')}).", type="negative")
+        return
+    if not result.hit:
+        msg = f"{label} missed."
+        if result.counter and result.counter.hit:
+            msg += f" Countered for {result.counter.health_delta:+.1f} HP!"
+        ui.notify(msg, type="negative" if (result.counter and result.counter.hit) else "info")
+        return
+    crit = " CRITICAL!" if result.critical else ""
+    ui.notify(
+        f"{label}: {result.health_delta:+.1f} HP ({result.element}){crit}",
+        type="negative" if result.health_delta < 0 else "positive" if result.health_delta > 0 else "info",
+    )
+
+
+# ── End turn / battle / log ──────────────────────────────────────────────────────
+
+def _end_turn(battle: Battle, refresh_screen) -> None:
+    battle.next_turn()
+    refresh_screen()
+
+
+def _end_battle(refresh_screen) -> None:
+    state.current_battle = None
+    refresh_screen()
+
+
+def _log_panel(battle: Battle) -> None:
+    ui.label("LOG").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 4px;")
+    with ui.column().style("gap: 2px; max-height: 140px; overflow-y: auto; width: 100%;"):
+        for entry in reversed(battle.log[-30:]):
+            ui.label(entry).style("color: #888; font-size: 11px;")

@@ -6,49 +6,67 @@ from core.store import characters, save_characters
 import asyncio
 
 
-class Action:
+class AttackForm:
+    """A known weapon/attack form — see BATTLE_RULES.md. range == 1 means melee."""
+
     def __init__(
         self,
         name: str,
         description: str,
-        multiplier: float = 0,
-        modifier: int = 0,
-        cost: int = 0,
         range: int = 1,
-        aoe: int = 0,
+        bonus: int = 0,
+        damage_multiplier: float = 1.0,
+        heal_multiplier: float = 1.0,
+        cost: int = 1,
     ):
         self.name = name
         self.description = description
-        self.multiplier = multiplier
-        self.modifier = modifier
-        self.cost = cost
         self.range = range
-        self.aoe = aoe
+        self.bonus = bonus
+        self.damage_multiplier = damage_multiplier
+        self.heal_multiplier = heal_multiplier
+        self.cost = cost  # attacks-for-the-turn a single use spends
+
+    @property
+    def is_melee(self) -> bool:
+        return self.range == 1
 
     def __iter__(self):
         yield from vars(self).items()
 
-    def execute(self, user: "DemonCharacter", target: "DemonCharacter", hit_number: int = -1, damage: int = -1):
-        if hit_number == -1:
-            hit_number = random.randint(1, 20)
-        critical = hit_number == 20
-        hit_number += self.modifier
-        if hit_number >= target.evasion_class or critical:
-            if damage == -1:
-                damage = random.randint(1, 100)
-            if damage < 50:
-                damage += 50
-            if critical:
-                damage *= 2
-            percent = damage / 100.0
-            if target.ally:
-                total_damage = -(user.support * percent * self.multiplier)
-                target.increase_stat("health", -total_damage)
-                user.increase_stat("support", -total_damage)
-            else:
-                total_damage = user.strength * percent * self.multiplier
-                user.increase_stat("strength", total_damage)
-            target.health -= total_damage
+
+class Action:
+    """A special move — see BATTLE_RULES.md. Resolution lives on core.battle.Battle,
+    since it needs turn/positioning context an Action instance doesn't have on its own."""
+
+    def __init__(
+        self,
+        name: str,
+        description: str = "",
+        hits: int = 1,
+        damage_multiplier: float = 1.0,
+        heal_multiplier: float = 1.0,
+        cost: int = 0,
+        attacks: int = 1,
+        targets: int = 1,
+        available_elements: list[str] = None,
+        ailments: list[tuple] = None,
+        desc: str = None,  # accepted as an alias for `description` (matches BATTLE_RULES.md's field name)
+    ):
+        self.name = name
+        self.description = desc if desc is not None else description
+        self.hits = hits
+        self.damage_multiplier = damage_multiplier
+        self.heal_multiplier = heal_multiplier
+        self.cost = cost
+        self.attacks = attacks
+        self.targets = targets
+        self.available_elements = list(available_elements or [])
+        # each entry: (ailment: str, chance: int, hits: list[int] | "ALL")
+        self.ailments = [tuple(a) for a in (ailments or [])]
+
+    def __iter__(self):
+        yield from vars(self).items()
 
 
 class SoulAttachment:
@@ -69,10 +87,24 @@ class SoulAttachment:
 
 
 class Item:
-    def __init__(self, name: str, description: str, value: int):
+    """A consumable. See BATTLE_RULES.md — an item can cure ailments, inflict ailments,
+    and/or buff or debuff a stat for a number of turns; any of these may be empty."""
+
+    def __init__(
+        self,
+        name: str,
+        description: str,
+        value: int,
+        cures: list[str] = None,
+        inflicts: list[tuple] = None,          # [(ailment, turns), ...]
+        stat_modifiers: list[tuple] = None,     # [(stat, amount, turns), ...]
+    ):
         self.name = name
         self.description = description
         self.value = value
+        self.cures = list(cures or [])
+        self.inflicts = [tuple(i) for i in (inflicts or [])]
+        self.stat_modifiers = [tuple(s) for s in (stat_modifiers or [])]
 
     def __iter__(self):
         yield from vars(self).items()
@@ -102,6 +134,11 @@ class DemonCharacter:
         icon: str = None,
         theme_song=None,
         actions: list = None,
+        initiative_bonus: int = 0,
+        speed: float = 6.0,
+        known_forms: list = None,
+        known_elements: list = None,
+        element_affinities: dict = None,
         health_exp: int = 0,
         strength_exp: int = 0,
         defense_exp: int = 0,
@@ -154,6 +191,17 @@ class DemonCharacter:
         _set("theme_song", theme_song)
         _set("ally", True)
 
+        _set("initiative_bonus", initiative_bonus)
+        _set("speed", speed)
+
+        resolved_forms = list(known_forms or [])
+        for i, f in enumerate(resolved_forms):
+            if isinstance(f, dict):
+                resolved_forms[i] = AttackForm(**f)
+        _set("known_forms", resolved_forms)
+        _set("known_elements", list(known_elements or []))
+        _set("element_affinities", dict(element_affinities or {}))
+
         resolved_actions = list(actions or [])
         for i, a in enumerate(resolved_actions):
             if isinstance(a, dict):
@@ -162,6 +210,17 @@ class DemonCharacter:
         _set("action_points", 0)
         _set("action_meter", 0.0)
         _set("evasion_class", dexterity)
+
+        # Battle-transient state — reset by core.battle.Battle at the start of each battle,
+        # never persisted (see __iter__). Kept on the character (like action_points/
+        # action_meter/ally already are) rather than on Battle's own Combatant wrapper so
+        # every existing convention for "how battle state lives on a character" stays in
+        # one place.
+        _set("attacks_remaining", 0)
+        _set("guarding", False)
+        _set("ailments", [])          # [(name, turns_remaining), ...]
+        _set("stat_modifiers", [])    # [(stat, amount, turns_remaining), ...]
+        _set("discovered_elements", set())  # elements this character has been hit with, this battle
 
         resolved_locker = list(locker or [])
         for i, item in enumerate(resolved_locker):
@@ -184,11 +243,32 @@ class DemonCharacter:
         object.__setattr__(self, name, value)
         save_characters()
 
+    def __setstate__(self, state: dict) -> None:
+        """
+        Pickle restores an instance's __dict__ directly, bypassing __init__ entirely —
+        so a character saved before a new field existed comes back from
+        characters.pkl without it. Back-fill anything missing with the same defaults
+        __init__ uses, so old saves keep working after the model gains new fields.
+        """
+        object.__setattr__(self, "__dict__", state)
+        defaults = {
+            "initiative_bonus": 0, "speed": 6.0,
+            "known_forms": [], "known_elements": [], "element_affinities": {},
+            "attacks_remaining": 0, "guarding": False,
+            "ailments": [], "stat_modifiers": [], "discovered_elements": set(),
+        }
+        for key, default in defaults.items():
+            self.__dict__.setdefault(key, default)
+
     def __iter__(self):
         r = vars(self).copy()
-        for key in ("action_meter", "action_points", "ally", "evasion_class"):
+        for key in (
+            "action_meter", "action_points", "ally", "evasion_class",
+            "attacks_remaining", "guarding", "ailments", "stat_modifiers", "discovered_elements",
+        ):
             r.pop(key, None)
         r["actions"] = [dict(a) if hasattr(a, "__iter__") else a for a in r["actions"]]
+        r["known_forms"] = [dict(f) if hasattr(f, "__iter__") else f for f in r["known_forms"]]
         r["locker"] = [dict(i) if hasattr(i, "__iter__") else i for i in r["locker"]]
         r["attachments"] = {k: dict(v) if hasattr(v, "__iter__") else v for k, v in r["attachments"].items()}
         yield from r.items()
@@ -201,11 +281,17 @@ class DemonCharacter:
             exp = abs(exp - (current + 1))
         self.__setattr__(f"{stat}_exp", exp)
 
-    def execute_action(self, target: "DemonCharacter", action):
-        if isinstance(action, int):
-            action = self.actions[action]
-        self.action_points -= action.cost
-        action.execute(self, target)
+    def has_ailment(self, name: str) -> bool:
+        return any(a[0] == name for a in self.ailments)
+
+    def battle_stat(self, stat: str):
+        """The stat's raw value plus any active stat_modifiers from items — what
+        BATTLE_RULES.md calls e.g. "battle_strength" as opposed to the stat itself."""
+        value = getattr(self, stat)
+        for mod_stat, amount, _turns in self.stat_modifiers:
+            if mod_stat == stat:
+                value += amount
+        return value
 
     def attach_attachment(self, attachment: SoulAttachment, slot: str):
         self.attachments[slot] = attachment
@@ -225,29 +311,91 @@ class DemonCharacter:
 
 # -- asynchronous tasks --
 
-class StopTaskWithValue(Exception):
-    def __init__(self, value):
-        self.value = value
-        super().__init__(f"Stopped with value: {value}")
-
 async def animate_roulette(label: ui.label, *all_choices, hold: float = 0.01, rand: bool = False) -> None:
-    """Cycle through all_choices in order at `hold` seconds each, looping forever."""
+    """
+    Cycle through all_choices (in order, or randomly if rand) at `hold` seconds each,
+    looping forever. Stop it with task.cancel() — asyncio.Task has no .throw(), so the
+    caller is responsible for setting label.text to the final value itself afterward
+    (see prompt_roll for the pattern).
+    """
     if not all_choices:
         raise ValueError("all_choices must contain at least one item")
-    try:
-        i = random.randint(0, len(all_choices) - 1) if rand else 0
-        while True:
-            label.text = str(all_choices[i % len(all_choices)])
-            await asyncio.sleep(hold)
-            if rand:
-                i = random.randint(0, len(all_choices) - 1)
-            else:
-                i += 1
-    except StopTaskWithValue as e:
-        try:
-            label.text = all_choices[e.value]
-        except (IndexError, TypeError):
-            label.text = str(e.value)
+    i = random.randint(0, len(all_choices) - 1) if rand else 0
+    while True:
+        label.text = str(all_choices[i % len(all_choices)])
+        await asyncio.sleep(hold)
+        i = random.randint(0, len(all_choices) - 1) if rand else i + 1
+
+
+def roulette_values(sides: int, bonus: int) -> list[int]:
+    """
+    The list of possible results prompt_roll() cycles through — see BATTLE_RULES.md.
+    d20 is special-cased: the first/last entries become the fixed crit-fail/crit values
+    -20 and 50 instead of the usual 1+bonus/sides+bonus.
+    """
+    if sides < 1:
+        raise ValueError("sides must be at least 1")
+    values = [i + bonus for i in range(1, sides + 1)]
+    if sides == 20:
+        values[0] = -20
+        values[-1] = 50
+    return values
+
+
+async def prompt_roll(sides: int, bonus: int, *characters: "DemonCharacter") -> int:
+    """
+    Show a roulette of possible die results for the given characters and return the
+    exact result it lands on — see BATTLE_RULES.md. Must be awaited from within a page
+    that has a live client; it opens a dialog on the current context.
+
+    Stops either when someone types in the natural number they rolled on a physical die,
+    or via "Roll for me", which picks a random result from the roulette itself.
+    """
+    if not characters:
+        raise ValueError("prompt_roll requires at least one character")
+
+    values = roulette_values(sides, bonus)
+    names = ", ".join(c.names.get("English", next(iter(c.names.values()), "—")) for c in characters)
+    bonus_str = f" {bonus:+d}" if bonus else ""
+
+    done = asyncio.Event()
+    result: dict = {}
+
+    with ui.dialog() as dialog, ui.card().style(
+        "background: #111111; border: 1px solid #333; min-width: 280px; padding: 24px;"
+        "align-items: center; display: flex; flex-direction: column;"
+    ):
+        ui.label(f"Rolling d{sides}{bonus_str} — {names}").style(
+            "color: #888; font-size: 12px; text-align: center;"
+        )
+        roulette_label = ui.label(str(values[0])).classes("cinzel").style(
+            "color: #cc2222; font-size: 40px; font-weight: 900; margin: 8px 0;"
+        )
+        task = asyncio.create_task(animate_roulette(roulette_label, *values, hold=0.03, rand=True))
+
+        def _stop(value: int) -> None:
+            task.cancel()
+            roulette_label.text = str(value)
+            result["value"] = value
+            done.set()
+            dialog.close()
+
+        manual_input = ui.number(
+            label="Rolled physically?", min=min(values), max=max(values), step=1
+        ).style("width: 160px;").props("dense outlined dark")
+
+        with ui.row().style("gap: 8px; margin-top: 8px;"):
+            ui.button(
+                "Use that roll",
+                on_click=lambda: _stop(int(manual_input.value)) if manual_input.value is not None else None,
+            ).classes("dnd-btn").style("font-size: 12px; padding: 4px 12px;")
+            ui.button(
+                "Roll for me", on_click=lambda: _stop(random.choice(values))
+            ).classes("dnd-btn-ghost").style("font-size: 12px; padding: 4px 12px; color: #666;")
+
+    dialog.open()
+    await done.wait()
+    return result["value"]
 
 
 async def _animate_word(label: ui.label, base: str, *pool: str, base_wait_min=1.5, base_wait_max=5.0, random_wait_min=0.08, random_wait_max=0.18) -> None:

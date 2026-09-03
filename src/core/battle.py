@@ -1,0 +1,515 @@
+"""
+Framework-agnostic battle engine — see BATTLE_RULES.md for the actual ruleset this
+implements; that document is the spec, this module is the code.
+
+TACTICS and STRATEGY battles share everything except how range is judged: TACTICS
+combatants occupy a Grid and AttackForm.range is checked against actual grid distance
+(Chebyshev — diagonal steps count as 1); STRATEGY has no grid and everything is always
+in range.
+
+Battle-transient character state (ally, action_points, action_meter, evasion_class,
+attacks_remaining, guarding, ailments, stat_modifiers, discovered_elements) lives directly
+on DemonCharacter rather than on this module's Combatant wrapper, set via
+object.__setattr__ to skip DemonCharacter.__setattr__'s save-on-every-write (see its
+module docstring) — everything in that list is already excluded from DemonCharacter.__iter__.
+Permanent-progression fields (health, action_points, action_meter, locker) go through
+normal attribute assignment on purpose, so those changes do get saved.
+"""
+from __future__ import annotations
+
+import random
+from dataclasses import dataclass, field
+from enum import Enum, auto
+
+from core.constants import ALL_ELEMENTS
+from core.grid import Grid, SquareType
+from core.models import Action, AttackForm, DemonCharacter, Item, prompt_roll
+
+Position = tuple[int, int]
+
+
+def _chebyshev(a: Position, b: Position) -> int:
+    return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+
+
+class BattleType(Enum):
+    TACTICS = auto()
+    STRATEGY = auto()
+
+
+@dataclass
+class Combatant:
+    """Per-battle state that doesn't belong directly on the character — see module docstring."""
+    character: DemonCharacter
+    position: Position | None = None
+    turn_start_position: Position | None = None
+    initiative: int = 0
+    used_item_this_turn: bool = False
+
+
+@dataclass
+class ActionOutcome:
+    """Outcome of a roll-free action: move, guard, item use."""
+    success: bool
+    reason: str = ""
+
+
+@dataclass
+class HitResult:
+    """Outcome of one resolved roll — an attack, a single hit of an action, or a counter."""
+    success: bool
+    reason: str = ""                      # failure reason, only set when success is False
+    hit: bool = False                     # whether the roll connected (only meaningful if success)
+    critical: bool = False
+    health_delta: float = 0.0             # the TARGET's health change: negative = damaged, positive = healed
+    element: str = "BASIC"
+    ailment_applied: str | None = None
+    counter: "HitResult | None" = None    # set when a miss triggered a counter attempt
+
+
+@dataclass
+class MultiHitOutcome:
+    """Outcome of use_action() — one HitResult list per target."""
+    success: bool
+    reason: str = ""
+    results: dict = field(default_factory=dict)  # DemonCharacter -> list[HitResult]
+
+
+class Battle:
+    def __init__(
+        self,
+        battle_type: BattleType,
+        allies: list[DemonCharacter],
+        enemies: list[DemonCharacter],
+        *,
+        grid: Grid | None = None,
+        attacks_per_turn: int = 1,  # TBD in BATTLE_RULES.md — configurable, not a settled rule
+    ) -> None:
+        if battle_type is BattleType.TACTICS and grid is None:
+            raise ValueError("TACTICS battles require a grid")
+        if not allies or not enemies:
+            raise ValueError("a battle needs at least one combatant on each side")
+
+        self.battle_type = battle_type
+        self.grid = grid if battle_type is BattleType.TACTICS else None
+        self.attacks_per_turn = attacks_per_turn
+
+        for character in allies:
+            object.__setattr__(character, "ally", True)
+        for character in enemies:
+            object.__setattr__(character, "ally", False)
+        for character in (*allies, *enemies):
+            object.__setattr__(character, "guarding", False)
+            object.__setattr__(character, "ailments", [])
+            object.__setattr__(character, "stat_modifiers", [])
+            object.__setattr__(character, "discovered_elements", set())
+            object.__setattr__(character, "attacks_remaining", 0)
+
+        self.combatants: list[Combatant] = [Combatant(c) for c in (*allies, *enemies)]
+        self.turn_order: list[Combatant] = []
+        self.turn_index: int = 0
+        self.round: int = 0
+        self.log: list[str] = []
+        self._started = False
+
+    # ── Setup (before start()) ───────────────────────────────────────────────────
+
+    def place(self, character: DemonCharacter, position: Position) -> None:
+        """Put a combatant on the grid. TACTICS only, call before start()."""
+        if self.battle_type is not BattleType.TACTICS:
+            raise ValueError("place() only applies to TACTICS battles")
+        r, c = position
+        if not (0 <= r < self.grid.rows and 0 <= c < self.grid.cols):
+            raise ValueError(f"{position} is outside the grid")
+        if self.grid.get(r, c) == SquareType.EMPTY:
+            raise ValueError(f"{position} is not a valid tile")
+        if any(combatant.position == position for combatant in self.combatants):
+            raise ValueError(f"{position} is already occupied")
+        self._combatant_for(character).position = position
+
+    def start(self) -> None:
+        """Roll initiative and begin round 1."""
+        if self.battle_type is BattleType.TACTICS:
+            unplaced = [c.character for c in self.combatants if c.position is None]
+            if unplaced:
+                raise ValueError(f"not all combatants are placed on the grid: {[self._name(c) for c in unplaced]}")
+
+        for combatant in self.combatants:
+            combatant.initiative = combatant.character.initiative_bonus + random.randint(1, 20)
+        self.turn_order = sorted(self.combatants, key=lambda c: c.initiative, reverse=True)
+        self.turn_index = 0
+        self.round = 1
+        self._started = True
+        self._begin_turn(self.current)
+        self.log.append(
+            f"Round 1 — {self._name(self.current.character)} goes first (initiative {self.current.initiative})."
+        )
+
+    @property
+    def started(self) -> bool:
+        return self._started
+
+    # ── Turn flow ─────────────────────────────────────────────────────────────
+
+    @property
+    def current(self) -> Combatant:
+        return self.turn_order[self.turn_index]
+
+    def next_turn(self) -> None:
+        start_index = self.turn_index
+        while True:
+            self.turn_index = (self.turn_index + 1) % len(self.turn_order)
+            if self.turn_index == 0:
+                self.round += 1
+            if self.turn_order[self.turn_index].character.health > 0:
+                break
+            if self.turn_index == start_index:
+                break  # nobody else is alive; is_over() will be True
+        self._begin_turn(self.current)
+        self.log.append(f"-- Round {self.round}: {self._name(self.current.character)}'s turn --")
+
+    def _begin_turn(self, combatant: Combatant) -> None:
+        character = combatant.character
+        object.__setattr__(character, "attacks_remaining", self.attacks_per_turn)
+        object.__setattr__(character, "guarding", False)
+        combatant.turn_start_position = combatant.position
+        combatant.used_item_this_turn = False
+        self._tick_durations(character)
+
+    def _tick_durations(self, character: DemonCharacter) -> None:
+        """
+        Ailments and stat modifiers count down at the start of their owner's own turn.
+        An ailment with turns=None (action-inflicted — see BATTLE_RULES.md) never ticks
+        down; it lasts until something cures it.
+        """
+        object.__setattr__(
+            character, "ailments",
+            [(name, turns) if turns is None else (name, turns - 1)
+             for name, turns in character.ailments if turns is None or turns - 1 > 0],
+        )
+        object.__setattr__(
+            character, "stat_modifiers",
+            [(stat, amount, turns - 1) for stat, amount, turns in character.stat_modifiers if turns - 1 > 0],
+        )
+
+    def _maybe_end_turn(self, user: DemonCharacter) -> None:
+        if user.attacks_remaining <= 0:
+            self.next_turn()
+
+    # ── Targeting & movement ─────────────────────────────────────────────────────
+
+    def position_of(self, character: DemonCharacter) -> Position | None:
+        return self._combatant_for(character).position
+
+    def distance(self, a: DemonCharacter, b: DemonCharacter) -> int | None:
+        """Chebyshev grid distance. None if either combatant has no position (STRATEGY)."""
+        pa, pb = self.position_of(a), self.position_of(b)
+        if pa is None or pb is None:
+            return None
+        return _chebyshev(pa, pb)
+
+    def _in_range_form(self, user: DemonCharacter, target: DemonCharacter, form: AttackForm) -> bool:
+        if self.battle_type is BattleType.STRATEGY:
+            return True
+        dist = self.distance(user, target)
+        return dist is not None and dist <= form.range
+
+    def _in_melee_range(self, user: DemonCharacter, target: DemonCharacter) -> bool:
+        if self.battle_type is BattleType.STRATEGY or target is user:
+            return True
+        dist = self.distance(user, target)
+        return dist is not None and dist <= 1
+
+    def move(self, character: DemonCharacter, position: Position) -> ActionOutcome:
+        if self.battle_type is not BattleType.TACTICS:
+            return ActionOutcome(False, reason="not_a_tactics_battle")
+        if character is not self.current.character:
+            return ActionOutcome(False, reason="not_your_turn")
+        r, c = position
+        if not (0 <= r < self.grid.rows and 0 <= c < self.grid.cols):
+            return ActionOutcome(False, reason="out_of_bounds")
+        if self.grid.get(r, c) == SquareType.EMPTY:
+            return ActionOutcome(False, reason="invalid_tile")
+        if any(combatant.position == position for combatant in self.combatants):
+            return ActionOutcome(False, reason="occupied")
+
+        combatant = self._combatant_for(character)
+        start = combatant.turn_start_position or combatant.position
+        if start is not None and _chebyshev(start, position) > character.speed:
+            return ActionOutcome(False, reason="too_far")
+
+        combatant.position = position
+        self.log.append(f"{self._name(character)} moves to {position}.")
+        return ActionOutcome(True)
+
+    def movement_remaining(self, character: DemonCharacter) -> float:
+        """How much further this character could move right now this turn."""
+        combatant = self._combatant_for(character)
+        start = combatant.turn_start_position or combatant.position
+        if start is None or combatant.position is None:
+            return character.speed
+        return max(0.0, character.speed - _chebyshev(start, combatant.position))
+
+    # ── Attacks ───────────────────────────────────────────────────────────────
+
+    async def attack(
+        self, user: DemonCharacter, target: DemonCharacter, form: AttackForm, *, element: str | None = None
+    ) -> HitResult:
+        if user is not self.current.character:
+            return HitResult(False, reason="not_your_turn")
+        if user.attacks_remaining < form.cost:
+            return HitResult(False, reason="not_enough_attacks")
+        if not self._in_range_form(user, target, form):
+            return HitResult(False, reason="out_of_range")
+        if element is not None:
+            if element not in user.known_elements:
+                return HitResult(False, reason="unknown_element")
+            if user.action_points < 3:
+                return HitResult(False, reason="no_action_points")
+
+        object.__setattr__(user, "attacks_remaining", user.attacks_remaining - form.cost)
+        if element is not None:
+            user.action_points -= 3
+        element = element or "BASIC"
+
+        str_bonus = user.get_stat_bonus("strength")
+        d20 = await prompt_roll(20, str_bonus + form.bonus, user)
+        d100 = await self._roll_d100(user)
+
+        result = await self._resolve_hit(user, target, form.damage_multiplier, form.heal_multiplier, d20, d100, element)
+        self._log_hit(user, target, form.name, result)
+        self._maybe_end_turn(user)
+        return result
+
+    async def use_action(
+        self, user: DemonCharacter, targets: list[DemonCharacter], action: Action, *, element: str | None = None
+    ) -> MultiHitOutcome:
+        if user is not self.current.character:
+            return MultiHitOutcome(False, reason="not_your_turn")
+        if user.action_points < action.cost:
+            return MultiHitOutcome(False, reason="no_action_points")
+        if user.attacks_remaining < action.attacks:
+            return MultiHitOutcome(False, reason="not_enough_attacks")
+        if not targets or len(targets) > action.targets:
+            return MultiHitOutcome(False, reason="invalid_target_count")
+        if element is not None and element not in action.available_elements:
+            return MultiHitOutcome(False, reason="unavailable_element")
+
+        user.action_points -= action.cost
+        object.__setattr__(user, "attacks_remaining", user.attacks_remaining - action.attacks)
+        element = element or "BASIC"
+
+        results: dict[DemonCharacter, list[HitResult]] = {}
+        for target in targets:
+            target_results: list[HitResult] = []
+            for hit_index in range(action.hits):
+                str_bonus = user.get_stat_bonus("strength")
+                d20 = await prompt_roll(20, str_bonus, user)
+                d100 = await self._roll_d100(user)
+                result = await self._resolve_hit(
+                    user, target, action.damage_multiplier, action.heal_multiplier, d20, d100, element
+                )
+                if result.hit:
+                    result.ailment_applied = self._maybe_apply_ailment(action, hit_index, d100, target)
+                target_results.append(result)
+                self._log_hit(user, target, f"{action.name} (hit {hit_index + 1}/{action.hits})", result)
+            results[target] = target_results
+
+        self.next_turn()  # using an action always ends the turn
+        return MultiHitOutcome(True, results=results)
+
+    async def _roll_d100(self, user: DemonCharacter) -> int:
+        d100 = await prompt_roll(100, 0, user)
+        if d100 < 50 and not user.has_ailment("WEAK_RANGE"):
+            d100 += 50
+        return d100
+
+    async def _resolve_hit(
+        self, user: DemonCharacter, target: DemonCharacter,
+        damage_mult: float, heal_mult: float, d20: int, d100: int, element: str,
+    ) -> HitResult:
+        critical = d20 == 50
+        natural_one = d20 == -20  # guaranteed miss, overriding evasion entirely — see BATTLE_RULES.md
+        effective_evasion = 0 if target.guarding else target.evasion_class
+        hit = not natural_one and (critical or d20 > effective_evasion)
+
+        if not hit:
+            counter = None
+            if not natural_one:  # a natural 1 gives no counter chance (assumed, see BATTLE_RULES.md)
+                counter = await self._attempt_counter(target, user, d100)
+            return HitResult(True, hit=False, element=element, counter=counter)
+
+        used_d100 = d100 * 2 if critical else d100
+        self._gain_action_meter(user, user.technique * (used_d100 / 100.0))
+
+        if target.guarding:
+            # immune to weaknesses and takes no damage while guarding
+            return HitResult(True, hit=True, critical=critical, health_delta=0.0, element=element)
+
+        if target.ally == user.ally:
+            delta = self._apply_heal(user, target, heal_mult, used_d100)
+        else:
+            delta = self._apply_damage(target, damage_mult, user.battle_stat("strength"), used_d100, element)
+
+        return HitResult(True, hit=True, critical=critical, health_delta=delta, element=element)
+
+    async def _attempt_counter(self, defender: DemonCharacter, attacker: DemonCharacter, reused_d100: int) -> HitResult | None:
+        if defender.health <= 0:
+            return None
+        str_bonus = defender.get_stat_bonus("strength")
+        d20 = await prompt_roll(20, str_bonus, defender)
+        critical = d20 == 50
+        natural_one = d20 == -20
+        effective_evasion = 0 if attacker.guarding else attacker.evasion_class
+        hit = not natural_one and (critical or d20 > effective_evasion)
+        if not hit:
+            return HitResult(True, hit=False, element="BASIC")
+
+        used_d100 = reused_d100 * 2 if critical else reused_d100
+        self._gain_action_meter(defender, defender.technique * (used_d100 / 100.0))
+
+        if attacker.guarding:
+            return HitResult(True, hit=True, critical=critical, health_delta=0.0, element="BASIC")
+
+        if attacker.ally == defender.ally:
+            delta = self._apply_heal(defender, attacker, 1.0, used_d100)
+        else:
+            delta = self._apply_damage(attacker, 1.0, defender.battle_stat("strength"), used_d100, "BASIC")
+        return HitResult(True, hit=True, critical=critical, health_delta=delta, element="BASIC")
+
+    def _apply_damage(self, target: DemonCharacter, multiplier: float, strength: float, used_d100: int, element: str) -> float:
+        raw = multiplier * (strength * (used_d100 / 100.0))
+        affinity = "normal" if element == "BASIC" else target.element_affinities.get(element, "normal")
+        if element != "BASIC":
+            object.__setattr__(target, "discovered_elements", target.discovered_elements | {element})
+
+        if affinity == "weak":
+            raw *= 2
+        elif affinity == "resist":
+            raw *= 0.5
+        elif affinity == "immune":
+            raw = 0.0
+        elif affinity == "absorb":
+            healed = int(raw * 0.5)
+            target.health += healed
+            return healed
+
+        damage = int(raw)
+        target.health -= damage
+        return -damage
+
+    def _apply_heal(self, user: DemonCharacter, target: DemonCharacter, multiplier: float, used_d100: int) -> float:
+        raw = multiplier * (user.battle_stat("support") * (used_d100 / 100.0))
+        healed = int(raw)
+        target.health += healed
+        return healed
+
+    def _gain_action_meter(self, character: DemonCharacter, gain: float) -> None:
+        character.action_meter += gain
+        while character.action_meter >= 100:
+            character.action_meter -= 100
+            character.action_points += 1
+
+    def _maybe_apply_ailment(self, action: Action, hit_index: int, d100: int, target: DemonCharacter) -> str | None:
+        for ailment, chance, hits in action.ailments:
+            applies_to_hit = hits == "ALL" or hit_index in hits
+            if applies_to_hit and d100 <= chance:
+                # No duration is specified for action-inflicted ailments (unlike items,
+                # which always give one) — treated as lasting until cured. See BATTLE_RULES.md.
+                object.__setattr__(target, "ailments", [*target.ailments, (ailment, None)])
+                return ailment
+        return None
+
+    # ── Items ─────────────────────────────────────────────────────────────────
+
+    def use_item(self, user: DemonCharacter, target: DemonCharacter, item: Item) -> ActionOutcome:
+        if user is not self.current.character:
+            return ActionOutcome(False, reason="not_your_turn")
+        combatant = self._combatant_for(user)
+        if combatant.used_item_this_turn:
+            return ActionOutcome(False, reason="already_used_item")
+        if user.attacks_remaining < 1:
+            return ActionOutcome(False, reason="not_enough_attacks")
+        if not self._in_melee_range(user, target):
+            return ActionOutcome(False, reason="out_of_range")
+
+        combatant.used_item_this_turn = True
+        object.__setattr__(user, "attacks_remaining", user.attacks_remaining - 1)
+
+        object.__setattr__(target, "ailments", [a for a in target.ailments if a[0] not in item.cures])
+        object.__setattr__(target, "ailments", [*target.ailments, *item.inflicts])
+        object.__setattr__(target, "stat_modifiers", [*target.stat_modifiers, *item.stat_modifiers])
+
+        user.locker = [i for i in user.locker if i is not item]  # consumed — a real, saved change
+
+        self.log.append(f"{self._name(user)} uses {item.name} on {self._name(target)}.")
+        self._maybe_end_turn(user)
+        return ActionOutcome(True)
+
+    # ── Guard ─────────────────────────────────────────────────────────────────
+
+    def guard(self, character: DemonCharacter) -> ActionOutcome:
+        if character is not self.current.character:
+            return ActionOutcome(False, reason="not_your_turn")
+        combatant = self._combatant_for(character)
+        if character.attacks_remaining < self.attacks_per_turn or combatant.used_item_this_turn:
+            return ActionOutcome(False, reason="already_acted")
+
+        object.__setattr__(character, "guarding", True)
+        self.log.append(f"{self._name(character)} guards.")
+        self.next_turn()
+        return ActionOutcome(True)
+
+    # ── Elements (for UI) ─────────────────────────────────────────────────────
+
+    def element_report(self, target: DemonCharacter) -> dict[str, str]:
+        """element -> affinity for a discovered element, or '?' for one the target
+        hasn't been hit with yet this battle. BASIC always reports as normal."""
+        report = {}
+        for element in ALL_ELEMENTS:
+            if element == "BASIC":
+                report[element] = "normal"
+            elif element in target.discovered_elements:
+                report[element] = target.element_affinities.get(element, "normal")
+            else:
+                report[element] = "?"
+        return report
+
+    # ── State ─────────────────────────────────────────────────────────────────
+
+    def is_over(self) -> bool:
+        return not self._side_alive(True) or not self._side_alive(False)
+
+    def winner(self) -> str | None:
+        """"allies", "enemies", or None while the battle is still going."""
+        if not self.is_over():
+            return None
+        return "allies" if self._side_alive(True) else "enemies"
+
+    def _side_alive(self, ally: bool) -> bool:
+        return any(c.character.health > 0 for c in self.combatants if c.character.ally is ally)
+
+    def _combatant_for(self, character: DemonCharacter) -> Combatant:
+        for combatant in self.combatants:
+            if combatant.character is character:
+                return combatant
+        raise ValueError("character is not part of this battle")
+
+    def _log_hit(self, user: DemonCharacter, target: DemonCharacter, label: str, result: HitResult) -> None:
+        if not result.hit:
+            note = " — countered!" if result.counter and result.counter.hit else ""
+            self.log.append(f"{self._name(user)}'s {label} misses {self._name(target)}{note}.")
+            if result.counter and result.counter.hit:
+                self.log.append(f"{self._name(target)} counters for {result.counter.health_delta:+.1f} HP.")
+            return
+        crit = " (critical!)" if result.critical else ""
+        ailment = f" — inflicts {result.ailment_applied}" if result.ailment_applied else ""
+        self.log.append(
+            f"{self._name(user)}'s {label} hits {self._name(target)} "
+            f"({result.health_delta:+.1f} HP, {result.element}){crit}{ailment}."
+        )
+
+    @staticmethod
+    def _name(character: DemonCharacter) -> str:
+        keys = list(character.names.keys())
+        return character.names.get("English", character.names[keys[0]] if keys else "—")

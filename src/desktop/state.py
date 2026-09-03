@@ -2,9 +2,11 @@
 from __future__ import annotations
 from dataclasses import dataclass, field
 from core.models import DemonCharacter
+from core.battle import Battle
 
 selected_character: DemonCharacter | None = None
 page_subroute: str = ""
+current_battle: Battle | None = None
 
 
 @dataclass

@@ -2,7 +2,7 @@ from nicegui import ui
 
 import desktop.state as state
 from core.i18n import options, t
-from core.models import DemonCharacter, Action, Item
+from core.models import DemonCharacter, Action, AttackForm, Item
 from core.store import save_characters
 
 _DETAIL_TABS = ["overview", "stats", "skills", "actions", "locker"]
@@ -208,23 +208,54 @@ def _render_skills(character: DemonCharacter) -> None:
 
 
 def _render_actions(character: DemonCharacter) -> None:
+    forms = [f for f in getattr(character, "known_forms", []) if isinstance(f, AttackForm)]
     actions = [a for a in getattr(character, "actions", []) if isinstance(a, Action)]
-    if not actions:
-        ui.label(t("no_actions")).style("color: #555; font-style: italic;")
-        return
-    for a in actions:
-        with ui.element("div").classes("dnd-card").style(
-            "padding: 12px 14px; margin-bottom: 8px;"
-        ):
-            ui.label(a.name).style("color: white; font-size: 14px; font-weight: bold;")
-            ui.label(a.description).style("color: #888; font-size: 12px; margin-top: 4px;")
+    elements = getattr(character, "known_elements", [])
+
+    ui.label("ATTACK FORMS").style(
+        "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif; margin-bottom: 6px;"
+    )
+    if not forms:
+        ui.label(t("no_actions")).style("color: #555; font-style: italic; font-size: 12px;")
+    for f in forms:
+        with ui.element("div").classes("dnd-card").style("padding: 12px 14px; margin-bottom: 8px;"):
+            ui.label(f.name + (" (melee)" if f.is_melee else "")).style(
+                "color: white; font-size: 14px; font-weight: bold;"
+            )
+            ui.label(f.description).style("color: #888; font-size: 12px; margin-top: 4px;")
             with ui.row().style("gap: 12px; flex-wrap: wrap; margin-top: 6px;"):
                 for badge in [
-                    f"×{a.multiplier}",
-                    f"+{a.modifier}",
-                    f"{t('cost')}: {a.cost}AP",
-                    f"{t('range')}: {a.range}",
-                    *([] if not a.aoe else [f"AoE: {a.aoe}"]),
+                    f"range {f.range}", f"+{f.bonus}", f"dmg ×{f.damage_multiplier}",
+                    f"heal ×{f.heal_multiplier}", f"{f.cost} attack(s)",
+                ]:
+                    ui.label(badge).style("color: #aaa; font-size: 11px;")
+
+    if elements:
+        ui.label("KNOWN ELEMENTS").style(
+            "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif;"
+            "margin: 16px 0 6px;"
+        )
+        with ui.row().style("gap: 8px; flex-wrap: wrap;"):
+            for element in elements:
+                ui.label(element).classes("dnd-card").style("padding: 4px 10px; color: white; font-size: 12px;")
+
+    ui.label("ACTIONS").style(
+        "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif;"
+        "margin: 16px 0 6px;"
+    )
+    if not actions:
+        ui.label(t("no_actions")).style("color: #555; font-style: italic; font-size: 12px;")
+    for a in actions:
+        with ui.element("div").classes("dnd-card").style("padding: 12px 14px; margin-bottom: 8px;"):
+            ui.label(a.name).style("color: white; font-size: 14px; font-weight: bold;")
+            if a.description:
+                ui.label(a.description).style("color: #888; font-size: 12px; margin-top: 4px;")
+            with ui.row().style("gap: 12px; flex-wrap: wrap; margin-top: 6px;"):
+                for badge in [
+                    f"{a.hits} hit(s)", f"dmg ×{a.damage_multiplier}", f"heal ×{a.heal_multiplier}",
+                    f"{a.cost} AP", f"{a.attacks} attack(s)", f"{a.targets} target(s)",
+                    *([f"elements: {', '.join(a.available_elements)}"] if a.available_elements else []),
+                    *([f"ailments: {', '.join(x[0] for x in a.ailments)}"] if a.ailments else []),
                 ]:
                     ui.label(badge).style("color: #aaa; font-size: 11px;")
 

@@ -181,6 +181,10 @@ def _voice_panel(client, *, grid_style: str) -> None:
 
 def _roster_panel(*, grid_style: str) -> None:
     with _panel("Party & Enemies", grid_style=grid_style):
+        ui.button("Start Battle…", on_click=lambda: ui.navigate.to("/battle")).classes(
+            "dnd-btn"
+        ).style("font-size: 12px; padding: 4px 10px; flex-shrink: 0; align-self: flex-start;")
+
         with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; width: 100%; gap: 10px;"):
             allies = [c for c in characters if getattr(c, "ally", True)]
             enemies = [c for c in characters if not getattr(c, "ally", True)]

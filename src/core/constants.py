@@ -20,7 +20,11 @@ ALL_SKILLS = [
     "Performance", 
     "Persuasion", 
     "Religion",
-    "Sleight of Hand", 
-    "Stealth", 
+    "Sleight of Hand",
+    "Stealth",
     "Survival",
 ]
+ALL_ELEMENTS = [
+    "BASIC", "FIRE", "ICE", "WATER", "ELECTRIC", "WIND", "GROUND", "LIGHT", "DARK",
+]
+ELEMENT_AFFINITIES = ["normal", "weak", "resist", "immune", "absorb"]
