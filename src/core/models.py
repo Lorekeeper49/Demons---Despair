@@ -349,20 +349,9 @@ def roulette_values(sides: int, bonus: int) -> list[int]:
     return values
 
 
-async def prompt_roll(sides: int, bonus: int, *characters: "DemonCharacter") -> int:
-    """
-    Show a roulette of possible die results for the given characters and return the
-    exact result it lands on — see BATTLE_RULES.md. Must be awaited from within a page
-    that has a live client; it opens a dialog on the current context.
-
-    Stops either when someone types in the natural number they rolled on a physical die,
-    or via "Roll for me", which picks a random result from the roulette itself.
-    """
-    if not characters:
-        raise ValueError("prompt_roll requires at least one character")
-
+async def _prompt_single_roll(sides: int, bonus: int, names: str, *, title_suffix: str = "") -> int:
+    """One roulette dialog, stopped either by manual entry or 'Roll for me'. See prompt_roll."""
     values = roulette_values(sides, bonus)
-    names = ", ".join(c.names.get("English", next(iter(c.names.values()), "—")) for c in characters)
     bonus_str = f" {bonus:+d}" if bonus else ""
 
     done = asyncio.Event()
@@ -372,7 +361,7 @@ async def prompt_roll(sides: int, bonus: int, *characters: "DemonCharacter") -> 
         "background: #111111; border: 1px solid #333; min-width: 280px; padding: 24px;"
         "align-items: center; display: flex; flex-direction: column;"
     ):
-        ui.label(f"Rolling d{sides}{bonus_str} — {names}").style(
+        ui.label(f"Rolling d{sides}{bonus_str} — {names}{title_suffix}").style(
             "color: #888; font-size: 12px; text-align: center;"
         )
         roulette_label = ui.label(str(values[0])).classes("cinzel").style(
@@ -388,7 +377,7 @@ async def prompt_roll(sides: int, bonus: int, *characters: "DemonCharacter") -> 
             dialog.close()
 
         manual_input = ui.number(
-            label="Rolled physically?", min=min(values), max=max(values), step=1
+            label="Rolled physically?  Input natural", min=min(values), max=max(values), step=1
         ).style("width: 160px;").props("dense outlined dark")
 
         with ui.row().style("gap: 8px; margin-top: 8px;"):
@@ -403,6 +392,35 @@ async def prompt_roll(sides: int, bonus: int, *characters: "DemonCharacter") -> 
     dialog.open()
     await done.wait()
     return result["value"]
+
+
+async def prompt_roll(sides: int, bonus: int, *characters: DemonCharacter, advantage: int = 0) -> int:
+    """
+    Show a roulette of possible die results for the given characters and return the
+    exact result it lands on — see BATTLE_RULES.md. Must be awaited from within a page
+    that has a live client; it opens a dialog on the current context.
+
+    Stops either when someone types in the natural number they rolled on a physical die,
+    or via "Roll for me", which picks a random result from the roulette itself.
+
+    `advantage`: 0 (default) rolls once. 1 rolls twice and keeps the higher result
+    (advantage). -1 rolls twice and keeps the lower result (disadvantage). Any other
+    value is invalid.
+    """
+    if not characters:
+        raise ValueError("prompt_roll requires at least one character")
+    if advantage not in (-1, 0, 1):
+        raise ValueError("advantage must be -1, 0, or 1")
+
+    names = ", ".join(c.names.get("English", next(iter(c.names.values()), "—")) for c in characters)
+
+    if advantage == 0:
+        return await _prompt_single_roll(sides, bonus, names)
+
+    label = "Advantage" if advantage == 1 else "Disadvantage"
+    first = await _prompt_single_roll(sides, bonus, names, title_suffix=f" ({label}, roll 1 of 2)")
+    second = await _prompt_single_roll(sides, bonus, names, title_suffix=f" ({label}, roll 2 of 2)")
+    return max(first, second) if advantage == 1 else min(first, second)
 
 
 async def _animate_word(label: ui.label, base: str, *pool: str, base_wait_min=1.5, base_wait_max=5.0, random_wait_min=0.08, random_wait_max=0.18) -> None:

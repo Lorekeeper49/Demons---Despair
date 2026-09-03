@@ -43,6 +43,10 @@ The roulette spins and can be stopped two ways:
 - **Manually** — someone types in the natural number they rolled on a physical die.
 - **Automatically** — the game picks a random result from the list itself.
 
+`prompt_roll` also takes an `advantage` argument: `0` (default) rolls once as above. `1`
+(advantage) rolls the whole roulette twice, back to back, and keeps the higher of the two
+results. `-1` (disadvantage) does the same but keeps the lower result.
+
 ## Movement & speed (Tactics only)
 
 Every combatant has a `speed` stat, in meters — each grid tile is 1 meter. On your turn
