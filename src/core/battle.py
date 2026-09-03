@@ -381,7 +381,8 @@ class Battle:
                 d20 = await prompt_roll(20, str_bonus, user)
                 d100 = await self._roll_d100(user)
                 result = await self._resolve_hit(
-                    user, target, action.damage_multiplier, action.heal_multiplier, d20, d100, element
+                    user, target, action.damage_multiplier, action.heal_multiplier, d20, d100, element,
+                    allow_counter=False,  # only a plain weapon attack can be countered — see BATTLE_RULES.md
                 )
                 if result.hit:
                     result.ailment_applied = self._maybe_apply_ailment(action, hit_index, d100, target)
@@ -407,6 +408,7 @@ class Battle:
     async def _resolve_hit(
         self, user: DemonCharacter, target: DemonCharacter,
         damage_mult: float, heal_mult: float, d20: int, d100: int, element: str,
+        *, allow_counter: bool = True,
     ) -> HitResult:
         critical = d20 == 50
         natural_one = d20 == -20  # guaranteed miss, overriding evasion entirely — see BATTLE_RULES.md
@@ -415,7 +417,7 @@ class Battle:
 
         if not hit:
             counter = None
-            if not natural_one:  # a natural 1 gives no counter chance (assumed, see BATTLE_RULES.md)
+            if allow_counter and not natural_one:  # a natural 1 gives no counter chance (assumed, see BATTLE_RULES.md)
                 counter = await self._attempt_counter(target, user, d100)
             return HitResult(True, hit=False, element=element, counter=counter)
 

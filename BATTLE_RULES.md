@@ -164,8 +164,9 @@ Actions are the special moves beyond a plain weapon attack:
 | `target_move` | Optional `(distance, direction)` forcing each hit target to move. |
 
 Every hit of a multi-hit action is resolved exactly like its own attack — its own d20 roll,
-its own d100 roll, same hit/miss/crit rules. That hit's d100 result is also what determines
-whether its ailment (if any) triggers.
+its own d100 roll, same hit/miss/crit rules — with one exception: a missed action-hit does
+not give the target a counter attempt. Only a missed plain weapon attack can be countered.
+That hit's d100 result is also what determines whether its ailment (if any) triggers.
 
 **Assumption — hits × targets:** `hits` and `targets` are independent numbers with no
 stated relationship between them, so every selected target receives the full `hits` count
