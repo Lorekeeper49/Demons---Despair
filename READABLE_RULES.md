@@ -86,13 +86,13 @@ Available elements:
 
 Every character has an affinity toward each element, which determines how they react when hit:
 
-| Affinity         | Effect                                                                          |
-| ---------------- | ------------------------------------------------------------------------------- |
-| **Normal** | Takes full damage.                                                              |
-| **Weak**   | Takes **double** damage.                                                   |
-| **Resist** | Takes **half** damage.                                                     |
-| **Immune** | Takes **no** damage.                                                       |
-| **Absorb** | Takes no damage and **heals** for half of what the hit would have dealt. |
+| Affinity         | Effect                                                                        |
+| ---------------- | ----------------------------------------------------------------------------- |
+| **Normal** | Takes full damage.                                                            |
+| **Weak**   | Takes**double** damage.                                                 |
+| **Resist** | Takes**half** damage.                                                   |
+| **Immune** | Takes**no** damage.                                                     |
+| **Absorb** | Takes no damage and**heals** for half of what the hit would have dealt. |
 
 > **Hidden Knowledge:** When you target an enemy, you'll see icons showing their affinities—**but only for elements you've already hit them with this battle.** Unexplored elements show as a "?" until you test them.
 
@@ -128,6 +128,7 @@ When you attack, you roll **two dice** at once:
 ### Critical Hits & Fumbles
 
 - **Natural 20 on the d20:** Guaranteed hit. Double your d100 result before applying damage.
+- **Natural 1 on the d20:** Guaranteed miss. Target gets advantage on counter-attacks.
 
 ### Counter-Attacks (On a Miss)
 

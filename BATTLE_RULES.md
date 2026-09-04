@@ -16,9 +16,19 @@ How many attacks a combatant gets per turn is each character's own `attack_limit
 
 At the start of a battle, every combatant rolls initiative: `prompt_roll(20,
 character.initiative_bonus, character)`, one roll per combatant. Turn order is the
-resulting list, highest first. Since this goes through `prompt_roll`, a natural 1 or 20
-applies here too (see below) — a natural 20 guarantees going first, a natural 1 all but
-guarantees going last.
+resulting list, highest first.
+
+Since this goes through `prompt_roll`, a natural 1 or 20 applies here too — and unlike an
+ordinary attack roll, these are absolute here, not just extreme enough to usually win: a
+natural 20 (roulette result 50) goes first no matter what anyone else rolled, and a natural
+1 (roulette result -20) goes last no matter what, full stop — even against another
+combatant's huge initiative bonus.
+
+**Ties** — including two natural 20s, or two natural 1s — are broken by having just the
+tied combatants roll an extra plain d20 (`prompt_roll(20, 0, character)`, no bonus) amongst
+themselves; if that still ties, they roll again, and so on until it's settled. A DM who'd
+rather just negotiate the order by hand instead is free to — the engine only automates the
+"roll it off" option.
 
 Rolling one dialog per human-controlled combatant before a battle can begin is slower than
 a silent random roll would be, but CPU-controlled (`DemonEnemy`) combatants don't pop a
@@ -84,8 +94,9 @@ An **AttackForm** (its own class) has:
 
 You get `attack_limit` attacks per turn (see the top of this document). To attack: pick a
 known form, pick a target, and optionally spend 3 action points to imbue the attack with a
-known element. Skip the imbue and the attack's element is `BASIC`, which is never anyone's
-weakness.
+known element. Skip the imbue and the attack's element is `BASIC`, which can have any
+affinity configured on it like any other element — except weak, which is always downgraded
+to normal; `BASIC` specifically is never anyone's weakness.
 
 ### Elements
 
@@ -119,19 +130,17 @@ under 50 is bumped up by 50.
 - **d20 result > target's evasion class → hit.** Damage dealt is
   `int(form_damage_multiplier * (battle_strength * (d100_result / 100.0)))`, then adjusted
   by the target's element affinity. The attacker gains action meter (see below).
-- **d20 result < target's evasion class → miss**, and the target gets a chance to counter.
-  **Assumption:** a miss always gives the target one counter attempt — a fresh
-  `prompt_roll(20, str_bonus, target)` against the original attacker's evasion class, using
-  no form bonus and a flat `1.0` multiplier (forms aren't mentioned in the counter rule, so
-  none is assumed). If it lands, it reuses the *original* d100 result for its damage and
-  action-meter gain, rather than rolling a fresh one.
-- **d20 result == target's evasion class:** treated as a miss (the source rules only define
-  "over" as a hit and "under" as a miss; equal falls to the safer of the two).
+- **d20 result < target's evasion class → miss**, and the target gets a chance to counter:
+  a fresh `prompt_roll(20, str_bonus, target)` against the original attacker's evasion
+  class, using no form bonus and a flat `1.0` multiplier. If it lands, it reuses the
+  *original* d100 result for its damage and action-meter gain, rather than rolling a fresh
+  one. Counter-attacks cannot themselves be countered.
+- **d20 result == target's evasion class:** treated as a miss (ties go to the defender).
 - **Natural 20 (roulette result 50):** guaranteed hit and a critical — the d100 result is
   doubled before the damage formula is applied.
-- **Assumption — natural 1 (roulette result -20):** guaranteed miss, no counter chance
-  (mirrors the natural-20 case; the source rules describe the crit but not this side
-  explicitly).
+- **Natural 1 (roulette result -20):** guaranteed miss — but the target's counter-attempt
+  above still happens, rolled with **advantage** (see `prompt_roll` above) rather than being
+  skipped.
 
 If the target is an ally rather than an enemy, the same roll instead heals them:
 `int(form_heal_multiplier * (battle_support * (d100_result / 100.0)))`.
@@ -156,9 +165,9 @@ being within melee range of them; using one on yourself has no range requirement
 An item can cure ailments, inflict ailments, or buff/debuff a stat for a set number of
 turns.
 
-**Assumption — duration:** an ailment's or stat modifier's remaining turns tick down by one
-at the start of each of *that character's own* turns (removed once it hits 0), rather than
-on every turn that passes for anyone.
+An ailment's or stat modifier's remaining turns tick down by one at the start of each of
+*that character's own* turns (removed once it hits 0), not on every turn that passes for
+anyone.
 
 ## Actions
 
@@ -183,9 +192,8 @@ its own d100 roll, same hit/miss/crit rules — with one exception: a missed act
 not give the target a counter attempt. Only a missed plain weapon attack can be countered.
 That hit's d100 result is also what determines whether its ailment (if any) triggers.
 
-**Assumption — hits × targets:** `hits` and `targets` are independent numbers with no
-stated relationship between them, so every selected target receives the full `hits` count
-(total resolutions = `hits × len(targets)`), rather than the hits being split across
+`hits` and `targets` are independent numbers — every selected target receives the full
+`hits` count (total resolutions = `hits × len(targets)`); the hits aren't split across
 targets.
 
 ### Facing & forced movement (Tactics only)
@@ -202,14 +210,14 @@ forced to move doesn't turn you. Forced movement pushes tile-by-tile up to the r
 distance, stopping early if the next tile is out of bounds, off-map, or already occupied,
 rather than failing outright if the exact full distance isn't clear.
 
-**Assumption — when it triggers:** `target_move` applies to a target once, after all of
-that target's hits are resolved, only if at least one of them landed. `self_move` applies
-once per use of the action regardless of whether anything was hit — it's the user's own
-motion, not contingent on connecting with anyone.
+`target_move` applies to a target once, after all of that target's hits are resolved, only
+if at least one of them landed. `self_move` applies once per use of the action regardless
+of whether anything was hit — it's the user's own motion, not contingent on connecting with
+anyone.
 
-**Assumption — element cost:** the 3-action-point element imbue cost described under
-Attacks is specific to plain weapon attacks. An action's own `cost` is its full action-point
-price already, so choosing one of its `available_elements` doesn't add another 3 on top.
+The 3-action-point element imbue cost described under Attacks is specific to plain weapon
+attacks. An action's own `cost` is its full action-point price already — choosing one of
+its `available_elements` doesn't add another 3 on top.
 
 **Assumption — action-ailment duration:** an item's `inflicts` entries carry an explicit
 turn count, but an action's `ailments` entries don't (`(ailment, chance, hits)` has no

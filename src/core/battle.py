@@ -156,7 +156,7 @@ class Battle:
 
         for combatant in self.combatants:
             [combatant.initiative] = await prompt_roll(20, combatant.character.initiative_bonus, combatant.character)
-        self.turn_order = sorted(self.combatants, key=lambda c: c.initiative, reverse=True)
+        self.turn_order = await self._resolve_initiative_order()
         self.turn_index = 0
         self.round = 1
         self._started = True
@@ -164,6 +164,45 @@ class Battle:
         self.log.append(
             f"Round 1 — {self._name(self.current.character)} goes first (initiative {self.current.initiative})."
         )
+
+    @staticmethod
+    def _initiative_sort_key(combatant: Combatant) -> float:
+        """A natural 20 (roulette result 50) always goes first and a natural 1 (roulette
+        result -20) always goes last, no matter what anyone else rolled — not just
+        "extreme enough to usually win" — see BATTLE_RULES.md."""
+        if combatant.initiative == 50:
+            return float("inf")
+        if combatant.initiative == -20:
+            return float("-inf")
+        return combatant.initiative
+
+    async def _resolve_initiative_order(self) -> list[Combatant]:
+        """Sort combatants by their already-rolled initiative, breaking any tie (same
+        roll, including two natural 20s or two natural 1s) by having just the tied group
+        roll an extra plain d20 amongst themselves, repeating until that group is settled.
+        See BATTLE_RULES.md."""
+        async def order_group(group: list[Combatant]) -> list[Combatant]:
+            if len(group) <= 1:
+                return group
+            tiebreaks = {}
+            for combatant in group:
+                [tiebreaks[id(combatant)]] = await prompt_roll(20, 0, combatant.character)
+            buckets: dict[int, list[Combatant]] = {}
+            for combatant in group:
+                buckets.setdefault(tiebreaks[id(combatant)], []).append(combatant)
+            ordered = []
+            for value in sorted(buckets, reverse=True):
+                ordered.extend(await order_group(buckets[value]))
+            return ordered
+
+        primary_buckets: dict[float, list[Combatant]] = {}
+        for combatant in self.combatants:
+            primary_buckets.setdefault(self._initiative_sort_key(combatant), []).append(combatant)
+
+        result = []
+        for key in sorted(primary_buckets, reverse=True):
+            result.extend(await order_group(primary_buckets[key]))
+        return result
 
     @property
     def started(self) -> bool:
@@ -436,8 +475,10 @@ class Battle:
 
         if not hit:
             counter = None
-            if allow_counter and not natural_one:  # a natural 1 gives no counter chance (assumed, see BATTLE_RULES.md)
-                counter = await self._attempt_counter(target, user, d100)
+            if allow_counter:
+                # A natural 1 still gives the target a counter chance -- with advantage
+                # on their counter roll. See BATTLE_RULES.md.
+                counter = await self._attempt_counter(target, user, d100, advantage=1 if natural_one else 0)
             return HitResult(True, hit=False, element=element, counter=counter)
 
         used_d100 = d100 * 2 if critical else d100
@@ -450,11 +491,13 @@ class Battle:
 
         return HitResult(True, hit=True, critical=critical, health_delta=delta, element=element)
 
-    async def _attempt_counter(self, defender: DemonCharacter, attacker: DemonCharacter, reused_d100: int) -> HitResult | None:
+    async def _attempt_counter(
+        self, defender: DemonCharacter, attacker: DemonCharacter, reused_d100: int, *, advantage: int = 0
+    ) -> HitResult | None:
         if defender.health <= 0:
             return None
         str_bonus = defender.get_stat_bonus("strength")
-        [d20] = await prompt_roll(20, str_bonus, defender)
+        [d20] = await prompt_roll(20, str_bonus, defender, advantage=advantage)
         critical = d20 == 50
         natural_one = d20 == -20
         effective_evasion = 0 if attacker.guarding else attacker.evasion_class
@@ -473,9 +516,10 @@ class Battle:
 
     def _apply_damage(self, target: DemonCharacter, multiplier: float, strength: float, used_d100: int, element: str) -> float:
         raw = multiplier * (strength * (used_d100 / 100.0))
-        affinity = "normal" if element == "BASIC" else target.element_affinities.get(element, "normal")
-        if element != "BASIC":
-            object.__setattr__(target, "discovered_elements", target.discovered_elements | {element})
+        affinity = target.element_affinities.get(element, "normal")
+        if element == "BASIC" and affinity == "weak":
+            affinity = "normal"  # BASIC can have any other affinity, but is never a weakness
+        object.__setattr__(target, "discovered_elements", target.discovered_elements | {element})
 
         if target.guarding and affinity in ("normal", "weak"):
             # Guarding treats every element as at least a resist -- including your own
@@ -668,15 +712,17 @@ class Battle:
 
     def element_report(self, target: DemonCharacter) -> dict[str, str]:
         """element -> affinity for a discovered element, or '?' for one the target
-        hasn't been hit with yet this battle. BASIC always reports as normal."""
+        hasn't been hit with yet this battle. BASIC can have any affinity like any other
+        element, except weak is downgraded to normal — it's never a weakness."""
         report = {}
         for element in ALL_ELEMENTS:
-            if element == "BASIC":
-                report[element] = "normal"
-            elif element in target.discovered_elements:
-                report[element] = target.element_affinities.get(element, "normal")
-            else:
+            if element not in target.discovered_elements:
                 report[element] = "?"
+                continue
+            affinity = target.element_affinities.get(element, "normal")
+            if element == "BASIC" and affinity == "weak":
+                affinity = "normal"
+            report[element] = affinity
         return report
 
     # ── State ─────────────────────────────────────────────────────────────────

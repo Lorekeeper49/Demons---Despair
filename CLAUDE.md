@@ -17,7 +17,9 @@ src/
   mobile/         — Kivy app (stub, not started)
 assets/           — fonts, images, audio/{music,ambience,sounds,voicelines}
 translations.json — i18n strings (project root, NOT src/)
-BATTLE_RULES.md   — the combat ruleset core/battle.py implements (project root)
+BATTLE_RULES.md   — the technical combat ruleset core/battle.py implements (project root)
+READABLE_RULES.md — the same ruleset, player-facing prose (project root); the authoritative
+                    source when the two disagree — BATTLE_RULES.md gets corrected to match
 build distributions.bat — interactive build menu (desktop/Android/iOS/web)
 ```
 
@@ -41,5 +43,5 @@ build distributions.bat — interactive build menu (desktop/Android/iOS/web)
 - [x] **Battle AI** (`Battle.take_ai_turn()`, `DemonEnemy`) — v1 implemented per BATTLE_RULES.md's "AI (CPU-controlled enemies)" section. Attacks and guards only; doesn't use Actions or Items yet. Revisit the heuristic (targeting, guard threshold, element choice) if it plays badly.
 - [ ] **Kivy mobile app** (`src/mobile/`) — directory is a stub. Entire mobile version not yet started.
 - [ ] **`buildozer.spec`** — required for Android builds via `build distributions.bat`. Does not exist yet.
-- [ ] **Counter mechanic** — BATTLE_RULES.md flags this as an interpretation (trigger chance, form/bonus used) since the source rules didn't fully pin it down; revisit if it turns out wrong.
+- [x] **Counter mechanic** — resolved by READABLE_RULES.md: a miss always gives one counter attempt (still true), and a natural-1 miss specifically gives that counter **advantage** rather than skipping it — corrected from an earlier wrong assumption that natural 1 meant no counter at all.
 - [ ] **JSON character import doesn't handle `DemonEnemy`** — `desktop/pages/characters.py`'s `_pick_and_import` always constructs a plain `DemonCharacter(**data)`; importing an exported `DemonEnemy` (which has a `CPU_diff` key) will raise a `TypeError`. Not hit yet since nothing exports `DemonEnemy` to JSON either, but worth fixing before that's a real workflow.
