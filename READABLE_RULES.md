@@ -1,0 +1,288 @@
+# COMBAT RULES
+
+*Version 1.0 — Player Reference*
+
+---
+
+## Overview
+
+Combat in this game uses a **grid-based tactical system** (called **Tactics** mode). There's also a simplified **Strategy** mode, which removes the grid entirely—no movement, no positioning, and all attacks are always in range. Unless stated otherwise, everything below assumes Tactics mode.
+
+Each character has a limited number of **attacks per turn**, defined by their `attack_limit` stat (default: 1). This is per character, not a global rule.
+
+---
+
+## 1. Starting a Battle: Initiative
+
+When combat begins, every participant rolls for initiative:
+
+- Roll a **d20**, adding your **initiative bonus**.
+- The highest roll goes first, then descending order.
+- **Natural 20:** You go first, no matter what anyone else rolled.
+- **Natural 1:** You go last, no matter what.
+- **Tie:** All players that tied are put in the same spot and roll an additional d20 to determine order.  Or you can negotiate between each other to see what the order should be.
+
+---
+
+## 2. Rolling Dice
+
+Whenever the game asks you to roll, you'll see a **roulette** appear on screen. You can either:
+
+- **Spin it manually**—the game picks a random result for you.
+- **Type in a number**—if you're rolling a physical die at home, enter what you rolled.
+
+### Advantage & Disadvantage
+
+Some rolls are made with **advantage** or **disadvantage**:
+
+- **Advantage:** Roll twice and take the higher result.
+- **Disadvantage:** Roll twice and take the lower result.
+
+### The d20 Special Rule
+
+When rolling a d20:
+
+- A **natural 20** is an critical success (the roulette will show a fixed `50` result, bypassing all modifiers).
+- A **natural 1** is an critical failure (the roulette will show a fixed `-20` result).
+
+---
+
+## 3. Movement (Tactics Only)
+
+Each character has a **speed** stat in meters. Every grid tile equals 1 meter.
+
+On your turn, you can move up to your speed in any direction. You can split this movement up—move a little, attack, move some more—but there's a catch:
+
+> **Movement Cost:** The distance you've already traveled this turn reduces how far you can move *after* you attack.
+> *Example: If your speed is 6 and you move 3 tiles before attacking, you only have 3 tiles of movement left for the rest of your turn.*
+
+Your speed resets completely at the start of your next turn.
+
+---
+
+## 4. Attacking
+
+Every character knows a set of **attack forms** (weapons, spells, etc.) and a set of **elements** they can imbue their attacks with.
+
+Each attack form has:
+
+| Stat                        | What It Means                                               |
+| --------------------------- | ----------------------------------------------------------- |
+| **Range**             | How many tiles away you can hit. Range 1 = melee.           |
+| **Bonus**             | Added to your d20 roll to hit.                              |
+| **Damage Multiplier** | Multiplies your damage roll (see below).                    |
+| **Heal Multiplier**   | Multiplies your healing roll when targeting an ally.        |
+| **Cost**              | How many of your`attack_limit` uses this attack consumes. |
+
+### Elements
+
+You may spend **3 Action Points** to imbue an attack with an element you know. If you don't, the attack is **BASIC**, which may have other affinities (see below) but is **never** a weakness.
+
+Available elements:
+
+> BASIC • FIRE • ICE • WATER • ELECTRIC • WIND • GROUND • LIGHT • DARK
+
+### Affinities (Defensive Reactions)
+
+Every character has an affinity toward each element, which determines how they react when hit:
+
+| Affinity         | Effect                                                                          |
+| ---------------- | ------------------------------------------------------------------------------- |
+| **Normal** | Takes full damage.                                                              |
+| **Weak**   | Takes **double** damage.                                                   |
+| **Resist** | Takes **half** damage.                                                     |
+| **Immune** | Takes **no** damage.                                                       |
+| **Absorb** | Takes no damage and **heals** for half of what the hit would have dealt. |
+
+> **Hidden Knowledge:** When you target an enemy, you'll see icons showing their affinities—**but only for elements you've already hit them with this battle.** Unexplored elements show as a "?" until you test them.
+
+---
+
+## 5. Resolving an Attack
+
+When you attack, you roll **two dice** at once:
+
+1. A **d20** (plus your Strength bonus and the form's bonus) to see if you hit.
+2. A **d100** to determine how much damage you deal.
+
+### Step-by-Step:
+
+1. **Compare your d20 result to the target's Evasion Class.**
+
+   - **Higher than their Evasion → Hit!** Proceed to damage.
+   - **Lower than their Evasion → Miss!** The target gets a free **counter-attack** (see below).
+   - **Exactly equal → Miss.** (Ties go to the defender.)
+2. **If you hit, calculate damage:**
+
+   > `Damage = Form Damage Multiplier × (Battle Strength × (d100 Result / 100))`
+   >
+
+   Then apply the target's elemental affinity (Weak = ×2, Resist = ÷2, etc.).
+3. **Gain Action Meter** equal to:
+
+   > `Technique Stat × (d100 Result / 100)`
+   >
+
+   This fills a 0–100 meter. When it hits 100, you gain **1 Action Point**, and the meter resets (overflow carries over).
+
+### Critical Hits & Fumbles
+
+- **Natural 20 on the d20:** Guaranteed hit. Double your d100 result before applying damage.
+
+### Counter-Attacks (On a Miss)
+
+If you miss with a **basic weapon attack** (not an Action—see below), the target may immediately counter:
+
+- They roll a d20 + Strength bonus against your Evasion.
+- If they hit, they deal flat damage using a **1.0 multiplier** and the **original d100 result** from your missed attack.
+- They do **not** roll a new d100 for the counter.
+
+> **Important:** Counter-attacks cannot be countered themselves.
+
+### Healing Allies
+
+If you target an ally instead of an enemy, the same roll heals them instead:
+
+> `Healing = Form Heal Multiplier × (Battle Support × (d100 Result / 100))`
+
+---
+
+## 6. Action Points & Action Meter
+
+You start every battle with Action Points equal to your **Technique** stat.
+
+Your **Action Meter** starts at 0. Each time you land a hit, you gain meter as described above. Once the meter hits 100, it converts into **1 Action Point** and resets.
+
+> **Example:** Your Technique is 8. You roll a d100 of 65. You gain 8 × 0.65 = 5.2 meter. If you already had 96 meter, you'd hit 101.2—gain 1 Action Point, and carry over the 1.2 leftover.
+
+Action Points are spent on **Actions** (special moves) and on **imbuing basic attacks with elements** (cost: 3 AP).
+
+---
+
+## 7. Actions (Special Moves)
+
+Actions are powerful techniques beyond a basic attack. Each Action has:
+
+| Stat                               | What It Means                                                                    |
+| ---------------------------------- | -------------------------------------------------------------------------------- |
+| **Name / Description**       | What it does.                                                                    |
+| **Hits**                     | How many separate attacks this Action makes.                                     |
+| **Damage / Heal Multiplier** | Per-hit multiplier (same formula as basic attacks).                              |
+| **Cost**                     | Action Points required to use it.                                                |
+| **Attacks**                  | How many of your`attack_limit` this Action consumes.                           |
+| **Targets**                  | How many enemies/allies you can choose.                                          |
+| **Range**                    | How far it reaches.                                                              |
+| **Available Elements**       | Which elements you can imbue this Action with (no extra AP cost—it's baked in). |
+| **Ailments**                 | Optional status effects (chance to apply, per hit).                              |
+| **Forced Movement**          | May push the user or target in a direction (see below).                          |
+
+### Multi-Hit Actions
+
+Each hit of a multi-hit Action is resolved separately:
+
+- Roll d20 and d100 **for each hit**.
+- Each hit can miss or crit independently.
+- **Exception:** If a hit misses, the target **does not** get a counter-attack. Only basic attacks provoke counters.
+
+**Targeting Multiple Enemies:** If an Action has `hits: 3` and `targets: 2`, you roll 3 hits against *each* target—6 total resolutions.
+
+> **Using an Action ends your turn immediately**, even if you have attacks left. You can use an Action after making basic attacks, as long as you still have at least 1 attack remaining in your limit.
+
+---
+
+## 8. Forced Movement (Tactics Only)
+
+Some Actions force the user or target to move.
+
+- **Direction** is always relative to the **user's facing**, not the target's.
+- If an Action says `"forward, 2"`, it pushes the target 2 tiles in the direction the user is currently looking.
+- Forced movement stops early if the next tile is out of bounds, off the map, or occupied.
+
+**Facing:** Your character starts facing a direction you choose at battle start. Moving voluntarily turns you to face the direction you moved. Forced movement does **not** change your facing.
+
+**When forced movement triggers:**
+
+- `self_move` applies once per Action use, regardless of whether you hit anything.
+- `target_move` applies once, after all hits against that target are resolved, but only if at least one hit landed.
+
+---
+
+## 9. Items
+
+You may use **one item per turn**. Doing so:
+
+- Costs **1 attack** from your attack limit.
+- Ends your ability to use Actions for the rest of the turn (you can still make basic attacks if you have attacks left).
+
+**Range:** Using an item on an ally requires being within melee range. Using it on yourself has no range requirement.
+
+Items can:
+
+- Cure ailments.
+- Inflict ailments on enemies.
+- Buff or debuff stats for a set number of turns.
+
+> **Ailment Duration:** Counts down at the start of *each affected character's own turn*, not globally.
+
+---
+
+## 10. Guarding
+
+If you haven't attacked or used an item yet this turn, you may **Guard** instead.
+
+**Effects:**
+
+- All elements are treated as **at least Resist** against you (even your Weakness becomes half damage).
+- Existing Immunities and Absorbs stay as good as they are—Guarding never downgrades them.
+- **Downside:** Your Evasion drops to 0 until the start of your next turn.
+
+Guarding ends your turn immediately. You may only move before Guarding—no attacks, no items, no Actions.
+
+---
+
+## 11. Passing
+
+You may voluntarily end your turn at any time, with no cost and no restriction.
+
+- Before acting.
+- After some attacks but not all.
+- After moving.
+- Whenever you want.
+
+There is no penalty for passing.
+
+---
+
+## 12. Quick Reference: Turn Structure
+
+1. **Start of Turn:** Reset movement speed. Tick down ailment/buff durations.
+2. **Move (optional):** Up to your speed, split however you like.
+3. **Take Actions (in any order):**
+   - Basic attacks (up to your `attack_limit`).
+   - Imbue basic attacks with elements (costs 3 AP each).
+   - Use **one** Action (costs AP, ends turn immediately).
+   - Use **one** item (costs 1 attack, ends Action usage for the turn).
+4. **Guard** (only if you haven't attacked or used an item yet).
+5. **Pass** (end turn voluntarily at any point).
+
+---
+
+## 13. Strategy Mode (Gridless)
+
+In Strategy mode, all of the above rules apply **except**:
+
+- No movement, no positions.
+- All attacks are always considered in range.
+- Forced movement and facing rules do not apply.
+
+Everything else—rolling, AP, affinities, Actions, items, Guarding—works identically.
+
+---
+
+## 14. Status Ailments (Overview)
+
+*(To be expanded in a future document.)*
+
+Ailments are negative effects that can be inflicted by Actions or Items. They last until cured or until their duration expires (see duration rules under Items). More detail coming soon.
+
+---
