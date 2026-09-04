@@ -9,24 +9,32 @@ with the grid removed: there is no movement, no positions, and every action is a
 considered in range. Anywhere a rule below depends on position, distance, or movement, it
 simply doesn't apply in Strategy.
 
-**TBD:** how many attacks a combatant gets per turn is not decided yet. The engine treats
-it as a configurable number rather than hard-coding a guess.
+How many attacks a combatant gets per turn is each character's own `attack_limit` stat
+(defaults to 1) — not a battle-wide setting. It's edited on the character sheet.
 
 ## Initiative
 
-At the start of a battle, every combatant rolls initiative: `initiative_bonus` (a stat of
-its own, not derived from Dexterity or anything else) plus a d20 roll. Turn order is the
-resulting list, highest first.
+At the start of a battle, every combatant rolls initiative: `prompt_roll(20,
+character.initiative_bonus, character)`, one roll per combatant. Turn order is the
+resulting list, highest first. Since this goes through `prompt_roll`, a natural 1 or 20
+applies here too (see below) — a natural 20 guarantees going first, a natural 1 all but
+guarantees going last.
 
-**Assumption:** this roll is a plain random d20, not a `prompt_roll` — prompting one dialog
-per combatant (enemies included) before a battle can even begin would be slow and isn't
-called out as going through the same manual/physical-dice flow as attacks.
+Rolling one dialog per human-controlled combatant before a battle can begin is slower than
+a silent random roll would be, but CPU-controlled (`DemonEnemy`) combatants don't pop a
+dialog at all — see `prompt_roll` below — so in practice only the player-controlled side
+actually waits on anything.
 
 ## Rolling: `prompt_roll`
 
 `prompt_roll(sides, bonus, *characters)` is the one function everything else rolls dice
 through — usable both inside and outside of battle. It requires at least one character
-(raises if none are given) and returns the exact number it lands on.
+(raises if none are given) and returns one result per character, in the same order.
+
+A human-controlled character (a plain `DemonCharacter`) gets an interactive roulette
+dialog, same as always. A CPU-controlled character (`DemonEnemy` — see "AI (CPU-controlled
+enemies)" below) skips the dialog and rolls straight off the RNG instead; nobody's there to
+roll physical dice for it.
 
 It builds its roulette by taking every face of the die and adding the bonus:
 
@@ -74,9 +82,9 @@ An **AttackForm** (its own class) has:
 | `heal_multiplier` | Multiplies the heal formula below, when the target is an ally. |
 | `cost` | How many of your attacks-for-the-turn a single use spends. |
 
-You get a limited number of attacks per turn (see TBD above). To attack: pick a known
-form, pick a target, and optionally spend 3 action points to imbue the attack with a known
-element. Skip the imbue and the attack's element is `BASIC`, which is never anyone's
+You get `attack_limit` attacks per turn (see the top of this document). To attack: pick a
+known form, pick a target, and optionally spend 3 action points to imbue the attack with a
+known element. Skip the imbue and the attack's element is `BASIC`, which is never anyone's
 weakness.
 
 ### Elements
@@ -213,6 +221,12 @@ Using an action always ends your turn immediately, even if you had attacks left 
 running out of attacks does. You're free to use an action after attacking, as long as you
 still have more than 0 attacks remaining.
 
+## Passing
+
+You can voluntarily end your turn at any point during it — before acting, after some
+attacks but not all of them, after moving, whenever — at no cost and with no restriction
+(unlike guarding, which only works before you've acted this turn).
+
 ## Guarding
 
 If you haven't attacked or used an item yet this turn, you may guard instead: every element
@@ -221,3 +235,43 @@ damage instead of double — but an immunity or an absorb you already have stays
 it was; guarding doesn't downgrade either of those. In exchange, your evasion class drops to
 0 until the start of your next turn. Guarding ends your turn immediately. The only thing
 you're allowed to do before guarding is move.
+
+## AI (CPU-controlled enemies)
+
+A `DemonEnemy` is a `DemonCharacter` with one extra required stat, `CPU_diff` — a small
+positive integer, roughly 1 (near-random) to 5+ (plays well) — and its turns are played
+automatically by `Battle.take_ai_turn()` instead of waiting on a human. This has nothing to
+do with which side of the battle it's on (`allies` vs `enemies`); a `DemonEnemy` placed
+among the allies is just as CPU-controlled as one placed among the enemies.
+
+**Assumption — this whole section:** none of this behavior was spec'd; it's a first pass at
+"the AI turn-based RPGs have had for decades," built to be functional and difficulty-scaled
+rather than to match a specific design. Revisit freely if it plays wrong.
+
+- **v1 only ever attacks or guards.** It doesn't use Actions or Items yet — those need
+  their own selection heuristics and aren't built out. It will move toward a target in
+  Tactics if none of its known forms are currently in range.
+- **Guarding:** at the very start of its turn only (nothing attacked or used an item yet),
+  if its health is at or below 25% of max, it guards instead of attacking with a chance of
+  `min(1.0, 0.2 × CPU_diff)` — so it's more likely to play defensively when hurt the higher
+  its difficulty is, and almost never bothers to at `CPU_diff` 1.
+- **Targeting, at `CPU_diff` 1:** a uniformly random living opponent.
+- **Targeting, above `CPU_diff` 1:** prefers an opponent it has both discovered a weakness
+  on *and* can currently exploit (an element it knows that it's seen deal double damage to
+  them this battle); if none qualifies, it goes for the opponent with the least health
+  instead, to finish them off.
+- **Form and element choice:** always picks whichever usable, in-range known form has the
+  highest `damage_multiplier`. Above `CPU_diff` 1, if it has 3+ action points and knows an
+  element that's a discovered weakness on its target, it imbues with that element; at
+  `CPU_diff` 1 it never imbues.
+- **Movement (Tactics only):** if no known form is in range of its chosen target, it moves
+  to whichever reachable tile (within this turn's remaining speed) minimizes distance to
+  that target — a brute-force scan of the grid, not real pathfinding, so it doesn't route
+  around obstacles cleverly.
+- If it ends up with nothing left it can legally do, its turn is simply ended rather than
+  leaving the battle stuck.
+
+`veins_shown` (a `DemonEnemy` field, defaults `True`) says whether this enemy should have a
+visible health bar during battle. It's purely cosmetic — the engine doesn't read it at all;
+it exists for whatever renders the battle to a player to decide whether to show that
+combatant's HP.

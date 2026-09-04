@@ -3,14 +3,17 @@ Battle screen — DM-run TACTICS or STRATEGY combat. See BATTLE_RULES.md for the
 core/battle.py is where it's actually implemented — this file is just the UI over it.
 
 Setup screen (no battle in progress): pick battle type, allies, enemies, grid size
-(TACTICS only), attacks-per-turn (see BATTLE_RULES.md — explicitly undecided, so it's a
-setup field rather than a hard-coded guess), then Start.
+(TACTICS only), then Start. Attacks-per-turn is no longer a battle-wide setting — it's
+each character's own `attack_limit` (see BATTLE_RULES.md), edited on their character sheet.
 
 In-battle screen: turn/round header, HP + status strip, grid (TACTICS only — click a tile
 to move within the active combatant's remaining speed), Attack / Action / Item / Guard
 panels, battle log. Both modes share this exact UI; only core.battle.Battle's range checks
 differ between them. Dice rolls pop a prompt_roll() dialog (see core/models.py) on top of
-whichever of these panels triggered them.
+whichever of these panels triggered them — except for a DemonEnemy's own rolls, which
+prompt_roll resolves straight off the RNG instead. `_run_ai_turns()` is called after every
+turn-ending action so DemonEnemy-controlled combatants (core.battle.Battle.take_ai_turn())
+play themselves out automatically without waiting on a human.
 """
 from nicegui import ui
 
@@ -19,6 +22,7 @@ from core.battle import Battle, BattleType
 from core.constants import ALL_ELEMENTS
 from core.grid import Grid, SquareType
 from core.i18n import options
+from core.models import DemonEnemy
 from core.store import characters, load_characters
 
 _TERRAIN_COLORS = {
@@ -43,6 +47,13 @@ def _char_name(character) -> str:
     lang = options.get("language", "English")
     keys = list(character.names.keys())
     return character.names.get(lang, character.names[keys[0]] if keys else "—")
+
+
+async def _run_ai_turns(battle: Battle) -> None:
+    """Play out however many DemonEnemy turns come up in a row (their own AI turn can
+    itself land on another AI-controlled combatant) before handing control back to a human."""
+    while battle.current_is_ai:
+        await battle.take_ai_turn()
 
 
 def battle_view() -> None:
@@ -76,7 +87,7 @@ def battle_view() -> None:
 # ── Setup ─────────────────────────────────────────────────────────────────────────
 
 def _setup_screen(refresh_screen) -> None:
-    picks = {"type": "TACTICS", "allies": set(), "enemies": set(), "rows": 6, "cols": 6, "attacks_per_turn": 1}
+    picks = {"type": "TACTICS", "allies": set(), "enemies": set(), "rows": 6, "cols": 6}
 
     def toggle(group: str, character, checked: bool) -> None:
         if checked:
@@ -110,15 +121,6 @@ def _setup_screen(refresh_screen) -> None:
                         on_change=lambda e: picks.__setitem__("cols", int(e.value or 6)),
                     ).style("width: 70px;").props("dense outlined")
 
-            with ui.row().classes("items-center").style("gap: 8px;"):
-                ui.label("Attacks/turn:").style("color: #888; font-size: 12px;").tooltip(
-                    "Not settled yet in BATTLE_RULES.md — configurable here for now."
-                )
-                ui.number(
-                    value=picks["attacks_per_turn"], min=1, max=10,
-                    on_change=lambda e: picks.__setitem__("attacks_per_turn", int(e.value or 1)),
-                ).style("width: 70px;").props("dense outlined")
-
         ui.element("div").style("height: 8px;")
 
         with ui.row().style("gap: 24px; width: 100%;"):
@@ -147,7 +149,7 @@ def _setup_screen(refresh_screen) -> None:
     ).style("padding: 8px 24px;")
 
 
-def _start_battle(picks: dict, refresh_screen) -> None:
+async def _start_battle(picks: dict, refresh_screen) -> None:
     allies = list(picks["allies"])
     enemies = list(picks["enemies"])
 
@@ -162,7 +164,7 @@ def _start_battle(picks: dict, refresh_screen) -> None:
     grid = Grid(rows=picks["rows"], cols=picks["cols"], default=SquareType.DEFAULT) if battle_type is BattleType.TACTICS else None
 
     try:
-        battle = Battle(battle_type, allies, enemies, grid=grid, attacks_per_turn=picks["attacks_per_turn"])
+        battle = Battle(battle_type, allies, enemies, grid=grid)
         if battle_type is BattleType.TACTICS:
             # Allies start on the left edge facing the enemy line (right); enemies
             # start on the right edge facing back at them (left).
@@ -170,12 +172,13 @@ def _start_battle(picks: dict, refresh_screen) -> None:
                 battle.place(c, (min(i, grid.rows - 1), 0), facing="right")
             for i, c in enumerate(enemies):
                 battle.place(c, (min(i, grid.rows - 1), grid.cols - 1), facing="left")
-        battle.start()
+        await battle.start()
     except ValueError as exc:
         ui.notify(str(exc), type="negative")
         return
 
     state.current_battle = battle
+    await _run_ai_turns(battle)
     refresh_screen()
 
 
@@ -245,6 +248,12 @@ def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
             )
             if c.guarding:
                 ui.icon("shield").style("color: #4488cc; font-size: 14px;").tooltip("Guarding")
+            if isinstance(c, DemonEnemy) and not c.veins_shown:
+                # Cosmetic only -- the DM still sees real numbers here, this is just a
+                # reminder that a player-facing display shouldn't show this one's HP bar.
+                ui.icon("visibility_off").style("color: #666; font-size: 13px;").tooltip(
+                    "Health bar hidden on player-facing displays"
+                )
         with ui.element("div").classes("stat-bar").style("margin-top: 4px;"):
             pct = (max(0, c.health) / c.max_health * 100) if c.max_health else 0
             ui.element("div").classes("stat-bar-fill").style(f"width: {pct:.0f}%;")
@@ -353,6 +362,7 @@ async def _do_attack(battle: Battle, user, picked: dict, refresh_screen) -> None
     element = None if picked["element"] == _NO_ELEMENT else picked["element"]
     result = await battle.attack(user, picked["target"], picked["form"], element=element)
     _notify_hit_result("Attack", result)
+    await _run_ai_turns(battle)
     refresh_screen()
 
 
@@ -424,6 +434,7 @@ async def _do_action(battle: Battle, user, picked: dict, refresh_screen) -> None
             total = sum(h.health_delta for h in hits)
             ui.notify(f"{picked['action'].name} on {_char_name(target)}: {landed}/{len(hits)} hits, {total:+.1f} HP",
                        type="negative" if total < 0 else "positive" if total > 0 else "info")
+    await _run_ai_turns(battle)
     refresh_screen()
 
 
@@ -446,12 +457,13 @@ def _item_panel(battle: Battle, current, others: list, refresh_screen) -> None:
         ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
 
 
-def _do_item(battle: Battle, user, picked: dict, refresh_screen) -> None:
+async def _do_item(battle: Battle, user, picked: dict, refresh_screen) -> None:
     outcome = battle.use_item(user, picked["target"], picked["item"])
     if outcome.success:
         ui.notify(f"Used {picked['item'].name}.", type="positive")
     else:
         ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
+    await _run_ai_turns(battle)
     refresh_screen()
 
 
@@ -461,12 +473,13 @@ def _guard_button(battle: Battle, current, refresh_screen) -> None:
     ).classes("dnd-btn-ghost").style("padding: 4px 16px; font-size: 12px; color: #4488cc; margin-top: 6px;")
 
 
-def _do_guard(battle: Battle, current, refresh_screen) -> None:
+async def _do_guard(battle: Battle, current, refresh_screen) -> None:
     outcome = battle.guard(current)
     if outcome.success:
         ui.notify(f"{_char_name(current)} guards.", type="info")
     else:
         ui.notify(f"Can't guard ({outcome.reason.replace('_', ' ')}).", type="negative")
+    await _run_ai_turns(battle)
     refresh_screen()
 
 
@@ -489,8 +502,9 @@ def _notify_hit_result(label: str, result) -> None:
 
 # ── End turn / battle / log ──────────────────────────────────────────────────────
 
-def _end_turn(battle: Battle, refresh_screen) -> None:
-    battle.next_turn()
+async def _end_turn(battle: Battle, refresh_screen) -> None:
+    battle.pass_turn(battle.current.character)
+    await _run_ai_turns(battle)
     refresh_screen()
 
 

@@ -197,6 +197,7 @@ class DemonCharacter:
         _set("icon", icon)
         _set("theme_song", theme_song)
         _set("ally", True)
+        _set("attack_limit", 1) # TODO: make this configurable and implement it into the battle system
 
         _set("initiative_bonus", initiative_bonus)
         _set("speed", speed)
@@ -259,7 +260,8 @@ class DemonCharacter:
         """
         object.__setattr__(self, "__dict__", state)
         defaults = {
-            "initiative_bonus": 0, "speed": 6.0,
+            "initiative_bonus": 0, "speed": 6.0, "attack_limit": 1,
+            "CPU_diff": 1, "veins_shown": True,
             "known_forms": [], "known_elements": [], "element_affinities": {},
             "attacks_remaining": 0, "guarding": False,
             "ailments": [], "stat_modifiers": [], "discovered_elements": set(),
@@ -315,6 +317,23 @@ class DemonCharacter:
 
     def get_skill_bonus(self, skill: str, stat: str) -> int:
         return self.get_stat_bonus(stat) + self.proficency_bonus * self.proficencies.get(skill, 0)
+
+class DemonEnemy(DemonCharacter):
+    """A CPU-controlled combatant — core.battle.Battle.take_ai_turn() plays its turns
+    for it instead of prompting a human, and core.models.prompt_roll() rolls its dice
+    straight off the RNG instead of opening a dialog. CPU_diff is a small positive
+    integer, roughly 1 (near-random) to 5+ (targets weaknesses, finishes off low-health
+    targets, guards when hurt) — see BATTLE_RULES.md's "AI (CPU-controlled enemies)"
+    section for exactly what it changes. veins_shown says whether this enemy should have
+    a visible health bar during battle (defaults True) — purely cosmetic, doesn't affect
+    the engine at all."""
+
+    def __init__(self, *args, CPU_diff: int = None, veins_shown: bool = True, **kwargs) -> None:
+        if not CPU_diff:
+            raise ValueError("CPU_diff must be specified")
+        super().__init__(*args, **kwargs)
+        self.CPU_diff = CPU_diff  # normal assignment -- saves it (super().__init__ already saved without it)
+        self.veins_shown = veins_shown
 
 # -- asynchronous tasks --
 
@@ -394,33 +413,53 @@ async def _prompt_single_roll(sides: int, bonus: int, names: str, *, title_suffi
     return result["value"]
 
 
-async def prompt_roll(sides: int, bonus: int, *characters: DemonCharacter, advantage: int = 0) -> int:
+def _rng_roll(values: list[int], advantage: int) -> int:
+    """Roll without a dialog — used for DemonEnemy (CPU-controlled) characters, who have
+    no human to sit through a physical-dice prompt. Same advantage/disadvantage rule as
+    the interactive path: roll twice, keep the higher/lower."""
+    if advantage == 0:
+        return random.choice(values)
+    a, b = random.choice(values), random.choice(values)
+    return max(a, b) if advantage == 1 else min(a, b)
+
+
+async def prompt_roll(sides: int, bonus: int, *characters: DemonCharacter, advantage: int = 0) -> list[int]:
     """
-    Show a roulette of possible die results for the given characters and return the
-    exact result it lands on — see BATTLE_RULES.md. Must be awaited from within a page
-    that has a live client; it opens a dialog on the current context.
+    Roll for each of the given characters and return one result per character, in the
+    same order — see BATTLE_RULES.md. A human-controlled character gets an interactive
+    roulette dialog (must be awaited from within a page that has a live client, since it
+    opens a dialog on the current context); a DemonEnemy (CPU-controlled) skips the
+    dialog entirely and rolls straight off the RNG instead — nobody's there to roll
+    physical dice for it.
 
-    Stops either when someone types in the natural number they rolled on a physical die,
-    or via "Roll for me", which picks a random result from the roulette itself.
+    Each interactive roll stops either when someone types in the natural number they
+    rolled on a physical die, or via "Roll for me", which picks a random result from the
+    roulette itself.
 
-    `advantage`: 0 (default) rolls once. 1 rolls twice and keeps the higher result
-    (advantage). -1 rolls twice and keeps the lower result (disadvantage). Any other
-    value is invalid.
+    `advantage`: 0 (default) rolls once per character. 1 rolls each character twice and
+    keeps the higher result (advantage). -1 rolls each character twice and keeps the
+    lower result (disadvantage). Any other value is invalid.
     """
     if not characters:
         raise ValueError("prompt_roll requires at least one character")
     if advantage not in (-1, 0, 1):
         raise ValueError("advantage must be -1, 0, or 1")
 
-    names = ", ".join(c.names.get("English", next(iter(c.names.values()), "—")) for c in characters)
+    results = []
+    for character in characters:
+        if isinstance(character, DemonEnemy):
+            results.append(_rng_roll(roulette_values(sides, bonus), advantage))
+            continue
 
-    if advantage == 0:
-        return await _prompt_single_roll(sides, bonus, names)
-
-    label = "Advantage" if advantage == 1 else "Disadvantage"
-    first = await _prompt_single_roll(sides, bonus, names, title_suffix=f" ({label}, roll 1 of 2)")
-    second = await _prompt_single_roll(sides, bonus, names, title_suffix=f" ({label}, roll 2 of 2)")
-    return max(first, second) if advantage == 1 else min(first, second)
+        name = character.names.get("English", next(iter(character.names.values()), "—"))
+        if advantage == 0:
+            results.append(await _prompt_single_roll(sides, bonus, name))
+        else:
+            label = "Advantage" if advantage == 1 else "Disadvantage"
+            first = await _prompt_single_roll(sides, bonus, name, title_suffix=f" ({label}, roll 1 of 2)")
+            second = await _prompt_single_roll(sides, bonus, name, title_suffix=f" ({label}, roll 2 of 2)")
+            results.append(max(first, second) if advantage == 1 else min(first, second))
+    return results
 
 
 async def _animate_word(label: ui.label, base: str, *pool: str, base_wait_min=1.5, base_wait_max=5.0, random_wait_min=0.08, random_wait_max=0.18) -> None:

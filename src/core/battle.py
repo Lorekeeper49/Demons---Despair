@@ -23,7 +23,7 @@ from enum import Enum, auto
 
 from core.constants import ALL_ELEMENTS
 from core.grid import Grid, SquareType
-from core.models import Action, AttackForm, DemonCharacter, Item, prompt_roll
+from core.models import Action, AttackForm, DemonCharacter, DemonEnemy, Item, prompt_roll
 
 Position = tuple[int, int]
 
@@ -96,10 +96,9 @@ class Battle:
         self,
         battle_type: BattleType,
         allies: list[DemonCharacter],
-        enemies: list[DemonCharacter],
+        enemies: list[DemonEnemy],
         *,
         grid: Grid | None = None,
-        attacks_per_turn: int = 1,  # TBD in BATTLE_RULES.md — configurable, not a settled rule
     ) -> None:
         if battle_type is BattleType.TACTICS and grid is None:
             raise ValueError("TACTICS battles require a grid")
@@ -108,7 +107,6 @@ class Battle:
 
         self.battle_type = battle_type
         self.grid = grid if battle_type is BattleType.TACTICS else None
-        self.attacks_per_turn = attacks_per_turn
 
         for character in allies:
             object.__setattr__(character, "ally", True)
@@ -124,7 +122,7 @@ class Battle:
             object.__setattr__(character, "action_meter", 0.0)
 
         self.combatants: list[Combatant] = [Combatant(c) for c in (*allies, *enemies)]
-        self.turn_order: list[Combatant] = []
+        self.turn_order: list[Combatant] = []  # sorted by initiative once start() rolls it
         self.turn_index: int = 0
         self.round: int = 0
         self.log: list[str] = []
@@ -149,15 +147,15 @@ class Battle:
         combatant.position = position
         combatant.facing = facing
 
-    def start(self) -> None:
-        """Roll initiative and begin round 1."""
+    async def start(self) -> None:
+        """Roll initiative (via prompt_roll — see BATTLE_RULES.md) and begin round 1."""
         if self.battle_type is BattleType.TACTICS:
             unplaced = [c.character for c in self.combatants if c.position is None]
             if unplaced:
                 raise ValueError(f"not all combatants are placed on the grid: {[self._name(c) for c in unplaced]}")
 
         for combatant in self.combatants:
-            combatant.initiative = combatant.character.initiative_bonus + random.randint(1, 20)
+            [combatant.initiative] = await prompt_roll(20, combatant.character.initiative_bonus, combatant.character)
         self.turn_order = sorted(self.combatants, key=lambda c: c.initiative, reverse=True)
         self.turn_index = 0
         self.round = 1
@@ -170,6 +168,12 @@ class Battle:
     @property
     def started(self) -> bool:
         return self._started
+
+    @property
+    def current_is_ai(self) -> bool:
+        """Whether the combatant whose turn it is right now is DemonEnemy-controlled —
+        lets callers (the UI) know to call take_ai_turn() instead of waiting on input."""
+        return self._started and not self.is_over() and isinstance(self.current.character, DemonEnemy)
 
     # ── Turn flow ─────────────────────────────────────────────────────────────
 
@@ -190,9 +194,22 @@ class Battle:
         self._begin_turn(self.current)
         self.log.append(f"-- Round {self.round}: {self._name(self.current.character)}'s turn --")
 
+    def pass_turn(self, character: DemonCharacter) -> ActionOutcome:
+        """
+        Voluntarily end your turn right now, whatever state it's in — before acting,
+        after some attacks but not all of them, after moving, whenever. Unlike guard(),
+        there's no restriction on when this is allowed; it costs nothing and changes
+        nothing about the character besides ending their turn.
+        """
+        if character is not self.current.character:
+            return ActionOutcome(False, reason="not_your_turn")
+        self.log.append(f"{self._name(character)} passes their turn.")
+        self.next_turn()
+        return ActionOutcome(True)
+
     def _begin_turn(self, combatant: Combatant) -> None:
         character = combatant.character
-        object.__setattr__(character, "attacks_remaining", self.attacks_per_turn)
+        object.__setattr__(character, "attacks_remaining", character.attack_limit)
         object.__setattr__(character, "guarding", False)
         combatant.turn_start_position = combatant.position
         combatant.used_item_this_turn = False
@@ -346,7 +363,7 @@ class Battle:
         element = element or "BASIC"
 
         str_bonus = user.get_stat_bonus("strength")
-        d20 = await prompt_roll(20, str_bonus + form.bonus, user)
+        [d20] = await prompt_roll(20, str_bonus + form.bonus, user)
         d100 = await self._roll_d100(user)
 
         result = await self._resolve_hit(user, target, form.damage_multiplier, form.heal_multiplier, d20, d100, element)
@@ -380,7 +397,7 @@ class Battle:
             target_results: list[HitResult] = []
             for hit_index in range(action.hits):
                 str_bonus = user.get_stat_bonus("strength")
-                d20 = await prompt_roll(20, str_bonus, user)
+                [d20] = await prompt_roll(20, str_bonus, user)
                 d100 = await self._roll_d100(user)
                 result = await self._resolve_hit(
                     user, target, action.damage_multiplier, action.heal_multiplier, d20, d100, element,
@@ -402,7 +419,7 @@ class Battle:
         return MultiHitOutcome(True, results=results)
 
     async def _roll_d100(self, user: DemonCharacter) -> int:
-        d100 = await prompt_roll(100, 0, user)
+        [d100] = await prompt_roll(100, 0, user)
         if d100 < 50 and not user.has_ailment("WEAK_RANGE"):
             d100 += 50
         return d100
@@ -437,7 +454,7 @@ class Battle:
         if defender.health <= 0:
             return None
         str_bonus = defender.get_stat_bonus("strength")
-        d20 = await prompt_roll(20, str_bonus, defender)
+        [d20] = await prompt_roll(20, str_bonus, defender)
         critical = d20 == 50
         natural_one = d20 == -20
         effective_evasion = 0 if attacker.guarding else attacker.evasion_class
@@ -535,13 +552,117 @@ class Battle:
         if character is not self.current.character:
             return ActionOutcome(False, reason="not_your_turn")
         combatant = self._combatant_for(character)
-        if character.attacks_remaining < self.attacks_per_turn or combatant.used_item_this_turn:
+        if character.attacks_remaining < character.attack_limit or combatant.used_item_this_turn:
             return ActionOutcome(False, reason="already_acted")
 
         object.__setattr__(character, "guarding", True)
         self.log.append(f"{self._name(character)} guards.")
         self.next_turn()
         return ActionOutcome(True)
+
+    # ── AI (CPU-controlled enemies) ──────────────────────────────────────────────
+    # v1 heuristic, not a spec'd system — see BATTLE_RULES.md's "AI (CPU-controlled
+    # enemies)" section for what CPU_diff does and what this doesn't do yet (no Actions,
+    # no Items; plain attacks and guarding only).
+
+    async def take_ai_turn(self) -> None:
+        """
+        Play out the current combatant's turn automatically if it's DemonEnemy-controlled
+        (a no-op otherwise, or once the battle is over). An AI turn can end on another
+        AI-controlled combatant, so callers should call this in a loop, not just once.
+        """
+        character = self.current.character
+        if not isinstance(character, DemonEnemy) or self.is_over():
+            return
+
+        diff = character.CPU_diff
+        opponents = [c.character for c in self.combatants
+                     if c.character.ally != character.ally and c.character.health > 0]
+        if not opponents:
+            self.next_turn()
+            return
+
+        combatant = self._combatant_for(character)
+        first_move = character.attacks_remaining == character.attack_limit and not combatant.used_item_this_turn
+        badly_hurt = character.health <= character.max_health * 0.25
+        if first_move and badly_hurt and random.random() < min(1.0, 0.2 * diff):
+            self.guard(character)
+            return
+
+        while (not self.is_over() and self.current.character is character
+               and character.attacks_remaining > 0):
+            opponents = [o for o in opponents if o.health > 0]
+            target = self._ai_pick_target(character, opponents, diff)
+            if target is None:
+                break
+
+            form = self._ai_pick_form(character, target)
+            if form is None and self.battle_type is BattleType.TACTICS:
+                self._ai_move_toward(character, target)
+                form = self._ai_pick_form(character, target)
+            if form is None:
+                break
+
+            element = self._ai_pick_element(character, target, diff)
+            await self.attack(character, target, form, element=element)
+
+        if not self.is_over() and self.current.character is character:
+            self.next_turn()  # nothing left it could do -- don't leave the battle stuck
+
+    def _ai_pick_target(self, character: DemonCharacter, opponents: list[DemonCharacter], diff: int) -> DemonCharacter | None:
+        if not opponents:
+            return None
+        if diff <= 1:
+            return random.choice(opponents)
+        # Higher difficulty: prefer a target it already knows a weakness on (via elements
+        # it's both discovered on them AND knows itself); otherwise go for the kill,
+        # picking whoever has the least health.
+        known = set(character.known_elements)
+        weak_targets = [
+            o for o in opponents
+            if any(o.element_affinities.get(e) == "weak" for e in o.discovered_elements & known)
+        ]
+        return min(weak_targets or opponents, key=lambda o: o.health)
+
+    def _ai_pick_form(self, character: DemonCharacter, target: DemonCharacter) -> AttackForm | None:
+        usable = [f for f in character.known_forms
+                  if character.attacks_remaining >= f.cost and self._in_range_form(character, target, f)]
+        if not usable:
+            return None
+        return max(usable, key=lambda f: f.damage_multiplier)
+
+    def _ai_pick_element(self, character: DemonCharacter, target: DemonCharacter, diff: int) -> str | None:
+        if diff <= 1 or character.action_points < 3 or not character.known_elements:
+            return None
+        for element in target.discovered_elements & set(character.known_elements):
+            if target.element_affinities.get(element) == "weak":
+                return element
+        return None
+
+    def _ai_move_toward(self, character: DemonCharacter, target: DemonCharacter) -> None:
+        """Best-effort single move toward target, within this turn's remaining speed —
+        a brute-force scan of the grid, fine at the grid sizes this game uses. TACTICS only."""
+        if self.battle_type is not BattleType.TACTICS:
+            return
+        combatant = self._combatant_for(character)
+        start = combatant.turn_start_position or combatant.position
+        target_pos = self.position_of(target)
+        if start is None or combatant.position is None or target_pos is None:
+            return
+
+        best, best_dist = combatant.position, _chebyshev(combatant.position, target_pos)
+        for r in range(self.grid.rows):
+            for c in range(self.grid.cols):
+                pos = (r, c)
+                if _chebyshev(start, pos) > character.speed:
+                    continue
+                if pos != combatant.position and not self._tile_is_free(pos):
+                    continue
+                dist = _chebyshev(pos, target_pos)
+                if dist < best_dist:
+                    best, best_dist = pos, dist
+        if best != combatant.position:
+            self.move(character, best)
 
     # ── Elements (for UI) ─────────────────────────────────────────────────────
 

@@ -3,7 +3,7 @@ from nicegui import ui
 import desktop.state as state
 from core.constants import ALL_ELEMENTS
 from core.i18n import options, t
-from core.models import DemonCharacter, Action, AttackForm, Item
+from core.models import DemonCharacter, DemonEnemy, Action, AttackForm, Item
 from core.store import save_characters
 
 _DETAIL_TABS = ["overview", "stats", "skills", "actions", "locker"]
@@ -177,9 +177,31 @@ def _render_overview(character: DemonCharacter) -> None:
 
         ui.element("div").style("height: 16px;")
 
+        if isinstance(character, DemonEnemy):
+            ui.label(f"CPU-controlled — difficulty {character.CPU_diff}").style(
+                "color: #4488cc; font-size: 11px; font-weight: bold;"
+            )
+            ui.checkbox(
+                "Health bar visible in battle", value=character.veins_shown,
+                on_change=lambda e: setattr(character, "veins_shown", bool(e.value)),
+            ).style("color: white; margin-bottom: 8px;")
+
     _section(t("species"),    getattr(character, "species", ""))
     _section(t("background"), getattr(character, "background", ""))
     _section(t("appearance"), getattr(character, "appearance", ""))
+    _attack_limit_editor(character)
+
+
+def _attack_limit_editor(character: DemonCharacter) -> None:
+    """Attacks-per-turn is per-character (see BATTLE_RULES.md) — edit it here."""
+    with ui.column().style("gap: 2px; margin-bottom: 12px;"):
+        ui.label("ATTACKS PER TURN").style(
+            "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif;"
+        )
+        ui.number(
+            value=getattr(character, "attack_limit", 1), min=1,
+            on_change=lambda e: setattr(character, "attack_limit", int(e.value or 1)),
+        ).style("width: 90px; background: #1e1e1e; color: white;").props("dense outlined")
 
 
 def _render_stats(character: DemonCharacter) -> None:
