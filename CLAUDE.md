@@ -15,12 +15,21 @@ src/
   desktop/        — NiceGUI pages, audio, theme, state, lifecycle
     pages/        — one view per route, mounted as ui.sub_pages() by app_shell.py
   mobile/         — Kivy app (stub, not started)
-assets/           — fonts, images, audio/{music,ambience,sounds,voicelines}
+  assets/         — fonts, images, video, audio/{music,ambience,sounds,voicelines} (under
+                    src/, NOT project root — main.py resolves it via Path(__file__).parent.parent)
 translations.json — i18n strings (project root, NOT src/)
 BATTLE_RULES.md   — the technical combat ruleset core/battle.py implements (project root)
 READABLE_RULES.md — the same ruleset, player-facing prose (project root); the authoritative
                     source when the two disagree — BATTLE_RULES.md gets corrected to match
 build distributions.bat — interactive build menu (desktop/Android/iOS/web)
+.github/workflows/release.yml — pushing a tag like v1.2.0 builds desktop install archives
+                    (Windows/macOS/Linux via PyInstaller, mirroring this .bat file's Desktop
+                    step) plus an Android APK once buildozer.spec exists, and commits them
+                    into releases/<tag>/ on main along with an auto-generated notes.md
+releases/         — one subfolder per released version (notes.md + install archives),
+                    committed to the repo by the release workflow; releases/TEMPLATE.md is
+                    a hand-written notes.md starting point if you'd rather not use the
+                    auto-generated commit-log one for a given release
 ```
 
 ## Conventions

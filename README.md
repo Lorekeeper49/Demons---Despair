@@ -102,6 +102,13 @@ for the multiplayer chat/session features. See **Running it** below.
   it doesn't use special Actions or Items yet.
 - See [`CLAUDE.md`](CLAUDE.md)'s "Pending tasks" for the full up-to-date list.
 
+## Downloading a release
+
+Prebuilt install archives for Windows, macOS, and Linux (and eventually Android) are
+published under [`releases/`](releases/) — one subfolder per version, each with its own
+`notes.md` and the archives for that version. Every push of a `vX.Y.Z` git tag builds and
+publishes a new one automatically via `.github/workflows/release.yml`.
+
 ## Running it
 
 Requires Python 3.10+. Install the dependencies listed in `pyproject.toml` (e.g.

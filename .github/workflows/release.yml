@@ -1,0 +1,199 @@
+name: Release
+
+# Push a tag like "v1.2.0" to trigger a release build. This builds a desktop
+# install archive for Windows, macOS, and Linux (PyInstaller, mirroring
+# "build distributions.bat"'s Desktop step), attempts an Android APK build IF
+# buildozer.spec exists yet (it doesn't as of writing -- see CLAUDE.md's
+# pending tasks -- so that job is a no-op until it does), and then commits
+# everything into releases/<tag>/ on main, alongside an auto-generated
+# notes.md built from the commit log since the previous tag.
+#
+# See releases/TEMPLATE.md for a manually-written notes.md you can swap in
+# for the auto-generated one whenever you want curated release notes instead.
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows
+          - os: macos-latest
+            platform: macos
+          - os: ubuntu-latest
+            platform: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install .
+          pip install pyinstaller
+
+      # Linux runners have no system webkit2gtk (pywebview's native backend
+      # there) preinstalled -- PyInstaller only bundles Python packages, not
+      # system shared libraries, so this at least lets the build succeed;
+      # anyone running the resulting archive on Linux still needs webkit2gtk
+      # (or qtwebengine) installed themselves. Windows and macOS ship the
+      # native webview engine PyInstaller needs with the OS itself.
+      - name: Install Linux webview backend headers
+        if: matrix.platform == 'linux'
+        run: sudo apt-get update && sudo apt-get install -y python3-gi gir1.2-webkit2-4.0 gir1.2-gtk-3.0
+
+      - name: Build with PyInstaller (Windows)
+        if: matrix.platform == 'windows'
+        run: >
+          pyinstaller --noconfirm --name "Demons & Despair" --windowed
+          --add-data "src/assets;assets"
+          --collect-all nicegui --collect-all pywebview
+          src/desktop/main.py
+
+      - name: Build with PyInstaller (macOS/Linux)
+        if: matrix.platform != 'windows'
+        run: >
+          pyinstaller --noconfirm --name "Demons & Despair" --windowed
+          --add-data "src/assets:assets"
+          --collect-all nicegui --collect-all pywebview
+          src/desktop/main.py
+
+      - name: Zip build output (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $archive = "demons-&-despair-${{ github.ref_name }}-windows.zip"
+          Compress-Archive -Path "dist/Demons & Despair/*" -DestinationPath $archive
+
+      - name: Zip build output (macOS/Linux)
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          set -e
+          archive="demons-&-despair-${{ github.ref_name }}-${{ matrix.platform }}.zip"
+          cd dist
+          if [ -d "Demons & Despair.app" ]; then
+            zip -r "../$archive" "Demons & Despair.app"
+          else
+            zip -r "../$archive" "Demons & Despair"
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-${{ matrix.platform }}
+          path: demons-&-despair-*.zip
+          if-no-files-found: error
+
+  build-android:
+    runs-on: ubuntu-latest
+    # Buildozer's Android SDK/NDK bootstrap is slow and can be flaky -- never
+    # let this block a desktop release while mobile is still catching up.
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check whether buildozer.spec exists yet
+        id: check
+        run: |
+          if [ -f buildozer.spec ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::buildozer.spec doesn't exist yet -- skipping the Android build (see CLAUDE.md pending tasks)."
+          fi
+
+      - uses: actions/setup-python@v5
+        if: steps.check.outputs.ready == 'true'
+        with:
+          python-version: "3.11"
+
+      - name: Install buildozer
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          python -m pip install --upgrade pip
+          pip install buildozer cython
+
+      - name: Build APK
+        if: steps.check.outputs.ready == 'true'
+        run: buildozer -v android debug
+
+      - name: Collect and rename APK
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          mkdir -p out
+          cp bin/*.apk "out/demons-and-despair-${{ github.ref_name }}-android.apk"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          name: android-apk
+          path: out/*.apk
+          if-no-files-found: error
+
+  publish:
+    needs: [build-desktop, build-android]
+    if: always() && needs.build-desktop.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Assemble releases/${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -e
+          version="${{ github.ref_name }}"
+          rel_dir="releases/${version}"
+          mkdir -p "$rel_dir"
+
+          # Every archive/APK produced by the build jobs, wherever download-artifact put it
+          find artifacts -type f \( -name "*.zip" -o -name "*.apk" \) -exec cp {} "$rel_dir/" \;
+
+          prev_tag="$(git describe --tags --abbrev=0 "${version}^" 2>/dev/null || true)"
+          {
+            echo "# ${version}"
+            echo
+            echo "_Released $(date -u +%Y-%m-%d)_"
+            echo
+            if [ -n "$prev_tag" ]; then
+              echo "## Changes since ${prev_tag}"
+              echo
+              git log "${prev_tag}..${version}" --no-merges --pretty=format:"- %s (%h)"
+            else
+              echo "## Changes"
+              echo
+              git log "${version}" --no-merges --pretty=format:"- %s (%h)"
+            fi
+            echo
+          } > "$rel_dir/notes.md"
+
+          echo "Assembled:"
+          ls -la "$rel_dir"
+
+      - name: Commit and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add "releases/${{ github.ref_name }}"
+          git commit -m "RELEASE ${{ github.ref_name }}"
+          git push origin HEAD:main
