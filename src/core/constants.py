@@ -25,6 +25,6 @@ ALL_SKILLS = [
     "Survival",
 ]
 ALL_ELEMENTS = [
-    "BASIC", "FIRE", "ICE", "WATER", "ELECTRIC", "WIND", "GROUND", "LIGHT", "DARK",
+    "BASIC", "FIRE", "ICE", "WATER", "ELECTRIC", "WIND", "GROUND", "LIGHT", "DARK", "PSYCHIC",
 ]
-ELEMENT_AFFINITIES = ["normal", "weak", "resist", "immune", "absorb"]
+ELEMENT_AFFINITIES = ["normal", "weak", "resist", "immune", "absorb", "reflect"]

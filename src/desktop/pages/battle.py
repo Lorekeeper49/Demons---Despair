@@ -494,10 +494,13 @@ def _notify_hit_result(label: str, result) -> None:
         ui.notify(msg, type="negative" if (result.counter and result.counter.hit) else "info")
         return
     crit = " CRITICAL!" if result.critical else ""
+    technical = f" TECHNICAL! (cures {result.technical_ailment})" if result.technical else ""
     ui.notify(
-        f"{label}: {result.health_delta:+.1f} HP ({result.element}){crit}",
+        f"{label}: {result.health_delta:+.1f} HP ({result.element}){crit}{technical}",
         type="negative" if result.health_delta < 0 else "positive" if result.health_delta > 0 else "info",
     )
+    if result.reflected_delta:
+        ui.notify(f"Reflected! You take {result.reflected_delta:+.1f} HP.", type="negative")
 
 
 # ── End turn / battle / log ──────────────────────────────────────────────────────

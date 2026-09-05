@@ -21,9 +21,12 @@ import random
 from dataclasses import dataclass, field
 from enum import Enum, auto
 
+from core.ailments import AILMENT_RULES, AilmentRule
 from core.constants import ALL_ELEMENTS
 from core.grid import Grid, SquareType
 from core.models import Action, AttackForm, DemonCharacter, DemonEnemy, Item, prompt_roll
+
+_NO_RULE = AilmentRule()
 
 Position = tuple[int, int]
 
@@ -77,7 +80,10 @@ class HitResult:
     reason: str = ""                      # failure reason, only set when success is False
     hit: bool = False                     # whether the roll connected (only meaningful if success)
     critical: bool = False
+    technical: bool = False               # see BATTLE_RULES.md's "Technical moves" section
+    technical_ailment: str | None = None  # the ailment technical removed from the target, if any
     health_delta: float = 0.0             # the TARGET's health change: negative = damaged, positive = healed
+    reflected_delta: float = 0.0          # the ATTACKER's health change from a REFLECT affinity, if any
     element: str = "BASIC"
     ailment_applied: str | None = None
     counter: "HitResult | None" = None    # set when a miss triggered a counter attempt
@@ -120,6 +126,7 @@ class Battle:
             object.__setattr__(character, "attacks_remaining", 0)
             object.__setattr__(character, "action_points", character.technique)
             object.__setattr__(character, "action_meter", 0.0)
+            object.__setattr__(character, "taunted_by", None)
 
         self.combatants: list[Combatant] = [Combatant(c) for c in (*allies, *enemies)]
         self.turn_order: list[Combatant] = []  # sorted by initiative once start() rolls it
@@ -221,16 +228,36 @@ class Battle:
         return self.turn_order[self.turn_index]
 
     def next_turn(self) -> None:
+        # Overtime ailments (BURN/POISON/REGENERATION on the character whose turn is
+        # ending) fire once per turn that ends, however it ends (attacks running out, an
+        # action, a pass, a guard, or a stun skip below). SLEEP's "anyone's turn ends"
+        # cadence is checked against every living combatant right here, once per call to
+        # next_turn() — not repeated for every stunned combatant skipped below, since a
+        # stunned skip doesn't really "take" a turn to end in the first place.
+        self._apply_overtime(self.current.character)
+        self._apply_anyone_overtime()
+
         start_index = self.turn_index
         while True:
             self.turn_index = (self.turn_index + 1) % len(self.turn_order)
             if self.turn_index == 0:
                 self.round += 1
-            if self.turn_order[self.turn_index].character.health > 0:
+            combatant = self.turn_order[self.turn_index]
+            character = combatant.character
+            if character.health <= 0:
+                if self.turn_index == start_index:
+                    break  # nobody else is alive; is_over() will be True
+                continue
+
+            # _begin_turn ticks durations first (same as it always has), so whether a
+            # stun is still active reflects THIS turn's own countdown, not last turn's.
+            self._begin_turn(combatant)
+            if not self._is_stunned(character):
                 break
+            self.log.append(f"{self._name(character)} can't act and their turn is skipped.")
+            self._apply_overtime(character)
             if self.turn_index == start_index:
-                break  # nobody else is alive; is_over() will be True
-        self._begin_turn(self.current)
+                break  # nobody else can act; is_over() / a stalemate is on the caller
         self.log.append(f"-- Round {self.round}: {self._name(self.current.character)}'s turn --")
 
     def pass_turn(self, character: DemonCharacter) -> ActionOutcome:
@@ -260,11 +287,17 @@ class Battle:
         An ailment with turns=None (action-inflicted — see BATTLE_RULES.md) never ticks
         down; it lasts until something cures it.
         """
-        object.__setattr__(
-            character, "ailments",
-            [(name, turns) if turns is None else (name, turns - 1)
-             for name, turns in character.ailments if turns is None or turns - 1 > 0],
-        )
+        remaining = []
+        for name, turns in character.ailments:
+            if turns is None:
+                remaining.append((name, turns))
+                continue
+            turns -= 1
+            if turns > 0:
+                remaining.append((name, turns))
+            else:
+                self._on_ailment_removed(character, name)
+        object.__setattr__(character, "ailments", remaining)
         object.__setattr__(
             character, "stat_modifiers",
             [(stat, amount, turns - 1) for stat, amount, turns in character.stat_modifiers if turns - 1 > 0],
@@ -273,6 +306,118 @@ class Battle:
     def _maybe_end_turn(self, user: DemonCharacter) -> None:
         if user.attacks_remaining <= 0:
             self.next_turn()
+
+    # ── Ailments (see BATTLE_RULES.md's "Ailments" and "Technical moves" sections) ──
+
+    @staticmethod
+    def _ailment_rule(name: str) -> AilmentRule:
+        return AILMENT_RULES.get(name, _NO_RULE)
+
+    def _add_ailment(self, character: DemonCharacter, name: str, turns: int | None, *, source: DemonCharacter | None = None) -> None:
+        object.__setattr__(character, "ailments", [*character.ailments, (name, turns)])
+        if name == "TAUNTED" and source is not None:
+            object.__setattr__(character, "taunted_by", source)
+
+    def _remove_ailment(self, character: DemonCharacter, name: str) -> bool:
+        """Remove one instance of the named ailment, if present. Returns whether it was there."""
+        for i, (existing, _turns) in enumerate(character.ailments):
+            if existing == name:
+                object.__setattr__(character, "ailments", character.ailments[:i] + character.ailments[i + 1:])
+                self._on_ailment_removed(character, name)
+                return True
+        return False
+
+    def _on_ailment_removed(self, character: DemonCharacter, name: str) -> None:
+        """Side effects of an ailment going away, however it happens (expiry, a cure, or
+        a technical hit) — currently just clearing TAUNTED's forced target."""
+        if name == "TAUNTED" and character.taunted_by is not None:
+            object.__setattr__(character, "taunted_by", None)
+
+    def _is_stunned(self, character: DemonCharacter) -> bool:
+        return any(self._ailment_rule(name).stuns for name, _turns in character.ailments)
+
+    def _always_crit(self, character: DemonCharacter) -> bool:
+        return any(self._ailment_rule(name).always_crit for name, _turns in character.ailments)
+
+    def _unmissable(self, character: DemonCharacter) -> bool:
+        return any(self._ailment_rule(name).unmissable for name, _turns in character.ailments)
+
+    def _blocks(self, character: DemonCharacter, what: str) -> bool:
+        """what is one of: attack, use_action, guard, use_item, move, imbue."""
+        return any(what in self._ailment_rule(name).blocks for name, _turns in character.ailments)
+
+    def _damage_amplify(self, character: DemonCharacter) -> float:
+        amplify = 1.0
+        for name, _turns in character.ailments:
+            rule = self._ailment_rule(name)
+            if rule.damage_amplify:
+                amplify *= rule.damage_amplify
+        return amplify
+
+    def _heal_amplify(self, character: DemonCharacter) -> float:
+        amplify = 1.0
+        for name, _turns in character.ailments:
+            rule = self._ailment_rule(name)
+            if rule.support_heal_amplify:
+                amplify *= rule.support_heal_amplify
+        return amplify
+
+    def _check_technical(self, target: DemonCharacter, element: str, d20: int, *, forced_movement: bool = False) -> str | None:
+        """The name of the ailment that makes this hit technical against target, if any —
+        see BATTLE_RULES.md's "Technical moves" section."""
+        for name, _turns in target.ailments:
+            rule = self._ailment_rule(name)
+            if rule.technical_on_nat20 and d20 == 50:
+                return name
+            if rule.technical_elements and element in rule.technical_elements:
+                return name
+            if rule.technical_except_elements and element not in rule.technical_except_elements:
+                return name
+            if rule.technical_on_forced_movement and forced_movement:
+                return name
+        return None
+
+    def _maybe_wake(self, character: DemonCharacter) -> None:
+        """SLEEP has a chance to end whenever the sleeper is successfully hit."""
+        for name, _turns in list(character.ailments):
+            rule = self._ailment_rule(name)
+            if rule.wake_chance_on_hit and random.random() < rule.wake_chance_on_hit:
+                self._remove_ailment(character, name)
+
+    def _apply_overtime(self, character: DemonCharacter) -> None:
+        """Ailments whose overtime effect fires at the end of the afflicted's OWN turn
+        (BURN, POISON, REGENERATION)."""
+        if character.health <= 0:
+            return
+        for name, _turns in list(character.ailments):
+            rule = self._ailment_rule(name)
+            if rule.overtime == "own_turn_end":
+                self._tick_overtime(character, name, rule)
+
+    def _apply_anyone_overtime(self) -> None:
+        """Ailments whose overtime effect fires whenever ANYONE's turn ends (SLEEP) —
+        checked against every living combatant once per turn that ends."""
+        for combatant in self.combatants:
+            character = combatant.character
+            if character.health <= 0:
+                continue
+            for name, _turns in list(character.ailments):
+                rule = self._ailment_rule(name)
+                if rule.overtime == "anyone_turn_end":
+                    self._tick_overtime(character, name, rule)
+
+    def _tick_overtime(self, character: DemonCharacter, name: str, rule: AilmentRule) -> None:
+        # 10% of max health per tick — not a formula the source rules specify, see
+        # BATTLE_RULES.md's "Assumption" note under Ailments.
+        amount = character.max_health * 0.1
+        if rule.overtime_kind == "heal":
+            healed = min(int(amount), character.max_health - character.health)
+            character.health += healed
+            if healed:
+                self.log.append(f"{self._name(character)} recovers {healed} HP from {name}.")
+        elif rule.overtime_kind == "damage":
+            delta, _reflected = self._apply_damage(character, 1.0, amount, 100, rule.overtime_element)
+            self.log.append(f"{self._name(character)} takes {-delta:.0f} {rule.overtime_element} damage from {name}.")
 
     # ── Targeting & movement ─────────────────────────────────────────────────────
 
@@ -309,6 +454,8 @@ class Battle:
             return ActionOutcome(False, reason="not_a_tactics_battle")
         if character is not self.current.character:
             return ActionOutcome(False, reason="not_your_turn")
+        if self._blocks(character, "move"):
+            return ActionOutcome(False, reason="locked")
         r, c = position
         if not (0 <= r < self.grid.rows and 0 <= c < self.grid.cols):
             return ActionOutcome(False, reason="out_of_bounds")
@@ -386,11 +533,17 @@ class Battle:
     ) -> HitResult:
         if user is not self.current.character:
             return HitResult(False, reason="not_your_turn")
+        if self._blocks(user, "attack"):
+            return HitResult(False, reason="prone")
+        if user.taunted_by is not None and user.taunted_by.health > 0 and target is not user.taunted_by:
+            return HitResult(False, reason="taunted")
         if user.attacks_remaining < form.cost:
             return HitResult(False, reason="not_enough_attacks")
         if not self._in_range_form(user, target, form):
             return HitResult(False, reason="out_of_range")
         if element is not None:
+            if self._blocks(user, "imbue"):
+                return HitResult(False, reason="forgetful")
             if element not in user.known_elements:
                 return HitResult(False, reason="unknown_element")
             if user.action_points < 3:
@@ -405,8 +558,18 @@ class Battle:
         [d20] = await prompt_roll(20, str_bonus + form.bonus, user)
         d100 = await self._roll_d100(user)
 
+        had_paralysis = target.has_ailment("PARALYSIS")
         result = await self._resolve_hit(user, target, form.damage_multiplier, form.heal_multiplier, d20, d100, element)
         self._log_hit(user, target, form.name, result)
+
+        if result.hit and form.is_melee and had_paralysis:
+            rule = self._ailment_rule("PARALYSIS")
+            if rule.melee_transfer_chance and random.random() < rule.melee_transfer_chance:
+                turns = next((t for n, t in target.ailments if n == "PARALYSIS"), None)
+                if self._remove_ailment(target, "PARALYSIS"):
+                    self._add_ailment(user, "PARALYSIS", turns)
+                    self.log.append(f"{self._name(user)} is paralyzed by the contact!")
+
         self._maybe_end_turn(user)
         return result
 
@@ -415,6 +578,10 @@ class Battle:
     ) -> MultiHitOutcome:
         if user is not self.current.character:
             return MultiHitOutcome(False, reason="not_your_turn")
+        if self._blocks(user, "use_action"):
+            return MultiHitOutcome(False, reason="prone" if user.has_ailment("PRONE") else "forgetful")
+        if user.taunted_by is not None and user.taunted_by.health > 0 and any(t is not user.taunted_by for t in targets):
+            return MultiHitOutcome(False, reason="taunted")
         if user.action_points < action.cost:
             return MultiHitOutcome(False, reason="no_action_points")
         if user.attacks_remaining < action.attacks:
@@ -441,9 +608,11 @@ class Battle:
                 result = await self._resolve_hit(
                     user, target, action.damage_multiplier, action.heal_multiplier, d20, d100, element,
                     allow_counter=False,  # only a plain weapon attack can be countered — see BATTLE_RULES.md
+                    forced_movement=bool(action.target_move),  # LOCKED's technical trigger — see BATTLE_RULES.md
+                    grant_meter=False,  # Actions never grant action meter — see BATTLE_RULES.md
                 )
                 if result.hit:
-                    result.ailment_applied = self._maybe_apply_ailment(action, hit_index, d100, target)
+                    result.ailment_applied = self._maybe_apply_ailment(user, action, hit_index, d100, target)
                 target_results.append(result)
                 self._log_hit(user, target, f"{action.name} (hit {hit_index + 1}/{action.hits})", result)
             results[target] = target_results
@@ -466,12 +635,13 @@ class Battle:
     async def _resolve_hit(
         self, user: DemonCharacter, target: DemonCharacter,
         damage_mult: float, heal_mult: float, d20: int, d100: int, element: str,
-        *, allow_counter: bool = True,
+        *, allow_counter: bool = True, forced_movement: bool = False, grant_meter: bool = True,
     ) -> HitResult:
-        critical = d20 == 50
+        critical = d20 == 50 or self._always_crit(target)  # GROWING_WEAKNESS — see BATTLE_RULES.md
         natural_one = d20 == -20  # guaranteed miss, overriding evasion entirely — see BATTLE_RULES.md
         effective_evasion = 0 if target.guarding else target.evasion_class
-        hit = not natural_one and (critical or d20 > effective_evasion)
+        unmissable = self._unmissable(target)  # PARALYSIS — see BATTLE_RULES.md
+        hit = not natural_one and (critical or unmissable or d20 > effective_evasion)
 
         if not hit:
             counter = None
@@ -482,14 +652,30 @@ class Battle:
             return HitResult(True, hit=False, element=element, counter=counter)
 
         used_d100 = d100 * 2 if critical else d100
-        self._gain_action_meter(user, (user.technique * used_d100) / 100.0)
+
+        technical_ailment = None
+        if target.ally != user.ally:
+            technical_ailment = self._check_technical(target, element, d20, forced_movement=forced_movement)
+
+        if grant_meter:
+            self._gain_meter_and_exp(user, used_d100, technical=technical_ailment is not None)
 
         if target.ally == user.ally:
-            delta = self._apply_heal(user, target, heal_mult, used_d100)
+            delta = self._apply_heal(user, target, heal_mult * self._heal_amplify(target), used_d100)
+            reflected = 0.0
         else:
-            delta = self._apply_damage(target, damage_mult, user.battle_stat("strength"), used_d100, element)
+            delta, reflected = self._apply_damage(
+                target, damage_mult * self._damage_amplify(user), user.battle_stat("strength"), used_d100, element,
+                technical=technical_ailment is not None, reflect_to=user,
+            )
+            if technical_ailment:
+                self._remove_ailment(target, technical_ailment)
+            self._maybe_wake(target)
 
-        return HitResult(True, hit=True, critical=critical, health_delta=delta, element=element)
+        return HitResult(
+            True, hit=True, critical=critical, technical=technical_ailment is not None,
+            technical_ailment=technical_ailment, health_delta=delta, reflected_delta=reflected, element=element,
+        )
 
     async def _attempt_counter(
         self, defender: DemonCharacter, attacker: DemonCharacter, reused_d100: int, *, advantage: int = 0
@@ -498,24 +684,48 @@ class Battle:
             return None
         str_bonus = defender.get_stat_bonus("strength")
         [d20] = await prompt_roll(20, str_bonus, defender, advantage=advantage)
-        critical = d20 == 50
+        critical = d20 == 50 or self._always_crit(attacker)
         natural_one = d20 == -20
         effective_evasion = 0 if attacker.guarding else attacker.evasion_class
-        hit = not natural_one and (critical or d20 > effective_evasion)
+        unmissable = self._unmissable(attacker)
+        hit = not natural_one and (critical or unmissable or d20 > effective_evasion)
         if not hit:
             return HitResult(True, hit=False, element="BASIC")
 
         used_d100 = reused_d100 * 2 if critical else reused_d100
-        self._gain_action_meter(defender, (defender.technique * used_d100) / 100.0)
+
+        technical_ailment = None
+        if attacker.ally != defender.ally:
+            technical_ailment = self._check_technical(attacker, "BASIC", d20)
+
+        self._gain_meter_and_exp(defender, used_d100, technical=technical_ailment is not None)
 
         if attacker.ally == defender.ally:
-            delta = self._apply_heal(defender, attacker, 1.0, used_d100)
+            delta = self._apply_heal(defender, attacker, 1.0 * self._heal_amplify(attacker), used_d100)
+            reflected = 0.0
         else:
-            delta = self._apply_damage(attacker, 1.0, defender.battle_stat("strength"), used_d100, "BASIC")
-        return HitResult(True, hit=True, critical=critical, health_delta=delta, element="BASIC")
+            delta, reflected = self._apply_damage(
+                attacker, 1.0 * self._damage_amplify(defender), defender.battle_stat("strength"), used_d100, "BASIC",
+                technical=technical_ailment is not None, reflect_to=defender,
+            )
+            if technical_ailment:
+                self._remove_ailment(attacker, technical_ailment)
+            self._maybe_wake(attacker)
 
-    def _apply_damage(self, target: DemonCharacter, multiplier: float, strength: float, used_d100: int, element: str) -> float:
+        return HitResult(
+            True, hit=True, critical=critical, technical=technical_ailment is not None,
+            technical_ailment=technical_ailment, health_delta=delta, reflected_delta=reflected, element="BASIC",
+        )
+
+    def _apply_damage(
+        self, target: DemonCharacter, multiplier: float, strength: float, used_d100: int, element: str,
+        *, technical: bool = False, reflect_to: DemonCharacter | None = None,
+    ) -> tuple[float, float]:
+        """Returns (target's own health delta, the REFLECT-redirected attacker's health
+        delta — 0.0 unless target has REFLECT for this element and reflect_to is given)."""
         raw = multiplier * (strength * (used_d100 / 100.0))
+        if technical:
+            raw *= 1.5  # see BATTLE_RULES.md's "Technical moves" section
         affinity = target.element_affinities.get(element, "normal")
         if element == "BASIC" and affinity == "weak":
             affinity = "normal"  # BASIC can have any other affinity, but is never a weakness
@@ -526,6 +736,9 @@ class Battle:
             # weakness -- but doesn't downgrade an immunity or absorb, since those are
             # already better than a guard gives you. See BATTLE_RULES.md.
             affinity = "resist"
+        if affinity == "reflect" and reflect_to is None:
+            # No attacker to reflect onto (an overtime tick, say) -- see BATTLE_RULES.md.
+            affinity = "immune"
 
         if affinity == "weak":
             raw *= 2
@@ -536,11 +749,15 @@ class Battle:
         elif affinity == "absorb":
             healed = int(raw * 0.5)
             target.health += healed
-            return healed
+            return healed, 0.0
+        elif affinity == "reflect":
+            damage = int(raw)
+            reflect_to.health -= damage
+            return 0.0, -damage
 
         damage = int(raw)
         target.health -= damage
-        return -damage
+        return -damage, 0.0
 
     def _apply_heal(self, user: DemonCharacter, target: DemonCharacter, multiplier: float, used_d100: int) -> float:
         raw = multiplier * (user.battle_stat("support") * (used_d100 / 100.0))
@@ -554,13 +771,24 @@ class Battle:
             character.action_meter -= 100
             character.action_points += 1
 
-    def _maybe_apply_ailment(self, action: Action, hit_index: int, d100: int, target: DemonCharacter) -> str | None:
+    def _gain_meter_and_exp(self, character: DemonCharacter, used_d100: int, *, technical: bool) -> None:
+        """Only ever called for a plain attack or a counter — Actions never grant action
+        meter at all. A technical hit doubles the meter gained and grants a point of
+        technique exp. See BATTLE_RULES.md."""
+        gain = (character.technique * used_d100) / 100.0
+        if technical:
+            gain *= 2
+        self._gain_action_meter(character, gain)
+        if technical:
+            character.increase_stat("technique", 1)
+
+    def _maybe_apply_ailment(self, user: DemonCharacter, action: Action, hit_index: int, d100: int, target: DemonCharacter) -> str | None:
         for ailment, chance, hits in action.ailments:
             applies_to_hit = hits == "ALL" or hit_index in hits
             if applies_to_hit and d100 <= chance:
                 # No duration is specified for action-inflicted ailments (unlike items,
                 # which always give one) — treated as lasting until cured. See BATTLE_RULES.md.
-                object.__setattr__(target, "ailments", [*target.ailments, (ailment, None)])
+                self._add_ailment(target, ailment, None, source=user)
                 return ailment
         return None
 
@@ -569,6 +797,8 @@ class Battle:
     def use_item(self, user: DemonCharacter, target: DemonCharacter, item: Item) -> ActionOutcome:
         if user is not self.current.character:
             return ActionOutcome(False, reason="not_your_turn")
+        if self._blocks(user, "use_item"):
+            return ActionOutcome(False, reason="enraged")
         combatant = self._combatant_for(user)
         if combatant.used_item_this_turn:
             return ActionOutcome(False, reason="already_used_item")
@@ -580,8 +810,10 @@ class Battle:
         combatant.used_item_this_turn = True
         object.__setattr__(user, "attacks_remaining", user.attacks_remaining - 1)
 
-        object.__setattr__(target, "ailments", [a for a in target.ailments if a[0] not in item.cures])
-        object.__setattr__(target, "ailments", [*target.ailments, *item.inflicts])
+        for name in item.cures:
+            self._remove_ailment(target, name)
+        for name, turns in item.inflicts:
+            self._add_ailment(target, name, turns, source=user)
         object.__setattr__(target, "stat_modifiers", [*target.stat_modifiers, *item.stat_modifiers])
 
         user.locker = [i for i in user.locker if i is not item]  # consumed — a real, saved change
@@ -595,6 +827,8 @@ class Battle:
     def guard(self, character: DemonCharacter) -> ActionOutcome:
         if character is not self.current.character:
             return ActionOutcome(False, reason="not_your_turn")
+        if self._blocks(character, "guard"):
+            return ActionOutcome(False, reason="prone" if character.has_ailment("PRONE") else "enraged")
         combatant = self._combatant_for(character)
         if character.attacks_remaining < character.attack_limit or combatant.used_item_this_turn:
             return ActionOutcome(False, reason="already_acted")
@@ -626,10 +860,15 @@ class Battle:
             self.next_turn()
             return
 
+        if self._blocks(character, "attack"):
+            self.next_turn()  # e.g. PRONE -- v1 AI doesn't use items, nothing else to do
+            return
+
         combatant = self._combatant_for(character)
         first_move = character.attacks_remaining == character.attack_limit and not combatant.used_item_this_turn
         badly_hurt = character.health <= character.max_health * 0.25
-        if first_move and badly_hurt and random.random() < min(1.0, 0.2 * diff):
+        if first_move and badly_hurt and not self._blocks(character, "guard") \
+                and random.random() < min(1.0, 0.2 * diff):
             self.guard(character)
             return
 
@@ -654,6 +893,8 @@ class Battle:
             self.next_turn()  # nothing left it could do -- don't leave the battle stuck
 
     def _ai_pick_target(self, character: DemonCharacter, opponents: list[DemonCharacter], diff: int) -> DemonCharacter | None:
+        if character.taunted_by is not None and character.taunted_by.health > 0:
+            return character.taunted_by  # TAUNTED -- no choice in the matter, see BATTLE_RULES.md
         if not opponents:
             return None
         if diff <= 1:
@@ -677,6 +918,8 @@ class Battle:
 
     def _ai_pick_element(self, character: DemonCharacter, target: DemonCharacter, diff: int) -> str | None:
         if diff <= 1 or character.action_points < 3 or not character.known_elements:
+            return None
+        if self._blocks(character, "imbue"):
             return None
         for element in target.discovered_elements & set(character.known_elements):
             if target.element_affinities.get(element) == "weak":
@@ -753,11 +996,17 @@ class Battle:
                 self.log.append(f"{self._name(target)} counters for {result.counter.health_delta:+.1f} HP.")
             return
         crit = " (critical!)" if result.critical else ""
+        technical = f" (technical! cures {result.technical_ailment})" if result.technical else ""
         ailment = f" — inflicts {result.ailment_applied}" if result.ailment_applied else ""
         self.log.append(
             f"{self._name(user)}'s {label} hits {self._name(target)} "
-            f"({result.health_delta:+.1f} HP, {result.element}){crit}{ailment}."
+            f"({result.health_delta:+.1f} HP, {result.element}){crit}{technical}{ailment}."
         )
+        if result.reflected_delta:
+            self.log.append(
+                f"{self._name(target)}'s REFLECT sends it back — {self._name(user)} takes "
+                f"{result.reflected_delta:+.1f} HP."
+            )
 
     @staticmethod
     def _name(character: DemonCharacter) -> str:

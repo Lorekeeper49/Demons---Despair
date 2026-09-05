@@ -229,6 +229,7 @@ class DemonCharacter:
         _set("ailments", [])          # [(name, turns_remaining), ...]
         _set("stat_modifiers", [])    # [(stat, amount, turns_remaining), ...]
         _set("discovered_elements", set())  # elements this character has been hit with, this battle
+        _set("taunted_by", None)      # DemonCharacter this one is forced to target, while TAUNTED
 
         resolved_locker = list(locker or [])
         for i, item in enumerate(resolved_locker):
@@ -265,6 +266,7 @@ class DemonCharacter:
             "known_forms": [], "known_elements": [], "element_affinities": {},
             "attacks_remaining": 0, "guarding": False,
             "ailments": [], "stat_modifiers": [], "discovered_elements": set(),
+            "taunted_by": None,
         }
         for key, default in defaults.items():
             self.__dict__.setdefault(key, default)
@@ -274,6 +276,7 @@ class DemonCharacter:
         for key in (
             "action_meter", "action_points", "ally", "evasion_class",
             "attacks_remaining", "guarding", "ailments", "stat_modifiers", "discovered_elements",
+            "taunted_by",
         ):
             r.pop(key, None)
         r["actions"] = [dict(a) if hasattr(a, "__iter__") else a for a in r["actions"]]

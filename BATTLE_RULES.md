@@ -101,7 +101,7 @@ to normal; `BASIC` specifically is never anyone's weakness.
 ### Elements
 
 ```
-BASIC, FIRE, ICE, WATER, ELECTRIC, WIND, GROUND, LIGHT, DARK
+BASIC, FIRE, ICE, WATER, ELECTRIC, WIND, GROUND, LIGHT, DARK, PSYCHIC
 ```
 
 Any character can have an affinity to any element, checked on whoever's on the receiving
@@ -114,9 +114,16 @@ end of a hit:
 | Resist | Takes half damage. |
 | Immune | Takes no damage. |
 | Absorb | Takes no damage, and instead heals for half of what the hit would have dealt. |
+| Reflect | Takes no damage — the attacker takes it instead. |
 
 (Directly inspired by Persona's element system — that's the reference to reach for if
 something here is unclear.)
+
+**Assumption — Reflect:** the *raw* damage (before any affinity math — i.e. what a Normal
+affinity would have taken) bounces to the attacker exactly as-is. It is not run back
+through the attacker's own affinity for that element (no chained reflecting if the
+attacker also has Reflect), and if there's nobody to reflect onto — a passive ailment
+overtime tick, see below, has no attacker — Reflect is treated as Immune instead.
 
 Targeting or highlighting an enemy shows every element's effect on them as an icon — except
 for elements you haven't hit them with yet this battle, which show as "?" instead.
@@ -150,10 +157,73 @@ If the target is an ally rather than an enemy, the same roll instead heals them:
 You start every battle with action points equal to your `technique` stat, and an empty
 (0) action meter.
 
-On a hit, action meter gained is `(technique_stat * d100_result) / 100.0`. Action meter is
-a 0–100 percentage; once a gain pushes it to 100 or past, 100 is subtracted and the
-combatant gains one action point. (Leftover overflow carries over rather than being
-discarded.)
+On a hit **with a plain weapon attack, or a counter-attack**, action meter gained is
+`(technique_stat * d100_result) / 100.0`. Action meter is a 0–100 percentage; once a gain
+pushes it to 100 or past, 100 is subtracted and the combatant gains one action point.
+(Leftover overflow carries over rather than being discarded.) **Actions never grant action
+meter at all** — only plain attacks and counters do.
+
+## Ailments
+
+Twelve named ailments exist beyond the pre-existing `WEAK_RANGE` (see "Resolving an
+attack" above). Each is `(name, turns)` — `turns=None` means it lasts until cured rather
+than expiring — inflicted by an Item or an Action, same as before.
+
+**Overtime** ailments trigger automatically once per matching turn-end, dealing damage or
+healing equal to **10% of the afflicted's max health**, rounded down. **Assumption:** no
+formula was given for this, so it borrows the classic Persona/JRPG poison-tick convention
+already used as this system's north star elsewhere. A damage tick still runs through the
+target's own elemental affinity for the ailment's element (so resisting fire halves a
+BURN tick, being immune to it no-sells it, and so on) but never grants action meter, since
+there's no roll and no attacker behind it.
+
+| Ailment | Effect |
+|---|---|
+| **GROWING WEAKNESS** | Every hit landed on the afflicted is a critical. A natural 20 against them is also a **technical move** (see below). |
+| **BURN** | Fire damage overtime. Wind attacks/actions against the afflicted are technical. |
+| **POISON** | Basic damage overtime. |
+| **PARALYSIS** | The afflicted's turn is skipped entirely (no move, no action). They cannot be missed (except by a natural 1 — see Assumption below). Ground attacks/actions against them are technical. Hitting them with a melee weapon form has a 50% chance of transferring the paralysis to the attacker instead, preserving whatever duration it had left. |
+| **FROZEN** | The afflicted's turn is skipped entirely. Any element except Ice, Water, Light, or Dark is technical against them. |
+| **SLEEP** | The afflicted's turn is skipped entirely. They recover health every time **anyone's** turn ends (not just their own). Landing a hit on them has a 90% chance to wake them (remove the ailment). |
+| **PRONE** | The afflicted can move and use items, but cannot attack, use an Action, or guard. |
+| **LOCKED** | The afflicted cannot move (everything else is fine). An Action that forces movement on them (has `target_move` set) is technical, whether or not it actually connects with anything else about them. |
+| **TAUNTED** | The afflicted is locked onto whoever inflicted it and cannot attack or target an Action at anyone else. Psychic attacks/actions against them are technical. |
+| **FORGETFULNESS** | The afflicted cannot use Actions, and cannot imbue a plain attack with an element (BASIC only). Psychic attacks/actions against them are technical. |
+| **REGENERATION** | Heals overtime. Any heal landing on the afflicted (a support attack or action targeting them) is multiplied by an extra ×1.25. |
+| **ENRAGED** | The afflicted cannot guard or use items. Their own outgoing damage is multiplied by an extra ×1.25. Psychic attacks/actions against them are technical. |
+
+**Assumption — natural 1 vs. "impossible to miss":** PARALYSIS's unmissable effect still
+loses to a natural 1's own guaranteed-miss rule (see "Resolving an attack" above) — "no
+matter what" for a natural 1 is treated as the more absolute of the two rules, mirroring
+how it's already treated as absolute for initiative.
+
+**Assumption — counters:** a counter-attack is resolved through the exact same hit logic
+as a plain attack, so GROWING_WEAKNESS's always-crit, PARALYSIS/unmissable, technical
+moves, and SLEEP's wake-chance all apply to a counter too, symmetrically. The paralysis
+melee-transfer specifically does not, since a counter has no "form" to be melee or not.
+
+**Assumption — TAUNTED enforcement:** attacking or using an Action against anyone but the
+taunter is flatly rejected rather than silently redirected, consistent with every other
+"can't do that right now" restriction in this document.
+
+### Technical moves
+
+A hit is a **technical move** if the target has an ailment whose condition it satisfies
+(see the table above — usually a specific element, but GROWING_WEAKNESS keys off a
+natural 20 and LOCKED off an Action's forced movement instead). A technical hit:
+
+- Multiplies total damage by an additional **×1.5**, stacking with everything else
+  (critical, weak/resist, guarding, ENRAGED's amplify, and so on all still apply on top).
+- **Immediately removes** the ailment that made it technical, the instant the hit lands.
+- **Doubles the action meter gained** from that hit (see "Action meter → action points"
+  above) — meaningless on an Action, since those never grant meter at all, but doubles the
+  usual gain on a plain attack or a counter.
+- **Grants 1 point of technique exp** (`DemonCharacter.increase_stat("technique", 1)`).
+  **Assumption:** no amount was specified for this, so it's a small flat gain rather than a
+  formula, on the theory that landing a technical hit is already its own reward (the 1.5×
+  damage and the doubled meter) and the exp is a bonus on top, not the main point.
+
+Technical moves only apply to damage dealt to an ailment-holder — never to healing.
 
 ## Items
 

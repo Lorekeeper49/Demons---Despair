@@ -11,7 +11,7 @@
 
 ```
 src/
-  core/           — shared models, store, battle engine, audio resolution, i18n, constants
+  core/           — shared models, store, battle engine, ailment rules, audio resolution, i18n, constants
   desktop/        — NiceGUI pages, audio, theme, state, lifecycle
     pages/        — one view per route, mounted as ui.sub_pages() by app_shell.py
   mobile/         — Kivy app (stub, not started)
@@ -37,6 +37,7 @@ releases/         — one subfolder per released version (notes.md + install arc
 - `DemonCharacter` uses `object.__setattr__` in `__init__` to avoid triggering `save_characters()` on every field assignment. Battle-transient fields (`ally`, `action_points`, `action_meter`, `evasion_class`, `attacks_remaining`, `guarding`, `ailments`, `stat_modifiers`, `discovered_elements`) follow the same pattern when `core.battle.Battle` mutates them, and are excluded from `__iter__`'s export. `attack_limit` (attacks per turn) and `DemonEnemy`'s `CPU_diff` are NOT battle-transient — they're permanent settings edited via normal assignment (so they save) despite being set with `object.__setattr__` inside `__init__` itself (that part's only to dodge the redundant save on construction, same as every other field there).
 - `DemonEnemy(DemonCharacter)` (`core/models.py`) is a CPU-controlled combatant — requires `CPU_diff` (a small positive int, roughly 1..5+, higher = smarter), and has `veins_shown` (bool, default `True`, purely cosmetic — whether its health bar should be visible to players; the engine never reads it). `core.battle.Battle.take_ai_turn()` plays its turns automatically; `core.models.prompt_roll()` detects it via `isinstance` and rolls off the RNG instead of opening a dialog. See BATTLE_RULES.md's "AI (CPU-controlled enemies)" section — it's explicitly a v1 heuristic (attacks/guard/movement only, no Actions or Items), not a spec'd system.
 - `Battle.pass_turn(character)` ends a turn unconditionally at any point (unlike `guard()`, which only works before you've acted) — the desktop battle UI's "End Turn" button calls this rather than `next_turn()` directly, so it goes through the same not-your-turn validation and logging every other action does.
+- `core/ailments.py` is a static lookup table (`AILMENT_RULES: dict[str, AilmentRule]`) that `core.battle.Battle` reads from — adding a new ailment's *behavior* means adding/editing an `AilmentRule` entry there, not touching `battle.py`'s hit-resolution code. See BATTLE_RULES.md's "Ailments" and "Technical moves" sections for what each field does. `DemonCharacter.taunted_by` is the one ailment that needs character-level state beyond the plain `(name, turns)` tuple (TAUNTED's forced target) — it's battle-transient, kept in sync by `Battle._add_ailment`/`_remove_ailment`, which every ailment add/remove path should go through rather than mutating `character.ailments` directly.
 - Stored attribute spellings are intentional typos that must be preserved: `proficency_bonus`, `proficencies`.
 - `proficencies` is `dict[str, int]` (skill → rank multiplier, e.g. `{"Stealth": 2}`).
 - `_animate_word` is an infinite async coroutine — wrap in `asyncio.create_task` and `task.cancel()` to stop; under the SPA (see below), pair it with `desktop.lifecycle.cancel_on_unmount()` or it leaks when the view is navigated away from.
