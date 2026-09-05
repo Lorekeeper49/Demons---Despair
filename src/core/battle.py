@@ -580,6 +580,8 @@ class Battle:
             return MultiHitOutcome(False, reason="not_your_turn")
         if self._blocks(user, "use_action"):
             return MultiHitOutcome(False, reason="prone" if user.has_ailment("PRONE") else "forgetful")
+        if action.self_move and self._blocks(user, "move"):
+            return MultiHitOutcome(False, reason="locked")
         if user.taunted_by is not None and user.taunted_by.health > 0 and any(t is not user.taunted_by for t in targets):
             return MultiHitOutcome(False, reason="taunted")
         if user.action_points < action.cost:

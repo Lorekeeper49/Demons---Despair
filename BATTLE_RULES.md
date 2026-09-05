@@ -186,7 +186,7 @@ there's no roll and no attacker behind it.
 | **FROZEN** | The afflicted's turn is skipped entirely. Any element except Ice, Water, Light, or Dark is technical against them. |
 | **SLEEP** | The afflicted's turn is skipped entirely. They recover health every time **anyone's** turn ends (not just their own). Landing a hit on them has a 90% chance to wake them (remove the ailment). |
 | **PRONE** | The afflicted can move and use items, but cannot attack, use an Action, or guard. |
-| **LOCKED** | The afflicted cannot move (everything else is fine). An Action that forces movement on them (has `target_move` set) is technical, whether or not it actually connects with anything else about them. |
+| **LOCKED** | The afflicted cannot move, and cannot use an Action that would force movement on *themselves* (`self_move`) — everything else is fine. An Action used against them that forces movement on *them* (`target_move`) is technical, whether or not it actually connects with anything else about them. |
 | **TAUNTED** | The afflicted is locked onto whoever inflicted it and cannot attack or target an Action at anyone else. Psychic attacks/actions against them are technical. |
 | **FORGETFULNESS** | The afflicted cannot use Actions, and cannot imbue a plain attack with an element (BASIC only). Psychic attacks/actions against them are technical. |
 | **REGENERATION** | Heals overtime. Any heal landing on the afflicted (a support attack or action targeting them) is multiplied by an extra ×1.25. |
