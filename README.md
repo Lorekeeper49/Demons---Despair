@@ -93,7 +93,7 @@ for the multiplayer chat/session features. See **Running it** below.
 
 ## What's not built yet
 
-- **Mobile app** — a Kivy-based mobile client is planned but hasn't been started, will start after desktop play testing has been completed
+- **Mobile app** — a Kivy-based mobile client is planned but hasn't been started, will start after desktop playtesting has been completed
   (`src/mobile/` is an empty stub).
 - **Difficult/dangerous terrain** — the grid supports marking tiles as difficult or
   dangerous, but nothing currently paints a battle grid with them or enforces their
