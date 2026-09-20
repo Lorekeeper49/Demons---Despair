@@ -1,0 +1,27 @@
+When importing music, the program will ask for a JSON as a opposed to an audio file, the program will then look for the audio files in the same folder the JSON is in.
+The JSON will have the following variables (they will be lowercase in the actual format with spaces replaced with underscores):
+- Title (str): the title of the song
+- Credits (str): The official credits about who made the song
+- Loop Starts (list[float]): A list of the start of loops in the song in seconds, this is optional and only works if your song is a single file
+- Loop Ends (list[float]): A list of the end of loops in the song in seconds, this is optional and only works if your song is a single file
+- File Count (int): The number of audio files in the song, this is optional and will default to 1 if not provided.  The program will go in numerical order starting from 0, splicing the files together essentially
+- File Prefix (str): The prefix of the audio files, this is optional and will default to "audio" if not provided.
+- File Suffix (str): The suffix of the audio files, this is optional and will default to "" if not provided (removing the unnecessary hyphen).  The suffix does not include the extenstion.
+
+# The extensions are not included because the program automatically looks for the files regarding all supported formats (wav, mp3, and ogg).  Regardless, the file naming convention is like the folllowing: "[prefix]-[index]-[suffix].[extension]"
+# If your file name has "-loop" after the suffix (like "audio-0-suffix-loop.wav"), the program will automatically detect it and use it as a loop.  This can work for if your music is only one file that loops from the end of the file to the beginning, you can just simply name it "audio-loop.[extension]".
+# The reason why the loop starts and ends are lists as opposed to just one value is because some songs have multiple loops, the program will use points inbetween loop ends and starts (in that order) to transition to the next loop
+# If the file count is 1, the program will just look for any supported audio file that exists in that folder, but the loop suffix still applies.  It will not loop if either that loop suffix does not exist or if the loop starts and ends are not provided.
+
+# Inside the program's UI itself for playing the music, there exist multiple buttons:
+- Play from segment [index]: this will start the music from the desired index.
+- Pause: you know how this works.  It pauses or resumes the music depending on context.
+- Stop: This will move the music over the final file or segment within the audio, using it as an outro before stopping.  If the audio is on the second to last file or segment, then it will finish that file or segemnt before going to the final one.
+- Continue to next segment [index]: this will move the music to the next segment or file, it will finish the current segment or file before moving on so that loops don't get cut off.  The index is how many segments or files it will move forward, it can not be 0.
+- Set loop [asks for start and end]: useful for when you want a different looping section that you didn't initially provide in the info.  This will set the loop to the provided start and end, and will only loop between those points.
+- Stop looping: this only works if you manually set the loop, otherwise, just use the other buttons.
+- Set volume [asks for a percentage]: from 0% to any percent.  Yes, you can go above 100%, this is useful for boosting audio.  It will ramp the volume as opposed to an instant change.
+- Set pitch [asks for a percentage]: from -100% to 100%.  This will change the pitch of the audio, it will also ramp the pitch as opposed to an instant change.
+- Set speed [asks for a percentage]: from -100% to 100%.  This will change the speed of the audio, it will also ramp the speed as opposed to an instant change.
+
+# Lastly, there events that can be set that automatically trigger any one of the buttons listed above.  These are used for cutscenes mapped to the audio or similar ideas.

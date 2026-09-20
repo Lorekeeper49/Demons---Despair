@@ -13,6 +13,11 @@ _ASSETS_DIR = Path(__file__).parent.parent / "assets"
 app.add_static_files("/assets", str(_ASSETS_DIR))
 app.add_media_files("/audio",   str(_ASSETS_DIR / "audio"))
 
+# Imported songs (see desktop/music_player.py) are referenced in place rather
+# than copied into assets/, so they need their own token-gated route.
+from desktop.music_player import register_song_file_route
+register_song_file_route()
+
 # The whole app is a single page (see app_shell.py), so this only ever fires
 # once per real session — set up audio then.
 from desktop.audio import setup_persistent_audio

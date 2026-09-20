@@ -21,12 +21,18 @@ from nicegui import ui, context
 from core.i18n import options, t
 from core.audio import list_audio_files
 from core.manuscript import load_manuscript
+from core.music_song import load_song
+from core.music_library import list_songs, remember_song
 from core.store import characters, load_characters
 from desktop.audio import (
-    change_music, stop_music, set_music_volume,
     change_ambience, stop_ambience, set_ambience_volume,
     play_sfx,
     play_voice, stop_voice,
+)
+from desktop.music_player import (
+    load_song as player_load_song,
+    play_segment, toggle_pause, stop as player_stop, continue_to_segment,
+    set_loop, stop_looping, set_volume, set_pitch, set_speed,
 )
 from desktop.pages.dm_display import push_content
 
@@ -51,7 +57,7 @@ async def dm_operator_view() -> None:
     with ui.element("div").style(
         "flex: 1; min-height: 0; padding: 12px; display: grid;"
         "grid-template-columns: 2fr 1fr 1fr 1fr 1fr;"
-        "grid-template-rows: 2fr 1fr;"
+        "grid-template-rows: 1fr 1.3fr;"  # row 2's Music panel needs more room now (song controls)
         "gap: 12px;"
     ):
         _manuscript_panel(grid_style="grid-column: 1; grid-row: 1;")
@@ -254,38 +260,112 @@ def _display_selector_panel(client, *, grid_style: str) -> None:
                     )
 
 
-# ── Music ─────────────────────────────────────────────────────────────────────────
+# ── Music (segmented/looping "songs" — see assets/audio/music/template) ────────────
+#
+# This is a different, richer system from desktop/audio.py's simple looping
+# bg-music channel (still used by the title screen): a "song" is a JSON file
+# describing one or more audio segments living alongside it, played back
+# through desktop/music_player.py's Web-Audio-based engine for gapless
+# segment transitions and independent pitch/speed. See
+# src/assets/audio/music/template/how the music works.txt for the full spec.
 
 def _music_panel(client, *, grid_style: str) -> None:
     with _panel("Music", grid_style=grid_style):
-        tracks = list_audio_files("music")
-        if not tracks:
-            ui.label("No music tracks found.").style("color: #555; font-style: italic; font-size: 12px;")
-            return
+        song_state = {"song": None}
 
-        picked = _track_picker(tracks)
-        ui.select(tracks, value=picked["value"], on_change=lambda e: picked.__setitem__("value", e.value)).style(
-            "background: #1e1e1e; color: white; width: 100%;"
-        ).props("dense outlined")
-
-        async def play() -> None:
-            if picked["value"]:
-                await change_music(client, picked["value"], 0.0, 99999.0, title=picked["value"])
-
-        async def stop() -> None:
-            await stop_music(client)
-
-        with ui.row().classes("items-center").style("gap: 8px; width: 100%;"):
-            ui.button("Play", on_click=lambda: asyncio.create_task(play())).classes("dnd-btn").style(
-                "font-size: 12px; padding: 4px 12px;"
+        with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; width: 100%; gap: 6px;"):
+            song_label = ui.label("No song loaded.").style(
+                "color: #888; font-size: 11px; font-style: italic;"
             )
-            ui.button("Stop", on_click=lambda: asyncio.create_task(stop())).classes("dnd-btn-ghost").style(
-                "font-size: 12px; padding: 4px 12px; color: #666;"
-            )
-            ui.slider(
-                min=0, max=1, step=0.05, value=options.get("music_volume", 0.5),
-                on_change=lambda e: asyncio.create_task(set_music_volume(client, e.value)),
-            ).style("flex: 1;")
+
+            async def do_import() -> None:
+                path = _pick_file("Select a song JSON", [("Song JSON", "*.json"), ("All files", "*.*")])
+                if not path:
+                    return
+                await _load_and_remember(path)
+
+            async def _load_and_remember(path: str) -> None:
+                try:
+                    song = load_song(path)
+                except Exception as exc:
+                    ui.notify(f"{t('error')}: {exc}", type="negative")
+                    return
+                song_state["song"] = song
+                remember_song(path, song.title)
+                try:
+                    await player_load_song(client, song)
+                except Exception as exc:
+                    ui.notify(f"Couldn't load audio: {exc}", type="negative")
+                    return
+                song_label.text = f"{song.title} — {len(song.segments)} segment(s)"
+                library_select.set_options({e["json_path"]: e["title"] for e in list_songs()})
+
+            async def pick_from_library(json_path: str) -> None:
+                if json_path:
+                    await _load_and_remember(json_path)
+
+            with ui.row().classes("items-center").style("gap: 6px; width: 100%;"):
+                ui.button("Import…", on_click=lambda: asyncio.create_task(do_import())).classes(
+                    "dnd-btn"
+                ).style("font-size: 11px; padding: 3px 10px;")
+                library_select = ui.select(
+                    {e["json_path"]: e["title"] for e in list_songs()},
+                    label="Known songs",
+                    on_change=lambda e: asyncio.create_task(pick_from_library(e.value)),
+                ).style("background: #1e1e1e; color: white; flex: 1;").props("dense outlined")
+
+            ui.separator().style("border-color: #2a2a2a;")
+
+            with ui.row().classes("items-center").style("gap: 4px; width: 100%; flex-wrap: wrap;"):
+                segment_input = ui.number(label="Segment", value=0, min=0).style("width: 70px;").props("dense outlined")
+                ui.button(
+                    "Play", on_click=lambda: asyncio.create_task(play_segment(client, int(segment_input.value or 0)))
+                ).classes("dnd-btn").style("font-size: 11px; padding: 3px 10px;")
+                ui.button(
+                    "Pause/Resume", on_click=lambda: asyncio.create_task(toggle_pause(client))
+                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #aaa;")
+                ui.button(
+                    "Stop", on_click=lambda: asyncio.create_task(player_stop(client))
+                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #666;")
+
+            with ui.row().classes("items-center").style("gap: 4px; width: 100%; flex-wrap: wrap;"):
+                continue_input = ui.number(label="By", value=1, min=1).style("width: 60px;").props("dense outlined")
+                ui.button(
+                    "Continue to next segment",
+                    on_click=lambda: asyncio.create_task(continue_to_segment(client, int(continue_input.value or 1))),
+                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #aaa;")
+
+            with ui.row().classes("items-center").style("gap: 4px; width: 100%; flex-wrap: wrap;"):
+                loop_start_input = ui.number(label="Loop start (s)", value=0.0).style("width: 90px;").props("dense outlined")
+                loop_end_input = ui.number(label="Loop end (s)", value=0.0).style("width: 90px;").props("dense outlined")
+                ui.button(
+                    "Set loop",
+                    on_click=lambda: asyncio.create_task(
+                        set_loop(client, float(loop_start_input.value or 0.0), float(loop_end_input.value or 0.0))
+                    ),
+                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #aaa;")
+                ui.button(
+                    "Stop looping", on_click=lambda: asyncio.create_task(stop_looping(client))
+                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #666;")
+
+            with ui.row().classes("items-center").style("gap: 6px; width: 100%;"):
+                ui.label("Vol").style("color: #666; font-size: 10px; width: 26px;").tooltip("0% and up")
+                ui.slider(
+                    min=0, max=200, step=5, value=100,
+                    on_change=lambda e: asyncio.create_task(set_volume(client, e.value)),
+                ).style("flex: 1;")
+            with ui.row().classes("items-center").style("gap: 6px; width: 100%;"):
+                ui.label("Pitch").style("color: #666; font-size: 10px; width: 26px;").tooltip("Independent of speed")
+                ui.slider(
+                    min=-100, max=100, step=5, value=0,
+                    on_change=lambda e: asyncio.create_task(set_pitch(client, e.value)),
+                ).style("flex: 1;")
+            with ui.row().classes("items-center").style("gap: 6px; width: 100%;"):
+                ui.label("Speed").style("color: #666; font-size: 10px; width: 26px;").tooltip("Independent of pitch")
+                ui.slider(
+                    min=-100, max=100, step=5, value=0,
+                    on_change=lambda e: asyncio.create_task(set_speed(client, e.value)),
+                ).style("flex: 1;")
 
 
 # ── SFX ───────────────────────────────────────────────────────────────────────────
