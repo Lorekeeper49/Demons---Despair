@@ -94,7 +94,7 @@ def load_song(json_path: str | Path) -> Song:
         if len(segments) != 1:
             raise ValueError("loop_starts/loop_ends only work for a single-file song (file_count 1)")
         if len(loop_starts) != len(loop_ends):
-            raise ValueError("loop_starts and loop_ends must be the same length")
+            raise ValueError("The lists for the loop starts and loop ends must both be the same length.")
 
     return Song(
         title=title, credits=credits, json_path=json_path, folder=folder,
