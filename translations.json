@@ -24,7 +24,21 @@
         "import_from_file":         "Import from file",
         "export_to_file":           "Export to file",
         "character_creator":        "Character Creator",
-        "dm_operator":              "DM Operator"
+        "dm_operator":              "DM Operator",
+        "battle_stats":             "Battle stats",
+        "ability_scores":           "Ability scores",
+        "health":                   "Health",
+        "strength":                 "Strength",
+        "defense":                  "Defense",
+        "speed":                    "Speed",
+        "technique":                "Technique",
+        "support":                  "Support",
+        "vigor":                    "Vigor",
+        "dexterity":                "Dexterity",
+        "constitution":             "Constitution",
+        "intelligence":             "Intelligence",
+        "wisdom":                   "Wisdom",
+        "charisma":                 "Charisma"
     },
 
     "日本語": {

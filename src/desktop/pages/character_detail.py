@@ -1,9 +1,9 @@
 from nicegui import ui
 
 import desktop.state as state
-from core.constants import ALL_ELEMENTS
+from core.constants import ABILITY_SCORES, ALL_ELEMENTS, ALL_SKILLS, SKILL_ABILITIES
 from core.i18n import options, t
-from core.models import DemonCharacter, DemonEnemy, Action, AttackForm, Item
+from core.models import DemonCharacter, Action, AttackForm, Item
 from core.store import save_characters
 
 _DETAIL_TABS = ["overview", "stats", "skills", "actions", "locker"]
@@ -177,10 +177,16 @@ def _render_overview(character: DemonCharacter) -> None:
 
         ui.element("div").style("height: 16px;")
 
-        if isinstance(character, DemonEnemy):
-            ui.label(f"CPU-controlled — difficulty {character.CPU_diff}").style(
-                "color: #4488cc; font-size: 11px; font-weight: bold;"
-            )
+        side = "for the party" if character.ally else "against the party"
+        ui.label(f"{character.role} — fights {side}").style(
+            "color: #4488cc; font-size: 11px; font-weight: bold;"
+        )
+        if character.is_cpu:
+            ui.number(
+                "CPU difficulty", value=character.CPU_diff, min=1, step=1,
+                on_change=lambda e: setattr(character, "CPU_diff", max(1, int(e.value or 1))),
+            ).style("width: 140px; background: #1e1e1e; color: white; margin-top: 6px;").props("dense outlined")
+        if not character.ally:
             ui.checkbox(
                 "Health bar visible in battle", value=character.veins_shown,
                 on_change=lambda e: setattr(character, "veins_shown", bool(e.value)),
@@ -204,30 +210,52 @@ def _attack_limit_editor(character: DemonCharacter) -> None:
         ).style("width: 90px; background: #1e1e1e; color: white;").props("dense outlined")
 
 
+def _group_label(text: str) -> None:
+    ui.label(text).style(
+        "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif; margin: 12px 0 2px;"
+    )
+
+
 def _render_stats(character: DemonCharacter) -> None:
     c = character
+    _group_label(t("battle_stats").upper())
     _stat_row(t("health"),       c.max_health,   c.health_exp,       current=c.health)
     _stat_row(t("strength"),     c.strength,     c.strength_exp)
     _stat_row(t("defense"),      c.defense,      c.defense_exp)
-    _stat_row(t("dexterity"),    c.dexterity,    c.dexterity_exp)
+    _stat_row(t("speed"),        c.speed,        c.speed_exp)
     _stat_row(t("technique"),    c.technique,    c.technique_exp)
     _stat_row(t("support"),      c.support,      c.support_exp)
-    _stat_row(t("constitution"), c.constitution, c.constitution_exp)
-    _stat_row(t("intelligence"), c.intelligence, c.intelligence_exp)
-    _stat_row(t("wisdom"),       c.wisdom,       c.wisdom_exp)
-    _stat_row(t("charisma"),     c.charisma,     c.charisma_exp)
+    _group_label(t("ability_scores").upper())
+    for stat in ABILITY_SCORES:
+        _stat_row(t(stat), getattr(c, stat), getattr(c, f"{stat}_exp"))
 
 
 def _render_skills(character: DemonCharacter) -> None:
-    profs = getattr(character, "proficencies", []) or []
-    if not profs:
-        ui.label(t("no_skills")).style("color: #555; font-style: italic;")
-        return
-    for skill in profs:
+    """Every skill, with its ability's bonus plus proficiency, and an editable rank (0 =
+    untrained, 1 = proficient, 2 = expertise, ...)."""
+    ui.label(f"Proficiency bonus: +{character.proficency_bonus} per rank").style(
+        "color: #555; font-size: 11px; font-style: italic; margin-bottom: 6px;"
+    )
+
+    def set_rank(skill: str, value) -> None:
+        # Assigning a fresh dict (rather than editing in place) is what triggers the autosave.
+        character.proficencies = {**character.proficencies, skill: int(value or 0)}
+        bonus_labels[skill].text = f"{character.get_skill_bonus(skill):+d}"
+
+    bonus_labels: dict[str, ui.label] = {}
+    for skill in ALL_SKILLS:
         with ui.element("div").classes("dnd-card").style(
-            "display: flex; align-items: center; padding: 10px 14px; margin-bottom: 8px;"
+            "display: flex; align-items: center; gap: 10px; padding: 8px 14px; margin-bottom: 6px;"
         ):
             ui.label(skill).style("color: white; font-size: 13px; flex: 1;")
+            ui.label(SKILL_ABILITIES[skill][:3].upper()).style("color: #666; font-size: 10px; width: 28px;")
+            bonus_labels[skill] = ui.label(f"{character.get_skill_bonus(skill):+d}").style(
+                "color: #cc2222; font-weight: bold; font-size: 13px; width: 32px; text-align: right;"
+            )
+            ui.number(
+                value=character.proficencies[skill], min=0, step=1,
+                on_change=lambda e, skill=skill: set_rank(skill, e.value),
+            ).style("width: 64px; background: #1e1e1e; color: white;").props("dense outlined").tooltip("Rank")
 
 
 def _render_actions(character: DemonCharacter) -> None:

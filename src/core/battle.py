@@ -7,8 +7,8 @@ combatants occupy a Grid and AttackForm.range is checked against actual grid dis
 (Chebyshev — diagonal steps count as 1); STRATEGY has no grid and everything is always
 in range.
 
-Battle-transient character state (ally, action_points, action_meter, evasion_class,
-attacks_remaining, guarding, ailments, stat_modifiers, discovered_elements) lives directly
+Battle-transient character state (action_points, action_meter, attacks_remaining, guarding,
+ailments, stat_modifiers, discovered_elements, taunted_by) lives directly
 on DemonCharacter rather than on this module's Combatant wrapper, set via
 object.__setattr__ to skip DemonCharacter.__setattr__'s save-on-every-write (see its
 module docstring) — everything in that list is already excluded from DemonCharacter.__iter__.
@@ -24,7 +24,7 @@ from enum import Enum, auto
 from core.ailments import AILMENT_RULES, AilmentRule
 from core.constants import ALL_ELEMENTS
 from core.grid import Grid, SquareType
-from core.models import Action, AttackForm, DemonCharacter, DemonEnemy, Item, prompt_roll
+from core.models import Action, AttackForm, DemonCharacter, Item, prompt_roll
 
 _NO_RULE = AilmentRule()
 
@@ -102,7 +102,7 @@ class Battle:
         self,
         battle_type: BattleType,
         allies: list[DemonCharacter],
-        enemies: list[DemonEnemy],
+        enemies: list[DemonCharacter],
         *,
         grid: Grid | None = None,
     ) -> None:
@@ -114,10 +114,15 @@ class Battle:
         self.battle_type = battle_type
         self.grid = grid if battle_type is BattleType.TACTICS else None
 
+        # Which side a character fights for is fixed by its class (DemonCharacter/DemonAlly/
+        # CPUAlly are the party's, DemonEnemy/CPUEnemy are against it) — a battle can't
+        # reassign it, only refuse a character put on the wrong side.
         for character in allies:
-            object.__setattr__(character, "ally", True)
+            if not character.ally:
+                raise ValueError(f"{self._name(character)} is an enemy and can't fight on the party's side")
         for character in enemies:
-            object.__setattr__(character, "ally", False)
+            if character.ally:
+                raise ValueError(f"{self._name(character)} is on the party's side and can't be an enemy")
         for character in (*allies, *enemies):
             object.__setattr__(character, "guarding", False)
             object.__setattr__(character, "ailments", [])
@@ -217,9 +222,9 @@ class Battle:
 
     @property
     def current_is_ai(self) -> bool:
-        """Whether the combatant whose turn it is right now is DemonEnemy-controlled —
+        """Whether the combatant whose turn it is right now is CPU-controlled —
         lets callers (the UI) know to call take_ai_turn() instead of waiting on input."""
-        return self._started and not self.is_over() and isinstance(self.current.character, DemonEnemy)
+        return self._started and not self.is_over() and self.current.character.is_cpu
 
     # ── Turn flow ─────────────────────────────────────────────────────────────
 
@@ -749,23 +754,30 @@ class Battle:
         elif affinity == "immune":
             raw = 0.0
         elif affinity == "absorb":
-            healed = int(raw * 0.5)
-            target.health += healed
-            return healed, 0.0
+            before = target.health
+            target.health += int(raw * 0.5)  # health caps itself at max_health
+            return target.health - before, 0.0
         elif affinity == "reflect":
-            damage = int(raw)
+            damage = self._after_defense(reflect_to, raw)
             reflect_to.health -= damage
             return 0.0, -damage
 
-        damage = int(raw)
+        damage = self._after_defense(target, raw)
         target.health -= damage
         return -damage, 0.0
 
+    @staticmethod
+    def _after_defense(victim: DemonCharacter, raw: float) -> int:
+        """The damage `victim` actually takes from `raw` (already through affinities, criticals,
+        technical and so on): whole points, minus their defense, never below 0. See
+        BATTLE_RULES.md's "Defense" section."""
+        return max(0, int(raw) - victim.battle_stat("defense"))
+
     def _apply_heal(self, user: DemonCharacter, target: DemonCharacter, multiplier: float, used_d100: int) -> float:
         raw = multiplier * (user.battle_stat("support") * (used_d100 / 100.0))
-        healed = int(raw)
-        target.health += healed
-        return healed
+        before = target.health
+        target.health += int(raw)  # health caps itself at max_health
+        return target.health - before
 
     def _gain_action_meter(self, character: DemonCharacter, gain: float) -> None:
         character.action_meter += gain
@@ -840,19 +852,19 @@ class Battle:
         self.next_turn()
         return ActionOutcome(True)
 
-    # ── AI (CPU-controlled enemies) ──────────────────────────────────────────────
+    # ── AI (CPU-controlled combatants) ───────────────────────────────────────────
     # v1 heuristic, not a spec'd system — see BATTLE_RULES.md's "AI (CPU-controlled
-    # enemies)" section for what CPU_diff does and what this doesn't do yet (no Actions,
+    # combatants)" section for what CPU_diff does and what this doesn't do yet (no Actions,
     # no Items; plain attacks and guarding only).
 
     async def take_ai_turn(self) -> None:
         """
-        Play out the current combatant's turn automatically if it's DemonEnemy-controlled
+        Play out the current combatant's turn automatically if it's CPU-controlled
         (a no-op otherwise, or once the battle is over). An AI turn can end on another
         AI-controlled combatant, so callers should call this in a loop, not just once.
         """
         character = self.current.character
-        if not isinstance(character, DemonEnemy) or self.is_over():
+        if not character.is_cpu or self.is_over():
             return
 
         diff = character.CPU_diff

@@ -2,6 +2,7 @@ import re
 import random
 
 from nicegui import ui, app, Client
+from core.constants import ABILITY_SCORES, ALL_SKILLS, BATTLE_STATS, SKILL_ABILITIES
 from core.store import characters, save_characters
 import asyncio
 
@@ -82,12 +83,15 @@ class SoulAttachment:
         name: str,
         description: str,
         can_be_on: list[str] = None,
-        **stat_buffs,
+        stat_buffs: dict = None,
+        **stat_buff_kwargs,
     ):
         self.name = name
         self.description = description
         self.can_be_on = can_be_on or ["head", "chest", "arms", "legs", "feet", "hands"]
-        self.stat_buffs = stat_buffs
+        # Buffs can be given as a `stat_buffs` dict (what __iter__ exports, so it round-trips)
+        # or as plain keyword arguments, e.g. SoulAttachment("Ring", "...", strength=2).
+        self.stat_buffs = {**(stat_buffs or {}), **stat_buff_kwargs}
 
     def __iter__(self):
         yield from vars(self).items()
@@ -117,113 +121,190 @@ class Item:
         yield from vars(self).items()
 
 
+def _stat_attr(stat: str) -> str:
+    """The attribute that holds a stat's value. The `health` stat lives in `max_health`,
+    because `health` itself is the character's current HP."""
+    if stat not in ABILITY_SCORES and stat not in BATTLE_STATS:
+        raise ValueError(f"unknown stat: {stat!r}")
+    return "max_health" if stat == "health" else stat
+
+
+def _normalize_skills(raw, *, strict: bool) -> dict:
+    """Every character carries every skill (rank 0 = untrained), so a skill bonus can be
+    computed for anyone. `raw` is skill -> rank multiplier, or (older saves) a bare list of
+    proficient skill names, each meaning rank 1. "Arcana" is accepted as the old spelling of
+    "Ethereal". An unknown skill name raises if `strict`, and is dropped otherwise (so an old
+    save can still load)."""
+    if raw is None:
+        raw = {}
+    elif not isinstance(raw, dict):
+        raw = {skill: 1 for skill in raw}
+    skills = {skill: 0 for skill in ALL_SKILLS}
+    for skill, rank in raw.items():
+        skill = "Ethereal" if skill == "Arcana" else skill
+        if skill not in skills:
+            if strict:
+                raise ValueError(f"unknown skill: {skill!r}")
+            continue
+        skills[skill] = rank
+    return skills
+
+
+def _default_file_id(names: dict) -> str:
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", names.get("English", "character").lower().replace(" ", "_"))
+
+
+def _base_state_defaults() -> dict:
+    """What __setstate__ back-fills for a save written before a field existed. A function (not
+    a constant) so each unpickled character gets its own fresh lists/sets."""
+    return {
+        "image": None, "icon": None, "theme_song": None,
+        "vigor": 10, "vigor_exp": 0, "speed_exp": 0,
+        "initiative_bonus": 0, "attack_limit": 1, "credits": 0,
+        "known_forms": [], "known_elements": [], "element_affinities": {},
+        "actions": [], "locker": [], "attachments": {}, "locked_tabs": [],
+        "action_points": 0, "action_meter": 0.0, "attacks_remaining": 0, "guarding": False,
+        "ailments": [], "stat_modifiers": [], "discovered_elements": set(), "taunted_by": None,
+    }
+
+
 class DemonCharacter:
+    """
+    A character in the game — by itself, a **player-controlled member of the party**. The
+    other four kinds are subclasses, and differ only in which side they fight for and who
+    makes their decisions:
+
+        class           side     decisions made by
+        DemonCharacter  party    the player            (rolls its own dice in a dialog)
+        DemonAlly       party    the DM                (DM rolls via the same dialog)
+        DemonEnemy      enemy    the DM
+        CPUEnemy        enemy    the CPU (core.battle's AI, at a difficulty `CPU_diff`)
+        CPUAlly         party    the CPU               (a CPUEnemy that fights for the party)
+
+    Ask a character which side it's on with `.ally` and who controls it with `.is_cpu` /
+    `.controller` — never with isinstance(): CPUAlly really is a DemonEnemy (and a CPUEnemy)
+    by inheritance, yet fights for the party.
+
+    Stats come in two groups. The **ability scores** (vigor, dexterity, constitution,
+    intelligence, wisdom, charisma — DnD's six, with Strength renamed Vigor) are for
+    roleplay, and every one of the skills in constants.ALL_SKILLS is based on one of them.
+    The **battle stats** (health, strength, defense, speed, technique, support) drive combat —
+    see BATTLE_RULES.md. `health` the *stat* is stored as `max_health`; `health` the
+    *attribute* is current HP, always kept within 0..max_health. Every stat has a matching
+    `<stat>_exp` for `increase_stat`.
+
+    Persistence: constructing a character registers it in core.store.characters and saves, and
+    assigning any attribute saves (`__setattr__`) — so everything permanent (HP, stats, locker,
+    credits, ...) autosaves just by being assigned. Battle-transient fields (action_points,
+    action_meter, attacks_remaining, guarding, ailments, stat_modifiers, discovered_elements,
+    taunted_by) are set with object.__setattr__ by core.battle to skip that save, and are left
+    out of to_dict(). `__setstate__` upgrades older saves — see there.
+    """
+
+    _IS_ALLY = True
+    _CONTROLLER = "player"                  # "player" | "dm" | "cpu"
+    _ROLE = "Player character"              # human-readable, for UIs
+    _STATE_DEFAULTS: dict = {}              # this class's own fields, for __setstate__ to back-fill
+
     def __init__(
         self,
         names: dict[str, str],
-        species: str,
-        background: str,
-        appearance: str,
+        species: str = "",
+        background: str = "",
+        appearance: str = "",
         *,
+        # battle stats — `health` is the max-health stat; `current_health` defaults to full
         health: int,
         strength: int,
         defense: int,
-        dexterity: int,
+        speed: float,
         technique: int,
         support: int,
-        constitution: int,
-        intelligence: int,
-        wisdom: int,
-        charisma: int,
-        proficencies: dict[str, float],
-        proficiency_bonus: int,
-        image: str = None,
-        icon: str = None,
-        theme_song=None,
-        actions: list = None,
-        initiative_bonus: int = 0,
-        speed: float = 6.0,
-        known_forms: list = None,
-        known_elements: list = None,
-        element_affinities: dict = None,
+        current_health: int = None,
+        # ability scores (roleplay)
+        vigor: int = 10,
+        dexterity: int = 10,
+        constitution: int = 10,
+        intelligence: int = 10,
+        wisdom: int = 10,
+        charisma: int = 10,
         health_exp: int = 0,
         strength_exp: int = 0,
         defense_exp: int = 0,
-        dexterity_exp: int = 0,
+        speed_exp: int = 0,
         technique_exp: int = 0,
         support_exp: int = 0,
+        vigor_exp: int = 0,
+        dexterity_exp: int = 0,
         constitution_exp: int = 0,
         intelligence_exp: int = 0,
         wisdom_exp: int = 0,
         charisma_exp: int = 0,
+        # skills: skill -> rank multiplier (see _normalize_skills); `proficiency_bonus` is the
+        # per-rank amount a skill bonus gets added
+        proficencies: dict[str, float] = None,
+        proficiency_bonus: int = 2,
+        # battle configuration
+        initiative_bonus: int = 0,
+        attack_limit: int = 1,
+        known_forms: list = None,
+        known_elements: list = None,
+        element_affinities: dict = None,
+        actions: list = None,
         locker: list = None,
         attachments: dict = None,
         credits: int = 0,
+        # presentation / identity
+        image: str = None,
+        icon: str = None,
+        theme_song=None,
         file_id: str = None,
     ):
-        # Use object.__setattr__ during __init__ to avoid triggering save on every assignment
+        # Use object.__setattr__ during __init__ to avoid triggering a save on every assignment
         def _set(name, value):
             object.__setattr__(self, name, value)
 
-        _set("names", names)
-        _set("file_id", file_id or re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", names.get("English", "character").lower().replace(" ", "_")))
+        _set("names", dict(names))
+        _set("file_id", file_id or _default_file_id(names))
         _set("species", species)
         _set("background", background)
         _set("appearance", appearance)
-        _set("max_health", health)
-        _set("health", health)
-        _set("health_exp", health_exp)
-        _set("strength", strength)
-        _set("strength_exp", strength_exp)
-        _set("defense", defense)
-        _set("defense_exp", defense_exp)
-        _set("dexterity", dexterity)
-        _set("dexterity_exp", dexterity_exp)
-        _set("technique", technique)
-        _set("technique_exp", technique_exp)
-        _set("support", support)
-        _set("support_exp", support_exp)
-        _set("constitution", constitution)
-        _set("constitution_exp", constitution_exp)
-        _set("intelligence", intelligence)
-        _set("intelligence_exp", intelligence_exp)
-        _set("wisdom", wisdom)
-        _set("wisdom_exp", wisdom_exp)
-        _set("charisma", charisma)
-        _set("charisma_exp", charisma_exp)
-        _set("proficencies", proficencies or {})
-        _set("proficency_bonus", proficiency_bonus)
         _set("image", image)
         _set("icon", icon)
         _set("theme_song", theme_song)
-        _set("ally", True)
-        _set("attack_limit", 1) # TODO: make this configurable and implement it into the battle system
+
+        _set("max_health", health)
+        _set("health", health if current_health is None else current_health)  # clamped by the property
+        for stat, value in (("strength", strength), ("defense", defense), ("speed", speed),
+                            ("technique", technique), ("support", support),
+                            ("vigor", vigor), ("dexterity", dexterity), ("constitution", constitution),
+                            ("intelligence", intelligence), ("wisdom", wisdom), ("charisma", charisma)):
+            _set(stat, value)
+        for stat, value in (("health", health_exp), ("strength", strength_exp), ("defense", defense_exp),
+                            ("speed", speed_exp), ("technique", technique_exp), ("support", support_exp),
+                            ("vigor", vigor_exp), ("dexterity", dexterity_exp),
+                            ("constitution", constitution_exp), ("intelligence", intelligence_exp),
+                            ("wisdom", wisdom_exp), ("charisma", charisma_exp)):
+            _set(f"{stat}_exp", value)
+
+        _set("proficencies", _normalize_skills(proficencies, strict=True))
+        _set("proficency_bonus", proficiency_bonus)
 
         _set("initiative_bonus", initiative_bonus)
-        _set("speed", speed)
-
-        resolved_forms = list(known_forms or [])
-        for i, f in enumerate(resolved_forms):
-            if isinstance(f, dict):
-                resolved_forms[i] = AttackForm(**f)
-        _set("known_forms", resolved_forms)
+        _set("attack_limit", attack_limit)
+        _set("known_forms", [AttackForm(**f) if isinstance(f, dict) else f for f in (known_forms or [])])
         _set("known_elements", list(known_elements or []))
         _set("element_affinities", dict(element_affinities or {}))
-
-        resolved_actions = list(actions or [])
-        for i, a in enumerate(resolved_actions):
-            if isinstance(a, dict):
-                resolved_actions[i] = Action(**a)
-        _set("actions", resolved_actions)
-        _set("action_points", 0)
-        _set("action_meter", 0.0)
-        _set("evasion_class", dexterity)
+        _set("actions", [Action(**a) if isinstance(a, dict) else a for a in (actions or [])])
+        _set("locker", [Item(**i) if isinstance(i, dict) else i for i in (locker or [])])
+        _set("attachments", {slot: SoulAttachment(**a) if isinstance(a, dict) else a
+                             for slot, a in (attachments or {}).items()})
+        _set("credits", credits)
 
         # Battle-transient state — reset by core.battle.Battle at the start of each battle,
-        # never persisted (see __iter__). Kept on the character (like action_points/
-        # action_meter/ally already are) rather than on Battle's own Combatant wrapper so
-        # every existing convention for "how battle state lives on a character" stays in
-        # one place.
+        # never exported (see to_dict).
+        _set("action_points", 0)
+        _set("action_meter", 0.0)
         _set("attacks_remaining", 0)
         _set("guarding", False)
         _set("ailments", [])          # [(name, turns_remaining), ...]
@@ -231,67 +312,118 @@ class DemonCharacter:
         _set("discovered_elements", set())  # elements this character has been hit with, this battle
         _set("taunted_by", None)      # DemonCharacter this one is forced to target, while TAUNTED
 
-        resolved_locker = list(locker or [])
-        for i, item in enumerate(resolved_locker):
-            if isinstance(item, dict):
-                resolved_locker[i] = Item(**item)
-        _set("locker", resolved_locker)
-
-        resolved_attachments = dict(attachments or {})
-        for k, v in resolved_attachments.items():
-            if isinstance(v, dict):
-                resolved_attachments[k] = SoulAttachment(**v)
-        _set("attachments", resolved_attachments)
-        _set("credits", credits)
-        _set("locked_tabs", [])
+        _set("locked_tabs", [])       # character-sheet UI preference, saved but not exported
 
         characters.append(self)
         save_characters()
+
+    # ── Side & control ─────────────────────────────────────────────────────────
+
+    @property
+    def ally(self) -> bool:
+        """True if this character fights for the party, False if against it. Fixed by the
+        character's class — there is no setting for it."""
+        return self._IS_ALLY
+
+    @property
+    def controller(self) -> str:
+        """Who makes this character's decisions: "player", "dm" or "cpu"."""
+        return self._CONTROLLER
+
+    @property
+    def role(self) -> str:
+        """A human-readable name for this kind of character, e.g. "CPU enemy"."""
+        return self._ROLE
+
+    @property
+    def is_cpu(self) -> bool:
+        """Whether core.battle plays this character's turns automatically (and prompt_roll
+        rolls its dice off the RNG instead of opening a dialog)."""
+        return self._CONTROLLER == "cpu"
+
+    # ── Current HP ─────────────────────────────────────────────────────────────
+
+    @property
+    def health(self) -> int:
+        return self.__dict__["health"]
+
+    @health.setter
+    def health(self, value) -> None:
+        self.__dict__["health"] = max(0, min(value, self.max_health))
+
+    @property
+    def evasion_class(self) -> int:
+        """The number an attacker's d20 has to beat to hit this character: its (battle)
+        Dexterity. Guarding's drop to 0 is applied by core.battle, not here."""
+        return self.battle_stat("dexterity")
 
     def __setattr__(self, name, value):
         object.__setattr__(self, name, value)
         save_characters()
 
+    # ── Persistence ────────────────────────────────────────────────────────────
+
     def __setstate__(self, state: dict) -> None:
         """
-        Pickle restores an instance's __dict__ directly, bypassing __init__ entirely —
-        so a character saved before a new field existed comes back from
-        characters.pkl without it. Back-fill anything missing with the same defaults
-        __init__ uses, so old saves keep working after the model gains new fields.
+        Pickle restores an instance's __dict__ directly, bypassing __init__ entirely — so a
+        save written by an older version of this class comes back without whatever fields were
+        added since, and with whatever it used to have that's gone now. Bring it up to date
+        here, using object.__setattr__ / the dict directly (never a save: this runs while
+        core.store is mid-load).
         """
         object.__setattr__(self, "__dict__", state)
-        defaults = {
-            "initiative_bonus": 0, "speed": 6.0, "attack_limit": 1,
-            "CPU_diff": 1, "veins_shown": True,
-            "known_forms": [], "known_elements": [], "element_affinities": {},
-            "attacks_remaining": 0, "guarding": False,
-            "ailments": [], "stat_modifiers": [], "discovered_elements": set(),
-            "taunted_by": None,
+
+        # An older DemonEnemy was always CPU-controlled; that's CPUEnemy now.
+        if type(self) is DemonEnemy and "CPU_diff" in state:
+            object.__setattr__(self, "__class__", CPUEnemy)
+
+        for klass in reversed(type(self).__mro__):
+            for key, default in klass.__dict__.get("_STATE_DEFAULTS", {}).items():
+                state.setdefault(key, default)
+        for key, default in _base_state_defaults().items():
+            state.setdefault(key, default)
+        state.setdefault("file_id", _default_file_id(state.get("names", {})))
+
+        state["proficencies"] = _normalize_skills(state.get("proficencies"), strict=False)
+        state["health"] = max(0, min(state["health"], state["max_health"]))
+        # Used to be stored fields; now derived (see the `ally` and `evasion_class` properties).
+        state.pop("ally", None)
+        state.pop("evasion_class", None)
+
+    def to_dict(self) -> dict:
+        """Everything permanent about this character, as plain JSON-able data; feed it back
+        through character_from_dict() to get an equivalent character."""
+        data = {
+            "type": type(self).__name__,
+            "names": dict(self.names), "file_id": self.file_id,
+            "species": self.species, "background": self.background, "appearance": self.appearance,
+            "image": self.image, "icon": self.icon, "theme_song": self.theme_song,
+            "health": self.max_health, "current_health": self.health,
+            "proficencies": dict(self.proficencies), "proficiency_bonus": self.proficency_bonus,
+            "initiative_bonus": self.initiative_bonus, "attack_limit": self.attack_limit,
+            "known_forms": [dict(f) for f in self.known_forms],
+            "known_elements": list(self.known_elements),
+            "element_affinities": dict(self.element_affinities),
+            "actions": [dict(a) for a in self.actions],
+            "locker": [dict(i) for i in self.locker],
+            "attachments": {slot: dict(a) for slot, a in self.attachments.items()},
+            "credits": self.credits,
         }
-        for key, default in defaults.items():
-            self.__dict__.setdefault(key, default)
+        for stat in ABILITY_SCORES + BATTLE_STATS:
+            if stat != "health":
+                data[stat] = getattr(self, stat)
+            data[f"{stat}_exp"] = getattr(self, f"{stat}_exp")
+        data.update(self._extra_export())
+        return data
+
+    def _extra_export(self) -> dict:
+        """What a subclass adds to to_dict() beyond the shared fields."""
+        return {}
 
     def __iter__(self):
-        r = vars(self).copy()
-        for key in (
-            "action_meter", "action_points", "ally", "evasion_class",
-            "attacks_remaining", "guarding", "ailments", "stat_modifiers", "discovered_elements",
-            "taunted_by",
-        ):
-            r.pop(key, None)
-        r["actions"] = [dict(a) if hasattr(a, "__iter__") else a for a in r["actions"]]
-        r["known_forms"] = [dict(f) if hasattr(f, "__iter__") else f for f in r["known_forms"]]
-        r["locker"] = [dict(i) if hasattr(i, "__iter__") else i for i in r["locker"]]
-        r["attachments"] = {k: dict(v) if hasattr(v, "__iter__") else v for k, v in r["attachments"].items()}
-        yield from r.items()
+        yield from self.to_dict().items()
 
-    def increase_stat(self, stat: str, amount):
-        current = getattr(self, stat)
-        exp = getattr(self, f"{stat}_exp") + amount
-        if exp > current:
-            self.__setattr__(stat, current + 1)
-            exp = abs(exp - (current + 1))
-        self.__setattr__(f"{stat}_exp", exp)
+    # ── Stats ──────────────────────────────────────────────────────────────────
 
     def has_ailment(self, name: str) -> bool:
         return any(a[0] == name for a in self.ailments)
@@ -299,44 +431,119 @@ class DemonCharacter:
     def battle_stat(self, stat: str):
         """The stat's raw value plus any active stat_modifiers from items — what
         BATTLE_RULES.md calls e.g. "battle_strength" as opposed to the stat itself."""
-        value = getattr(self, stat)
+        value = getattr(self, _stat_attr(stat))
         for mod_stat, amount, _turns in self.stat_modifiers:
             if mod_stat == stat:
                 value += amount
         return value
 
+    def increase_stat(self, stat: str, amount):
+        """Add `amount` exp to a stat. Raising a stat by one costs (current value + 1) exp; any
+        left over carries into the next level. Raising `health` also heals by the same amount,
+        like any other increase to max health."""
+        attr = _stat_attr(stat)
+        value = getattr(self, attr)
+        exp = getattr(self, f"{stat}_exp") + amount
+        gained = 0
+        while exp > value:
+            exp -= value + 1
+            value += 1
+            gained += 1
+        if gained:
+            self.__setattr__(attr, value)
+            if stat == "health":
+                self.health += gained
+        self.__setattr__(f"{stat}_exp", exp)
+
+    def get_stat_bonus(self, stat: str) -> int:
+        return (getattr(self, _stat_attr(stat)) - 10) // 2
+
+    def get_skill_bonus(self, skill: str, stat: str = None) -> int:
+        """A skill's bonus: its ability score's bonus plus proficiency_bonus per rank. The
+        ability defaults to constants.SKILL_ABILITIES' pick for that skill."""
+        if skill not in self.proficencies:
+            raise ValueError(f"unknown skill: {skill!r}")
+        return self.get_stat_bonus(stat or SKILL_ABILITIES[skill]) + self.proficency_bonus * self.proficencies[skill]
+
     def attach_attachment(self, attachment: SoulAttachment, slot: str):
         self.attachments[slot] = attachment
         for stat, bonus in attachment.stat_buffs.items():
-            setattr(self, stat, getattr(self, stat) + bonus)
+            setattr(self, _stat_attr(stat), getattr(self, _stat_attr(stat)) + bonus)
 
     def detach_attachment(self, slot: str):
         attachment = self.attachments.pop(slot)
         for stat, bonus in attachment.stat_buffs.items():
-            setattr(self, stat, getattr(self, stat) - bonus)
+            setattr(self, _stat_attr(stat), getattr(self, _stat_attr(stat)) - bonus)
 
-    def get_stat_bonus(self, stat: str) -> int:
-        return (getattr(self, stat) - 10) // 2
 
-    def get_skill_bonus(self, skill: str, stat: str) -> int:
-        return self.get_stat_bonus(stat) + self.proficency_bonus * self.proficencies.get(skill, 0)
+class DemonAlly(DemonCharacter):
+    """A character fighting for the party whose decisions the DM makes (an NPC companion)."""
+    _CONTROLLER = "dm"
+    _ROLE = "DM ally"
+
 
 class DemonEnemy(DemonCharacter):
-    """A CPU-controlled combatant — core.battle.Battle.take_ai_turn() plays its turns
-    for it instead of prompting a human, and core.models.prompt_roll() rolls its dice
-    straight off the RNG instead of opening a dialog. CPU_diff is a small positive
-    integer, roughly 1 (near-random) to 5+ (targets weaknesses, finishes off low-health
-    targets, guards when hurt) — see BATTLE_RULES.md's "AI (CPU-controlled enemies)"
-    section for exactly what it changes. veins_shown says whether this enemy should have
-    a visible health bar during battle (defaults True) — purely cosmetic, doesn't affect
-    the engine at all."""
+    """A character fighting against the party, controlled by the DM. `veins_shown` says whether
+    its health bar should be visible to the players during battle — purely cosmetic, the engine
+    never reads it."""
+    _IS_ALLY = False
+    _CONTROLLER = "dm"
+    _ROLE = "Enemy"
+    _STATE_DEFAULTS = {"veins_shown": True}
 
-    def __init__(self, *args, CPU_diff: int = None, veins_shown: bool = True, **kwargs) -> None:
-        if not CPU_diff:
-            raise ValueError("CPU_diff must be specified")
+    def __init__(self, *args, veins_shown: bool = True, **kwargs) -> None:
+        # Set before super().__init__, which registers and saves the character.
+        object.__setattr__(self, "veins_shown", bool(veins_shown))
         super().__init__(*args, **kwargs)
-        self.CPU_diff = CPU_diff  # normal assignment -- saves it (super().__init__ already saved without it)
-        self.veins_shown = veins_shown
+
+    def _extra_export(self) -> dict:
+        return {**super()._extra_export(), "veins_shown": self.veins_shown}
+
+
+class CPUEnemy(DemonEnemy):
+    """A DemonEnemy whose turns are played automatically by core.battle's AI (and whose dice
+    are rolled off the RNG). `CPU_diff` is its difficulty: a positive integer, roughly 1
+    (near-random) to 5+ (targets weaknesses, finishes off low-health targets, guards when
+    hurt) — see BATTLE_RULES.md's "AI (CPU-controlled combatants)" section."""
+    _CONTROLLER = "cpu"
+    _ROLE = "CPU enemy"
+    _STATE_DEFAULTS = {"CPU_diff": 1}
+
+    def __init__(self, *args, CPU_diff: int = 1, **kwargs) -> None:
+        if isinstance(CPU_diff, bool) or not isinstance(CPU_diff, int) or CPU_diff < 1:
+            raise ValueError("CPU_diff must be a positive integer")
+        object.__setattr__(self, "CPU_diff", CPU_diff)
+        super().__init__(*args, **kwargs)
+
+    def _extra_export(self) -> dict:
+        return {**super()._extra_export(), "CPU_diff": self.CPU_diff}
+
+
+class CPUAlly(CPUEnemy):
+    """A CPUEnemy that fights for the party instead of against it."""
+    _IS_ALLY = True
+    _ROLE = "CPU ally"
+
+
+CHARACTER_TYPES: dict[str, type] = {
+    cls.__name__: cls for cls in (DemonCharacter, DemonAlly, DemonEnemy, CPUEnemy, CPUAlly)
+}
+
+
+def character_from_dict(data: dict) -> DemonCharacter:
+    """Build (and register + save, like any new character) the character that to_dict()
+    described. Data with no "type" is a plain DemonCharacter — or a CPUEnemy if it has a
+    `CPU_diff`, which is how an older DemonEnemy export looks. An older export may also give
+    max health as "max_health" with current HP as "health"."""
+    data = dict(data)
+    type_name = data.pop("type", None) or ("CPUEnemy" if "CPU_diff" in data else "DemonCharacter")
+    if type_name not in CHARACTER_TYPES:
+        raise ValueError(f"unknown character type: {type_name!r}")
+    if "max_health" in data:
+        data["current_health"] = data.get("health")
+        data["health"] = data.pop("max_health")
+    return CHARACTER_TYPES[type_name](**data)
+
 
 # -- asynchronous tasks --
 
@@ -417,7 +624,7 @@ async def _prompt_single_roll(sides: int, bonus: int, names: str, *, title_suffi
 
 
 def _rng_roll(values: list[int], advantage: int) -> int:
-    """Roll without a dialog — used for DemonEnemy (CPU-controlled) characters, who have
+    """Roll without a dialog — used for CPU-controlled characters, who have
     no human to sit through a physical-dice prompt. Same advantage/disadvantage rule as
     the interactive path: roll twice, keep the higher/lower."""
     if advantage == 0:
@@ -429,11 +636,11 @@ def _rng_roll(values: list[int], advantage: int) -> int:
 async def prompt_roll(sides: int, bonus: int, *characters: DemonCharacter, advantage: int = 0) -> list[int]:
     """
     Roll for each of the given characters and return one result per character, in the
-    same order — see BATTLE_RULES.md. A human-controlled character gets an interactive
-    roulette dialog (must be awaited from within a page that has a live client, since it
-    opens a dialog on the current context); a DemonEnemy (CPU-controlled) skips the
-    dialog entirely and rolls straight off the RNG instead — nobody's there to roll
-    physical dice for it.
+    same order — see BATTLE_RULES.md. A character a person controls (a player's DemonCharacter,
+    or a DM-controlled DemonAlly/DemonEnemy) gets an interactive roulette dialog (must be
+    awaited from within a page that has a live client, since it opens a dialog on the current
+    context); a CPU-controlled one (CPUEnemy/CPUAlly) skips the dialog entirely and rolls
+    straight off the RNG instead — nobody's there to roll physical dice for it.
 
     Each interactive roll stops either when someone types in the natural number they
     rolled on a physical die, or via "Roll for me", which picks a random result from the
@@ -450,7 +657,7 @@ async def prompt_roll(sides: int, bonus: int, *characters: DemonCharacter, advan
 
     results = []
     for character in characters:
-        if isinstance(character, DemonEnemy):
+        if character.is_cpu:
             results.append(_rng_roll(roulette_values(sides, bonus), advantage))
             continue
 

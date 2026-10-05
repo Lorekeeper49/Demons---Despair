@@ -5,7 +5,7 @@ from nicegui import ui
 
 import desktop.state as state
 from core.i18n import options, t
-from core.models import DemonCharacter, _animate_word
+from core.models import DemonCharacter, _animate_word, character_from_dict
 from core.store import characters, load_characters, save_characters
 from desktop.lifecycle import cancel_on_unmount
 
@@ -172,8 +172,8 @@ def _pick_and_import(grid_container: ui.element) -> None:
     try:
         with open(path, "r", encoding="utf-8") as f:
             data = json.load(f)
-        stem = Path(path).stem
-        character = DemonCharacter(**data, file_id=stem)
+        data.setdefault("file_id", Path(path).stem)
+        character_from_dict(data)  # registers and saves it, like any new character
         _rebuild_grid(grid_container)
     except Exception as exc:
         ui.notify(f"{t('error')}: {exc}", type="negative")

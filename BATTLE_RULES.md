@@ -12,6 +12,60 @@ simply doesn't apply in Strategy.
 How many attacks a combatant gets per turn is each character's own `attack_limit` stat
 (defaults to 1) — not a battle-wide setting. It's edited on the character sheet.
 
+## Characters
+
+Every combatant is a `DemonCharacter` or one of its four subclasses. The class fixes two things
+and nothing else: **which side the character fights for**, and **who makes its decisions**.
+
+| Class | Side | Decisions made by |
+|---|---|---|
+| `DemonCharacter` | party | the player — rolls their own dice in a dialog |
+| `DemonAlly` | party | the DM — the DM rolls through the same dialog |
+| `DemonEnemy` | enemy | the DM |
+| `CPUEnemy` (a `DemonEnemy`) | enemy | the CPU — `Battle.take_ai_turn()`, at difficulty `CPU_diff` |
+| `CPUAlly` (a `CPUEnemy`) | party | the CPU, same AI, fighting for the party |
+
+Ask a character its side with `.ally` and its control with `.controller` / `.is_cpu`, never with
+`isinstance` — `CPUAlly` is a `DemonEnemy` by inheritance yet fights for the party. A battle's
+`allies` list must contain only party-side characters and its `enemies` list only enemy-side
+ones; `Battle` refuses anything else rather than reassigning someone's side.
+
+**Ability scores** (roleplay; they play no part in combat resolution except Dexterity, below):
+`vigor` (DnD's Strength, renamed so it isn't confused with the battle stat `strength`),
+`dexterity`, `constitution`, `intelligence`, `wisdom`, `charisma`. Every skill (the usual DnD
+set, with Arcana renamed **Ethereal**) is based on one of them, and a character holds a rank for
+every skill (0 = untrained): `skill bonus = ability bonus + proficiency_bonus × rank`, where
+`ability bonus = (score − 10) // 2`.
+
+**Battle stats**: `health` (the max-health stat; current HP is a separate value, always kept
+between 0 and max), `strength`, `defense`, `speed`, `technique`, `support`. Each stat, ability
+or battle, has its own exp and levels up the same way (`increase_stat`: raising a stat by one
+costs its current value + 1 exp, leftovers carry over; raising `health` also heals by the same
+amount).
+
+**Evasion class** — the number an attacker's d20 has to beat — is the target's **battle
+Dexterity** (Dexterity plus any active item buffs/debuffs to it), read live rather than stored.
+Guarding still drops it to 0.
+
+### Defense
+
+Defense reduces damage taken: `damage taken = max(0, damage − defense)`, applied last, to the
+whole-number damage that's left after the d100 roll, the form multiplier, criticals, technical
+moves, ailment amplifiers, and the target's elemental affinity (so a Weakness doubles the damage
+*before* Defense is subtracted). It uses the **battle** value, so an item buffing Defense counts.
+It never turns a hit into healing, and it doesn't touch Absorb or healing, only damage.
+
+**Assumption — what counts as "damage taken":** it is applied to *every* point of damage a
+character takes, not just weapon hits: counter-attacks, Reflect (the *attacker* takes the
+reflected damage minus *their own* Defense), and the overtime ticks of BURN and POISON (so a
+character whose Defense is at least 10% of their max health is simply immune to those ticks).
+If ticks should ignore Defense, that's a one-line change in `Battle._apply_damage`.
+
+**Consequence worth knowing:** because it's a flat subtraction, a character whose Defense is at
+least as high as the largest hit they can take takes no damage at all — and a battle between two
+such sides can't end. The engine doesn't treat that as an error; the battle screen stops
+auto-playing CPU turns after 200 in a row and hands control back.
+
 ## Initiative
 
 At the start of a battle, every combatant rolls initiative: `prompt_roll(20,
@@ -31,7 +85,7 @@ rather just negotiate the order by hand instead is free to — the engine only a
 "roll it off" option.
 
 Rolling one dialog per human-controlled combatant before a battle can begin is slower than
-a silent random roll would be, but CPU-controlled (`DemonEnemy`) combatants don't pop a
+a silent random roll would be, but CPU-controlled (`CPUEnemy`/`CPUAlly`) combatants don't pop a
 dialog at all — see `prompt_roll` below — so in practice only the player-controlled side
 actually waits on anything.
 
@@ -41,8 +95,9 @@ actually waits on anything.
 through — usable both inside and outside of battle. It requires at least one character
 (raises if none are given) and returns one result per character, in the same order.
 
-A human-controlled character (a plain `DemonCharacter`) gets an interactive roulette
-dialog, same as always. A CPU-controlled character (`DemonEnemy` — see "AI (CPU-controlled
+A character a person controls (a player's `DemonCharacter`, or a DM-controlled `DemonAlly` /
+`DemonEnemy`) gets an interactive roulette dialog, same as always. A CPU-controlled character
+(`CPUEnemy`/`CPUAlly` — see "AI (CPU-controlled
 enemies)" below) skips the dialog and rolls straight off the RNG instead; nobody's there to
 roll physical dice for it.
 
@@ -120,7 +175,8 @@ end of a hit:
 something here is unclear.)
 
 **Assumption — Reflect:** the *raw* damage (before any affinity math — i.e. what a Normal
-affinity would have taken) bounces to the attacker exactly as-is. It is not run back
+affinity would have taken) bounces to the attacker as-is, except that the attacker's own Defense is subtracted (see
+"Defense" above). It is not run back
 through the attacker's own affinity for that element (no chained reflecting if the
 attacker also has Reflect), and if there's nobody to reflect onto — a passive ailment
 overtime tick, see below, has no attacker — Reflect is treated as Immune instead.
@@ -314,13 +370,13 @@ it was; guarding doesn't downgrade either of those. In exchange, your evasion cl
 0 until the start of your next turn. Guarding ends your turn immediately. The only thing
 you're allowed to do before guarding is move.
 
-## AI (CPU-controlled enemies)
+## AI (CPU-controlled combatants)
 
-A `DemonEnemy` is a `DemonCharacter` with one extra required stat, `CPU_diff` — a small
-positive integer, roughly 1 (near-random) to 5+ (plays well) — and its turns are played
-automatically by `Battle.take_ai_turn()` instead of waiting on a human. This has nothing to
-do with which side of the battle it's on (`allies` vs `enemies`); a `DemonEnemy` placed
-among the allies is just as CPU-controlled as one placed among the enemies.
+A `CPUEnemy` (or its party-side twin, `CPUAlly`) is a `DemonCharacter` with one extra stat,
+`CPU_diff` — a small positive integer (default 1), roughly 1 (near-random) to 5+ (plays well) —
+and its turns are played automatically by `Battle.take_ai_turn()` instead of waiting on a
+human. Everything below applies identically to both; "opponents" means whoever's on the other
+side from it, whichever side that is.
 
 **Assumption — this whole section:** none of this behavior was spec'd; it's a first pass at
 "the AI turn-based RPGs have had for decades," built to be functional and difficulty-scaled
@@ -349,7 +405,8 @@ rather than to match a specific design. Revisit freely if it plays wrong.
 - If it ends up with nothing left it can legally do, its turn is simply ended rather than
   leaving the battle stuck.
 
-`veins_shown` (a `DemonEnemy` field, defaults `True`) says whether this enemy should have a
+`veins_shown` (a `DemonEnemy` field — so also on `CPUEnemy`, but meaningless on a party-side
+`CPUAlly` — defaults `True`) says whether this enemy should have a
 visible health bar during battle. It's purely cosmetic — the engine doesn't read it at all;
 it exists for whatever renders the battle to a player to decide whether to show that
 combatant's HP.

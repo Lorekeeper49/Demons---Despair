@@ -10,6 +10,12 @@ Combat in this game uses a **grid-based tactical system** (called **Tactics** mo
 
 Each character has a limited number of **attacks per turn**, defined by their `attack_limit` stat (default: 1). This is per character, not a global rule.
 
+Every combatant is either a **player character**, a **DM ally** (an NPC fighting with the party), an **enemy** (controlled by the DM), a **CPU enemy**, or a **CPU ally**. CPU-controlled ones play themselves; everyone else is rolled for by a person.
+
+### Defense
+
+Whenever a character takes damage, subtract their **Defense** from it first (never below 0): `damage taken = damage − Defense`. This comes last — after the d100 roll, multipliers, crits, and elemental Weak/Resist — and it only ever reduces damage; it doesn't affect healing. A character's **Evasion Class** is their **Dexterity**.
+
 ---
 
 ## 1. Starting a Battle: Initiative

@@ -24,16 +24,21 @@ for the multiplayer chat/session features. See **Running it** below.
   one-click way to add a new one either by importing a character JSON file or by opening
   the character creator.
 - **Character creator** — build a brand-new character from scratch: identity (name,
-  species, background, appearance, optional portrait/icon), the 10 base stats, battle
-  settings (initiative bonus, speed, attacks per turn, proficiency bonus, starting
-  credits), which elements they start knowing, and — the interesting part — whether this
-  is a **player-controlled character** or a **CPU-controlled enemy** (with a difficulty
-  dial and a toggle for whether its health bar should be visible in battle).
+  species, background, appearance, optional portrait/icon), the six battle stats
+  (health, strength, defense, speed, technique, support), the six ability scores (vigor,
+  dexterity, constitution, intelligence, wisdom, charisma), a rank for each of the 18
+  skills, battle settings (initiative bonus, attacks per turn, proficiency bonus, starting
+  credits), which elements they start knowing, and — the interesting part — what **kind**
+  of character this is: a **player character**, a **DM ally**, an **enemy**, a **CPU
+  enemy**, or a **CPU ally** (the CPU kinds get a difficulty dial; enemies get a toggle for
+  whether their health bar should be visible in battle).
 - **Character sheet** — a tabbed detail view per character:
-  - *Overview* — portrait, species/background/appearance, and (for CPU enemies) its
-    difficulty and health-bar-visibility settings.
-  - *Stats* — all 10 core stats with progress bars, plus attacks-per-turn.
-  - *Skills* — proficiencies.
+  - *Overview* — portrait, species/background/appearance, what kind of character it is,
+    and (for CPU characters) its difficulty and (for enemies) health-bar-visibility
+    settings.
+  - *Stats* — the six battle stats and six ability scores with progress bars, plus
+    attacks-per-turn.
+  - *Skills* — all 18 skills with their bonus, and an editable rank for each.
   - *Actions* — known weapon/attack forms, known multi-hit Actions (with all their
     battle-facing details: range, multipliers, forced movement, ailments, etc.), and a
     tap-to-toggle picker for which elements the character can imbue attacks with.
@@ -63,8 +68,9 @@ for the multiplayer chat/session features. See **Running it** below.
 - **Elemental affinities**, Persona-style — every character can be weak, resistant,
   immune, or absorbent to any of nine elements, discovered in real time as you hit (or get
   hit by) each one.
-- **CPU-controlled opponents** — a `DemonEnemy` plays its own turns automatically: it
-  picks targets and attacks intelligently based on a configurable difficulty (higher means
+- **Defense** — whatever damage a character takes is reduced by their Defense stat.
+- **CPU-controlled combatants** — a `CPUEnemy` (or a `CPUAlly` fighting for the party)
+  plays its own turns automatically: it picks targets and attacks intelligently based on a configurable difficulty (higher means
   it goes after known weaknesses and finishes off low-health targets instead of acting
   randomly), and knows when to guard instead of swinging.
 

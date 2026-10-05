@@ -10,11 +10,15 @@ In-battle screen: turn/round header, HP + status strip, grid (TACTICS only — c
 to move within the active combatant's remaining speed), Attack / Action / Item / Guard
 panels, battle log. Both modes share this exact UI; only core.battle.Battle's range checks
 differ between them. Dice rolls pop a prompt_roll() dialog (see core/models.py) on top of
-whichever of these panels triggered them — except for a DemonEnemy's own rolls, which
-prompt_roll resolves straight off the RNG instead. `_run_ai_turns()` is called after every
-turn-ending action so DemonEnemy-controlled combatants (core.battle.Battle.take_ai_turn())
-play themselves out automatically without waiting on a human.
+whichever of these panels triggered them — except for a CPU-controlled combatant's own rolls
+(CPUEnemy/CPUAlly), which prompt_roll resolves straight off the RNG instead. `_run_ai_turns()`
+is called after every turn-ending action so CPU-controlled combatants
+(core.battle.Battle.take_ai_turn()) play themselves out automatically without waiting on a
+human. Which side a character fights on is fixed by its class (see core.models), so the setup
+screen just lists the party-side characters as allies and the rest as enemies.
 """
+import asyncio
+
 from nicegui import ui
 
 import desktop.state as state
@@ -22,7 +26,6 @@ from core.battle import Battle, BattleType
 from core.constants import ALL_ELEMENTS
 from core.grid import Grid, SquareType
 from core.i18n import options
-from core.models import DemonEnemy
 from core.store import characters, load_characters
 
 _TERRAIN_COLORS = {
@@ -49,11 +52,27 @@ def _char_name(character) -> str:
     return character.names.get(lang, character.names[keys[0]] if keys else "—")
 
 
+# If every living combatant is CPU-controlled but none of them can actually hurt the others (no
+# attack forms, or Defense soaking up every hit), the AI turns would loop forever and freeze the
+# whole app — so cap how many may run back to back.
+_MAX_CONSECUTIVE_AI_TURNS = 200
+
+
 async def _run_ai_turns(battle: Battle) -> None:
-    """Play out however many DemonEnemy turns come up in a row (their own AI turn can
+    """Play out however many CPU-controlled turns come up in a row (their own AI turn can
     itself land on another AI-controlled combatant) before handing control back to a human."""
+    turns = 0
     while battle.current_is_ai:
+        if turns >= _MAX_CONSECUTIVE_AI_TURNS:
+            ui.notify(
+                "The CPU combatants have stalled — they can't hurt each other (check attack forms "
+                "and Defense). Use End Turn to step through, or end the battle.",
+                type="warning",
+            )
+            return
         await battle.take_ai_turn()
+        turns += 1
+        await asyncio.sleep(0)  # give the UI's event loop a chance to run
 
 
 def battle_view() -> None:
@@ -124,22 +143,20 @@ def _setup_screen(refresh_screen) -> None:
         ui.element("div").style("height: 8px;")
 
         with ui.row().style("gap: 24px; width: 100%;"):
-            with ui.column().style("gap: 2px; flex: 1;"):
-                ui.label("ALLIES").style("color: #555; font-size: 10px; font-weight: bold;")
-                if not characters:
-                    ui.label("No saved characters.").style("color: #444; font-style: italic; font-size: 12px;")
-                for c in characters:
-                    ui.checkbox(
-                        _char_name(c), value=c in picks["allies"],
-                        on_change=lambda e, c=c: toggle("allies", c, e.value),
-                    ).style("color: white;")
-            with ui.column().style("gap: 2px; flex: 1;"):
-                ui.label("ENEMIES").style("color: #555; font-size: 10px; font-weight: bold;")
-                for c in characters:
-                    ui.checkbox(
-                        _char_name(c), value=c in picks["enemies"],
-                        on_change=lambda e, c=c: toggle("enemies", c, e.value),
-                    ).style("color: white;")
+            for group, title, side in (("allies", "ALLIES", True), ("enemies", "ENEMIES", False)):
+                with ui.column().style("gap: 2px; flex: 1;"):
+                    ui.label(title).style("color: #555; font-size: 10px; font-weight: bold;")
+                    on_side = [c for c in characters if c.ally is side]
+                    if not on_side:
+                        ui.label(f"No saved {'party-side' if side else 'enemy'} characters.").style(
+                            "color: #444; font-style: italic; font-size: 12px;"
+                        )
+                    for c in on_side:
+                        label = _char_name(c) if c.controller == "player" else f"{_char_name(c)} ({c.role})"
+                        ui.checkbox(
+                            label, value=c in picks[group],
+                            on_change=lambda e, c=c, group=group: toggle(group, c, e.value),
+                        ).style("color: white;")
 
     form()
 
@@ -155,9 +172,6 @@ async def _start_battle(picks: dict, refresh_screen) -> None:
 
     if not allies or not enemies:
         ui.notify("Pick at least one ally and one enemy.", type="negative")
-        return
-    if picks["allies"] & picks["enemies"]:
-        ui.notify("A character can't be on both sides.", type="negative")
         return
 
     battle_type = BattleType.TACTICS if picks["type"] == "TACTICS" else BattleType.STRATEGY
@@ -248,7 +262,7 @@ def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
             )
             if c.guarding:
                 ui.icon("shield").style("color: #4488cc; font-size: 14px;").tooltip("Guarding")
-            if isinstance(c, DemonEnemy) and not c.veins_shown:
+            if not c.ally and not getattr(c, "veins_shown", True):
                 # Cosmetic only -- the DM still sees real numbers here, this is just a
                 # reminder that a player-facing display shouldn't show this one's HP bar.
                 ui.icon("visibility_off").style("color: #666; font-size: 13px;").tooltip(
