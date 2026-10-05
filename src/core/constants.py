@@ -24,6 +24,9 @@ ALL_SKILLS = [
     "Stealth",
     "Survival",
 ]
+# The tabs of a character's sheet, in display order. The DM can lock any of them for a player
+# (see DemonCharacter.set_tab_locked).
+CHARACTER_SHEET_TABS = ["overview", "stats", "skills", "actions", "locker"]
 # The six DnD-style ability scores — roleplay stats. "Vigor" is DnD 5e's Strength, renamed so it
 # isn't confused with the battle stat `strength` below.
 ABILITY_SCORES = ["vigor", "dexterity", "constitution", "intelligence", "wisdom", "charisma"]

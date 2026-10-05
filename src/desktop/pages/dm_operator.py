@@ -20,6 +20,7 @@ from nicegui import ui, context
 
 from core.i18n import options, t
 from core.audio import list_audio_files
+from core.constants import CHARACTER_SHEET_TABS
 from core.manuscript import load_manuscript
 from core.music_song import load_song
 from core.music_library import list_songs, remember_song
@@ -192,8 +193,8 @@ def _roster_panel(*, grid_style: str) -> None:
         ).style("font-size: 12px; padding: 4px 10px; flex-shrink: 0; align-self: flex-start;")
 
         with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; width: 100%; gap: 10px;"):
-            allies = [c for c in characters if getattr(c, "ally", True)]
-            enemies = [c for c in characters if not getattr(c, "ally", True)]
+            allies = [c for c in characters if c.ally]
+            enemies = [c for c in characters if not c.ally]
             _roster_group("Party", allies)
             _roster_group("Enemies", enemies)
 
@@ -207,9 +208,40 @@ def _roster_group(label: str, chars: list) -> None:
     for c in chars:
         keys = list(c.names.keys())
         name = c.names.get(lang, c.names[keys[0]] if keys else "—")
-        with ui.row().classes("items-center").style("gap: 8px; width: 100%;"):
-            ui.label(name).style("color: white; font-size: 12px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;")
-            ui.label(f"{c.health}/{c.max_health} HP").style("color: #cc2222; font-size: 11px; flex-shrink: 0;")
+        with ui.column().style("gap: 2px; width: 100%;"):
+            with ui.row().classes("items-center").style("gap: 8px; width: 100%;"):
+                ui.label(name).style("color: white; font-size: 12px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;")
+                ui.label(f"{c.health}/{c.max_health} HP").style("color: #cc2222; font-size: 11px; flex-shrink: 0;")
+            if c.controller == "player":
+                _tab_lock_row(c)
+
+
+def _tab_lock_row(character) -> None:
+    """The DM's lock switches for a player's character sheet — one chip per tab; a lit chip is
+    locked (the player can't open that tab). This is the only place tabs get locked."""
+    @ui.refreshable
+    def chips() -> None:
+        with ui.row().style("gap: 4px; flex-wrap: wrap;"):
+            for tab in CHARACTER_SHEET_TABS:
+                locked = tab in character.locked_tabs
+
+                def toggle(tab=tab, locked=locked) -> None:
+                    character.set_tab_locked(tab, not locked)
+                    chips.refresh()
+
+                style = "padding: 1px 6px; font-size: 10px; cursor: pointer; border-radius: 4px;"
+                style += (
+                    "background: #2a0000; border: 1px solid #cc2222; color: white;"
+                    if locked else
+                    "background: #111111; border: 1px solid #333; color: #666;"
+                )
+                with ui.element("div").style(style + "display: flex; align-items: center; gap: 2px;").on(
+                    "click", toggle
+                ).tooltip(f"{'Unlock' if locked else 'Lock'} the {tab} tab for this player"):
+                    ui.icon("lock" if locked else "lock_open").style("font-size: 11px;")
+                    ui.label(tab)
+
+    chips()
 
 
 # ── Player-view display selector ────────────────────────────────────────────────────

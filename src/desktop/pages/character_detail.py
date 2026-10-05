@@ -1,12 +1,9 @@
 from nicegui import ui
 
 import desktop.state as state
-from core.constants import ABILITY_SCORES, ALL_ELEMENTS, ALL_SKILLS, SKILL_ABILITIES
+from core.constants import ABILITY_SCORES, ALL_ELEMENTS, ALL_SKILLS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.i18n import options, t
 from core.models import DemonCharacter, Action, AttackForm, Item
-from core.store import save_characters
-
-_DETAIL_TABS = ["overview", "stats", "skills", "actions", "locker"]
 
 
 def character_detail_view() -> None:
@@ -22,27 +19,15 @@ def character_detail_view() -> None:
     keys = list(character.names.keys())
     char_name = character.names.get(lang, character.names[keys[0]] if keys else "—")
 
-    if state.page_subroute not in _DETAIL_TABS:
+    if state.page_subroute not in CHARACTER_SHEET_TABS:
         state.page_subroute = "overview"
 
-    # ── Lock helpers ──────────────────────────────────────────────────────────────
-
-    def get_locked() -> list:
-        return list(getattr(character, "locked_tabs", []))
+    # ── Locks ─────────────────────────────────────────────────────────────────────
+    # Tabs are locked and unlocked by the DM (DM Operator screen -> DemonCharacter.set_tab_locked),
+    # never from here: this sheet only shows what's locked.
 
     def is_locked(tab: str) -> bool:
-        return tab in get_locked()
-
-    def toggle_lock(tab: str) -> None:
-        locked = get_locked()
-        if tab in locked:
-            locked.remove(tab)
-        else:
-            locked.append(tab)
-        object.__setattr__(character, "locked_tabs", locked)
-        save_characters()
-        # Re-render the tab bar
-        tab_bar_ref.refresh()
+        return tab in character.locked_tabs
 
     def select_tab(tab: str) -> None:
         # Switching tabs stays on "/character_detail", and ui.sub_pages()
@@ -75,8 +60,8 @@ def character_detail_view() -> None:
             "padding: 0 12px 8px; gap: 6px; border-bottom: 1px solid #2a2a2a;"
             "overflow-x: auto; flex-wrap: nowrap;"
         ):
-            for tab in _DETAIL_TABS:
-                _make_tab(tab, state.page_subroute, is_locked, toggle_lock, select_tab)
+            for tab in CHARACTER_SHEET_TABS:
+                _make_tab(tab, state.page_subroute, is_locked, select_tab)
 
     tab_bar_ref()
 
@@ -84,13 +69,19 @@ def character_detail_view() -> None:
 
     @ui.refreshable
     def content_ref() -> None:
+        if is_locked(state.page_subroute):
+            # e.g. the DM locked the tab this sheet opens on, or locked it since it was opened.
+            with ui.row().classes("items-center").style("gap: 8px; padding: 24px 0;"):
+                ui.icon("lock").style("color: #555; font-size: 20px;")
+                ui.label("The DM has locked this tab.").style("color: #666; font-style: italic;")
+            return
         _render_content(state.page_subroute, character)
 
     with ui.scroll_area().style("flex: 1; padding: 16px 16px;"):
         content_ref()
 
 
-def _make_tab(tab: str, active: str, is_locked_fn, toggle_lock_fn, select_tab_fn) -> None:
+def _make_tab(tab: str, active: str, is_locked_fn, select_tab_fn) -> None:
     locked    = is_locked_fn(tab)
     is_active = tab == active
 
@@ -114,13 +105,6 @@ def _make_tab(tab: str, active: str, is_locked_fn, toggle_lock_fn, select_tab_fn
         )
         if locked:
             ui.icon("lock").style("color: #444; font-size: 14px;")
-        elif is_active:
-            icon_label = "lock_open"
-            ui.button(icon=icon_label, on_click=lambda t=tab: toggle_lock_fn(t)).props(
-                "flat round dense"
-            ).style("color: #888; font-size: 14px; width: 20px; height: 20px;").tooltip(
-                t("lock_tab")
-            )
 
 
 def _render_content(active: str, character: DemonCharacter) -> None:

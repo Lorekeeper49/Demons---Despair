@@ -2,7 +2,7 @@ import re
 import random
 
 from nicegui import ui, app, Client
-from core.constants import ABILITY_SCORES, ALL_SKILLS, BATTLE_STATS, SKILL_ABILITIES
+from core.constants import ABILITY_SCORES, ALL_SKILLS, BATTLE_STATS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.store import characters, save_characters
 import asyncio
 
@@ -312,7 +312,7 @@ class DemonCharacter:
         _set("discovered_elements", set())  # elements this character has been hit with, this battle
         _set("taunted_by", None)      # DemonCharacter this one is forced to target, while TAUNTED
 
-        _set("locked_tabs", [])       # character-sheet UI preference, saved but not exported
+        _set("locked_tabs", [])       # sheet tabs the DM has locked, see set_tab_locked; saved but not exported
 
         characters.append(self)
         save_characters()
@@ -422,6 +422,20 @@ class DemonCharacter:
 
     def __iter__(self):
         yield from self.to_dict().items()
+
+    # ── Sheet locks ────────────────────────────────────────────────────────────
+
+    def set_tab_locked(self, tab: str, locked: bool = True) -> None:
+        """Lock or unlock one tab (a constants.CHARACTER_SHEET_TABS name) of this character's
+        sheet. Locking is the DM's power over the players, never the player's own: only DM-side
+        code (the DM Operator screen, or a future network handler for the server's lock_tab /
+        unlock_tab messages) should call this. The sheet itself only reads `locked_tabs`."""
+        if tab not in CHARACTER_SHEET_TABS:
+            raise ValueError(f"unknown sheet tab: {tab!r}")
+        tabs = [t for t in self.locked_tabs if t != tab]
+        if locked:
+            tabs.append(tab)
+        self.locked_tabs = tabs  # a fresh list, assigned normally -> saves
 
     # ── Stats ──────────────────────────────────────────────────────────────────
 
