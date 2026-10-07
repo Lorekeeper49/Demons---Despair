@@ -1,0 +1,5 @@
+Born from the extinct species of dragon, dragonborn are few and far between and because of this, they are treated like they must be protected at all costs even though they can perfectly handle themselves on their own.
+Dragonborn possess magic of all elemental kinds and take the strength and weakness properties of the element they're currently using.  With this in mind, their power is very strong but also very weak at the same time.
+They are very delicate creatures but are quickly growing in population.  Maybe we'll see them become a much more prominent species in the near future.
+
+Do be aware, pure dragonborn have been dying out and it's mainly a mixed species, some believe that pure dragonborn don't exist anymore.  Just like the breeds of many animals out there.  Because of this, the main way to tell if someone is dragonborn is to look at their skin for dragon scales, that will be a definitive sign of their species.  It may be difficult to find the scales, a cause of the common cross species reproduction.  But rest assured, they still possess all abilities they're supposed to.
