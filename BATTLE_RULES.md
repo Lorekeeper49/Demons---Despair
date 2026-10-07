@@ -108,9 +108,21 @@ Necrowitch can't give birth to males, so each is the child of another species' f
 primary **requires** a secondary species, and it can't be Necrowitch. "Always female" isn't modeled —
 there's no sex field.
 
-**Origins** can switch between the forms of magic they've mastered — which is just what any
-character's known forms already are (you attack with whichever you choose). The forms themselves
-are a **placeholder** list (`ORIGIN_FORMS`).
+**Origins** can switch between the forms of magic they've mastered. Their forms are
+`OriginForm`s (a kind of attack form with a `type`), drawn from `ORIGIN_FORMS` — a **placeholder**
+list, currently all TRAVERSAL; `ORIGIN_FORM_POOL` is the same list as ready-made `OriginForm`s.
+There are two kinds:
+- **BATTLE** forms are used like any attack form (range, bonus, multipliers, element imbuing), except
+  that every use costs exactly **one** attack.
+- **TRAVERSAL** forms are for getting around the map, never for attacking: `Battle.attack` refuses
+  one (`traversal_form`), the AI never picks one, and they're left out of the attack list. In battle
+  an Origin may change which traversal form it is in **once per turn** (`Battle.switch_traversal_form`;
+  `None` means leaving its traversal form), for free — no attack, no action points, and it doesn't
+  end the turn. A refused switch doesn't use up the turn's switch. The form the character is in is
+  its saved `traversal_form`; unlike a battle-transient field it carries on after the battle.
+- **Not built:** what being in a traversal form actually *does* in battle (flying over terrain,
+  say). The engine has no terrain effects on movement yet, so for now it only tracks which form is
+  active.
 
 **Puppeteers** can take over an opponent's turn with `Battle.take_control(user, target)`. It is a
 **full action**: like any Action it needs an attack left and isn't allowed while PRONE or

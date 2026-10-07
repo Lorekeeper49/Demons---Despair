@@ -64,6 +64,7 @@ class Combatant:
     turn_start_position: Position | None = None
     initiative: int = 0
     used_item_this_turn: bool = False
+    switched_form_this_turn: bool = False  # Origins: one traversal-form switch per turn
     facing: str = "down"  # one of _FACING_VECTORS' keys — TACTICS only, meaningless in STRATEGY
 
 
@@ -293,6 +294,7 @@ class Battle:
         object.__setattr__(character, "guarding", False)
         combatant.turn_start_position = combatant.position
         combatant.used_item_this_turn = False
+        combatant.switched_form_this_turn = False
         self._tick_durations(character)
 
     def _tick_durations(self, character: DemonCharacter) -> None:
@@ -397,6 +399,34 @@ class Battle:
             f"({target.control_cost} AP) — they will play its next turn."
         )
         self.next_turn()  # using a full action always ends the turn
+        return ActionOutcome(True)
+
+    # ── Origin traversal forms (see BATTLE_RULES.md's "Species" section) ───────────
+
+    def can_switch_traversal_form(self, user: DemonCharacter) -> bool:
+        """Whether it's `user`'s turn, they have a traversal form to switch to, and they haven't
+        switched yet this turn."""
+        return (self._started and user is self.current.character and bool(user.traversal_forms)
+                and not self._combatant_for(user).switched_form_this_turn)
+
+    def switch_traversal_form(self, user: DemonCharacter, name: str | None) -> ActionOutcome:
+        """Change which traversal form `user` is in (None = none of them) — once per turn, and it
+        costs nothing: no attack, no action points, and it doesn't end the turn. What a traversal
+        form actually does isn't modeled in battle yet; this only tracks which one is active."""
+        if user is not self.current.character:
+            return ActionOutcome(False, reason="not_your_turn")
+        combatant = self._combatant_for(user)
+        if combatant.switched_form_this_turn:
+            return ActionOutcome(False, reason="already_switched")
+        if name is not None and not any(f.name == name for f in user.traversal_forms):
+            return ActionOutcome(False, reason="unknown_form")
+        if name == user.traversal_form:
+            return ActionOutcome(False, reason="already_in_that_form")
+        user.set_traversal_form(name)
+        combatant.switched_form_this_turn = True
+        self.log.append(
+            f"{self._name(user)} switches to {name}." if name else f"{self._name(user)} leaves their traversal form."
+        )
         return ActionOutcome(True)
 
     # ── Ailments (see BATTLE_RULES.md's "Ailments" and "Technical moves" sections) ──
@@ -627,6 +657,8 @@ class Battle:
             return HitResult(False, reason="not_your_turn")
         if self._blocks(user, "attack"):
             return HitResult(False, reason="prone")
+        if form.is_traversal:
+            return HitResult(False, reason="traversal_form")  # for getting around the map, not for attacking
         if user.taunted_by is not None and user.taunted_by.health > 0 and target is not user.taunted_by:
             return HitResult(False, reason="taunted")
         if user.attacks_remaining < form.cost:
@@ -1038,7 +1070,7 @@ class Battle:
         return min(weak_targets or opponents, key=lambda o: o.health)
 
     def _ai_pick_form(self, character: DemonCharacter, target: DemonCharacter) -> AttackForm | None:
-        usable = [f for f in character.known_forms
+        usable = [f for f in character.attack_forms
                   if character.attacks_remaining >= f.cost and self._in_range_form(character, target, f)]
         if not usable:
             return None

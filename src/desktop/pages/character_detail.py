@@ -293,12 +293,18 @@ def _render_actions(character: DemonCharacter) -> None:
                 )
                 ui.label(f.description).style("color: #888; font-size: 12px; margin-top: 4px;")
                 with ui.row().style("gap: 12px; flex-wrap: wrap; margin-top: 6px;"):
-                    for badge in [
-                        f"range {f.range}", f"+{f.bonus}", f"dmg ×{f.damage_multiplier}",
-                        f"heal ×{f.heal_multiplier}", f"{f.cost} attack(s)",
-                    ]:
+                    if f.is_traversal:
+                        badges = ["traversal — for getting around the map, not for attacking"]
+                    else:
+                        badges = [
+                            *([f"{f.type.lower()} form"] if hasattr(f, "type") else []),
+                            f"range {f.range}", f"+{f.bonus}", f"dmg ×{f.damage_multiplier}",
+                            f"heal ×{f.heal_multiplier}", f"{f.cost} attack(s)",
+                        ]
+                    for badge in badges:
                         ui.label(badge).style("color: #aaa; font-size: 11px;")
         _form_picker(character, forms_section.refresh)
+        _traversal_picker(character, forms_section.refresh)
 
     forms_section()
     _element_picker(character)
@@ -388,8 +394,26 @@ def _form_picker(character: DemonCharacter, refresh_forms) -> None:
                 refresh_forms()
 
             chip(name, active=name in owned, on_click=toggle,
-                 tooltip=f"range {params.get('range', 1)}, +{params.get('bonus', 0)}, "
-                         f"x{params.get('damage_multiplier', 1.0)}")
+                 tooltip=(f"{params['type'].lower()} form" if "type" in params else
+                          f"range {params.get('range', 1)}, +{params.get('bonus', 0)}, "
+                          f"x{params.get('damage_multiplier', 1.0)}"))
+
+
+def _traversal_picker(character: DemonCharacter, refresh_forms) -> None:
+    """Which traversal form the character is currently in (if it has any). In battle this can only
+    change once per turn — see Battle.switch_traversal_form."""
+    forms = character.traversal_forms
+    if not forms:
+        return
+    small_heading("CURRENT TRAVERSAL FORM")
+    hint("The form used for getting around the map. In a battle it can be changed once per turn.")
+    with ui.row().style("gap: 8px; flex-wrap: wrap;"):
+        for name in [None, *(f.name for f in forms)]:
+            def pick(name=name) -> None:
+                character.set_traversal_form(name)
+                refresh_forms()
+
+            chip(name or "None", active=character.traversal_form == name, on_click=pick)
 
 
 def _shapeshift_picker(character: DemonCharacter) -> None:

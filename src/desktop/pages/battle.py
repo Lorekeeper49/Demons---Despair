@@ -242,12 +242,14 @@ def _battle_screen(refresh_screen) -> None:
     if not others:
         ui.label("No valid targets remain.").style("color: #555; font-style: italic; font-size: 12px;")
     else:
-        if current.known_forms:
+        if current.attack_forms:
             _attack_panel(battle, current, others, refresh_screen)
         if current.actions:
             _action_panel(battle, current, others, refresh_screen)
         if current.locker:
             _item_panel(battle, current, others, refresh_screen)
+    if current.traversal_forms:
+        _traversal_panel(battle, current, refresh_screen)
     if current.species_data and current.species_data.can_puppeteer:
         _control_panel(battle, current, refresh_screen)
     _guard_button(battle, current, refresh_screen)
@@ -361,12 +363,12 @@ def _element_options(available: list[str]) -> dict:
 
 
 def _attack_panel(battle: Battle, current, others: list, refresh_screen) -> None:
-    picked = {"form": current.known_forms[0], "target": others[0], "element": _NO_ELEMENT}
+    picked = {"form": current.attack_forms[0], "target": others[0], "element": _NO_ELEMENT}
 
     ui.label("ATTACK").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
     with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
         ui.select(
-            {f: f.name for f in current.known_forms}, value=picked["form"],
+            {f: f.name for f in current.attack_forms}, value=picked["form"],
             on_change=lambda e: picked.__setitem__("form", e.value),
         ).style(_SELECT_STYLE).props("dense outlined")
         ui.select(
@@ -489,6 +491,38 @@ async def _do_item(battle: Battle, user, picked: dict, refresh_screen) -> None:
     else:
         ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
     await _run_ai_turns(battle)
+    refresh_screen()
+
+
+def _traversal_panel(battle: Battle, current, refresh_screen) -> None:
+    """Origins: change traversal form — once per turn, free, doesn't end the turn. Traversal forms
+    are for getting around the map, so they're not in the attack list — see BATTLE_RULES.md."""
+    ui.label("TRAVERSAL FORM").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
+    available = battle.can_switch_traversal_form(current)
+    none = "— none —"
+    picked = {"name": current.traversal_form or none}
+    with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
+        ui.select(
+            [none, *(f.name for f in current.traversal_forms)], value=picked["name"],
+            on_change=lambda e: picked.__setitem__("name", e.value),
+        ).style(_SELECT_STYLE).props("dense outlined")
+        button = ui.button(
+            "Switch", on_click=lambda: _do_switch(battle, current, None if picked["name"] == none else picked["name"],
+                                                  refresh_screen),
+        ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
+        if not available:
+            button.disable()
+    ui.label("Once per turn; costs nothing and doesn't end your turn." if available else "Already switched this turn.").style(
+        "color: #666; font-size: 11px;"
+    )
+
+
+async def _do_switch(battle: Battle, user, name, refresh_screen) -> None:
+    outcome = battle.switch_traversal_form(user, name)
+    if outcome.success:
+        ui.notify(f"{_char_name(user)} switches to {name}." if name else f"{_char_name(user)} leaves their traversal form.", type="info")
+    else:
+        ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
     refresh_screen()
 
 

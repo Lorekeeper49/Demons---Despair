@@ -6,7 +6,7 @@ do is determined by its **primary species**. A character may also have a **secon
 removes abilities. A primary species that isn't registered here is just a plain creature (a wolf,
 a goblin) with no species rules at all.
 
-A "form" is an attack form (core.models.AttackForm); an "element" is one of constants.ALL_ELEMENTS.
+A "form" is an attack form (core.attack_forms.AttackForm); an "element" is one of constants.ALL_ELEMENTS.
 They are separate things: each species can know only so many elements (`max_elements`), and uses
 them to imbue its forms. Where a species' forms come from is its `form_pool`.
 

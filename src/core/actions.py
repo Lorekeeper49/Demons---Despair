@@ -38,6 +38,6 @@ class Action:
     def __iter__(self):
         yield from vars(self).items()
 
-ACTION_POOL: dict[str, Action] = {a.name: a for a in (
-    Action()
-)}
+# Ready-made actions by name. Empty for now — fill it like
+#   {a.name: a for a in (Action("Name", "description", cost=3), ...)}
+ACTION_POOL: dict[str, Action] = {}

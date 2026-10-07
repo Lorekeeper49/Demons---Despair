@@ -188,8 +188,9 @@ def character_creator_view() -> None:
                             species_section.refresh()
 
                         chip(name, active=name in form["forms"], on_click=toggle_form,
-                             tooltip=f"range {params.get('range', 1)}, +{params.get('bonus', 0)}, "
-                                     f"x{params.get('damage_multiplier', 1.0)}")
+                             tooltip=(f"{params['type'].lower()} form" if "type" in params else
+                                      f"range {params.get('range', 1)}, +{params.get('bonus', 0)}, "
+                                      f"x{params.get('damage_multiplier', 1.0)}"))
             elif primary and primary.collects_shapeshifts:
                 hint("A Skinwalker gains shapeshift forms by killing things — add them on its sheet.")
 

@@ -302,7 +302,7 @@ There are no classes — what a character can do comes from their **primary spec
 - **Human** — no innate magic. Learns weapon forms and elements.
 - **Dragonborn** — knows every element. While you're using an element, you take on that element's strengths and weaknesses (your active element is the last one you imbued, until you imbue a different one).
 - **Necrowitch** — pulls weapons from their back, from a fixed list. You can carry one weapon for every 25 Strength, up to 8. Always cross-species: you must have a secondary species.
-- **Origin** — switches between the forms of magic they have mastered.
+- **Origin** — switches between the forms of magic they have mastered. **Battle** forms are used like attack forms but always use exactly one attack. **Traversal** forms are for moving around the map, not for fighting; you can change which one you're in once per turn, for free.
 - **Puppeteer** — spend a **full action** (ends your turn) and action points (the cost depends on the target) to take over an opponent's next turn. You play that turn, rolling for them: they act for **your** side that turn. Some things can't be controlled.
 - **Skinwalker** — gains a shapeshift form from something they kill, one form per species.
 
