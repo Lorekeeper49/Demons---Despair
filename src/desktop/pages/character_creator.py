@@ -2,17 +2,21 @@
 Character creator — builds a brand-new character of any of the five kinds (see
 core.models.DemonCharacter's docstring: player character, DM ally, DM-controlled enemy, CPU
 enemy, CPU ally) and drops it straight into the saved roster, then hands off to its detail
-page. v1: identity, the six ability scores and six battle stats, skill ranks, the handful of
-battle-config fields (initiative bonus, attacks/turn, CPU difficulty), and known elements. It
-does NOT build known_forms/actions/locker/attachments yet — those still only come in via JSON
-import or by hand-editing a save; add builders for them here later.
+page. v1: identity, primary (required) and secondary (optional) species, the six ability
+scores and six battle stats, skill ranks, the handful of battle-config fields (initiative bonus,
+attacks/turn, CPU difficulty, puppeteer control cost), and — within what the primary species
+allows (core/species.py) — known elements and, for species with a form table, forms. It does NOT
+build actions/locker/attachments yet — those still only come in via JSON import or by
+hand-editing a save; add builders for them here later.
 """
 from nicegui import ui
 
 import desktop.state as state
-from core.constants import ALL_ELEMENTS, ALL_SKILLS, SKILL_ABILITIES
+from core.constants import ALL_SKILLS, SKILL_ABILITIES
 from core.i18n import t
 from core.models import CHARACTER_TYPES
+from core.species import DEFAULT_CONTROL_COST, FORM_POOLS, KNOWABLE_ELEMENTS, find_species
+from desktop.species_ui import OTHER, chip, hint, lore_block, primary_options, secondary_options
 
 # (field, label) — health is the max-health stat; the rest are the other five battle stats.
 _BATTLE_STATS = [
@@ -46,7 +50,10 @@ def character_creator_view() -> None:
     ui.separator().style("border-color: #2a2a2a;")
 
     form = {
-        "name": "", "species": "", "background": "", "appearance": "",
+        "name": "", "background": "", "appearance": "",
+        "species": None, "species_custom": "",     # primary: a registered name, OTHER, or None (not chosen yet)
+        "secondary": "", "secondary_custom": "",   # secondary: "" (none), a registered name, or OTHER
+        "forms": set(),                            # names from the primary species' form table
         "image": "", "icon": "",
         # Defense is subtracted from every hit (see BATTLE_RULES.md), so it starts at 0 rather
         # than at a level that would cancel out an average-strength attack entirely.
@@ -55,6 +62,7 @@ def character_creator_view() -> None:
         "skills": {skill: 0 for skill in ALL_SKILLS},
         "proficiency_bonus": 2, "initiative_bonus": 0, "attack_limit": 1,
         "credits": 0,
+        "control_cost": DEFAULT_CONTROL_COST, "uncontrollable": False,
         "role": "DemonCharacter",  # a key of core.models.CHARACTER_TYPES
         "cpu_diff": 2,
         "veins_shown": True,
@@ -72,9 +80,6 @@ def character_creator_view() -> None:
             ui.input("Name", on_change=set_field("name")).style(_FIELD_STYLE + "flex: 1; min-width: 200px;").props(
                 "dense outlined"
             )
-            ui.input("Species", on_change=set_field("species")).style(
-                _FIELD_STYLE + "flex: 1; min-width: 160px;"
-            ).props("dense outlined")
         ui.textarea("Background", on_change=set_field("background")).style(_FIELD_STYLE + "width: 100%;").props(
             "dense outlined"
         )
@@ -89,13 +94,123 @@ def character_creator_view() -> None:
                 _FIELD_STYLE + "flex: 1; min-width: 200px;"
             ).props("dense outlined")
 
+        _section_label("SPECIES")
+        hint(
+            "There are no classes: what a character can do comes from its primary species. A "
+            "secondary species is optional lineage (cross-species children exist) and never "
+            "changes abilities."
+        )
+
+        def on_primary(e) -> None:
+            form["species"] = e.value
+            form["forms"] = set()
+            form["known_elements"] = set()
+            species_fields.refresh()
+            species_section.refresh()
+
+        with ui.row().style("gap: 12px; flex-wrap: wrap; width: 100%; align-items: flex-start;"):
+            ui.select(
+                primary_options(), label="Primary species (required)", value=form["species"], on_change=on_primary,
+            ).style(_FIELD_STYLE + "flex: 1; min-width: 200px;").props("dense outlined")
+            ui.select(
+                secondary_options(), label="Secondary species (optional)", value=form["secondary"],
+                on_change=lambda e: (form.__setitem__("secondary", e.value or ""), species_fields.refresh()),
+            ).style(_FIELD_STYLE + "flex: 1; min-width: 200px;").props("dense outlined")
+
+        @ui.refreshable
+        def species_fields() -> None:
+            # The "type your own" boxes, only while their select is on Other.
+            with ui.row().style("gap: 12px; flex-wrap: wrap; width: 100%;"):
+                if form["species"] == OTHER:
+                    ui.input(
+                        "Primary species name", value=form["species_custom"], on_change=set_field("species_custom"),
+                    ).style(_FIELD_STYLE + "flex: 1; min-width: 200px;").props("dense outlined")
+                if form["secondary"] == OTHER:
+                    ui.input(
+                        "Secondary species name", value=form["secondary_custom"],
+                        on_change=set_field("secondary_custom"),
+                    ).style(_FIELD_STYLE + "flex: 1; min-width: 200px;").props("dense outlined")
+            primary = find_species(form["species"])
+            if primary and primary.requires_secondary:
+                hint(f"Every {primary.name} is cross-species: a secondary species is required.")
+
+        species_fields()
+
+        @ui.refreshable
+        def species_section() -> None:
+            primary = find_species(form["species"])
+            lore_block(primary)
+
+            _section_label("KNOWN ELEMENTS")
+            if primary and primary.innate_elements:
+                hint(f"A {primary.name} knows every element.")
+            else:
+                cap = primary.max_elements if primary else None
+                hint(
+                    "Tap an element to toggle whether this character starts knowing it."
+                    + (f" A {primary.name} can know at most {cap}." if primary else "")
+                )
+                with ui.row().style("gap: 8px; flex-wrap: wrap;"):
+                    for element in KNOWABLE_ELEMENTS:
+                        def toggle(element=element) -> None:
+                            if element in form["known_elements"]:
+                                form["known_elements"].discard(element)
+                            elif cap is not None and len(form["known_elements"]) >= cap:
+                                ui.notify(f"A {primary.name} can know at most {cap} element(s).", type="warning")
+                                return
+                            else:
+                                form["known_elements"].add(element)
+                            species_section.refresh()
+
+                        chip(element, active=element in form["known_elements"], on_click=toggle)
+
+            if primary and primary.form_pool:
+                _section_label("FORMS" if primary.form_pool != "weapons" else "WEAPON FORMS")
+                limit = primary.max_forms(form["strength"]) if primary.max_forms else None
+                hint(
+                    (f"A {primary.name} with {form['strength']} strength can have {limit} "
+                     f"(one per 25 strength, at most 8) — picked: {len(form['forms'])}."
+                     if limit is not None else "Tap a form to toggle whether this character starts with it.")
+                )
+                with ui.row().style("gap: 8px; flex-wrap: wrap;"):
+                    for name, params in FORM_POOLS[primary.form_pool].items():
+                        def toggle_form(name=name) -> None:
+                            if name in form["forms"]:
+                                form["forms"].discard(name)
+                            elif limit is not None and len(form["forms"]) >= limit:
+                                ui.notify(
+                                    f"A {primary.name} with {form['strength']} strength can have {limit} form(s).",
+                                    type="warning",
+                                )
+                                return
+                            else:
+                                form["forms"].add(name)
+                            species_section.refresh()
+
+                        chip(name, active=name in form["forms"], on_click=toggle_form,
+                             tooltip=f"range {params.get('range', 1)}, +{params.get('bonus', 0)}, "
+                                     f"x{params.get('damage_multiplier', 1.0)}")
+            elif primary and primary.collects_shapeshifts:
+                hint("A Skinwalker gains shapeshift forms by killing things — add them on its sheet.")
+
+        def on_strength(e) -> None:
+            form["strength"] = int(e.value or 0)
+            primary = find_species(form["species"])
+            if primary and primary.max_forms:
+                limit = primary.max_forms(form["strength"])
+                if len(form["forms"]) > limit:           # strength went down: keep only what's allowed
+                    form["forms"] = set(sorted(form["forms"])[:limit])
+                species_section.refresh()
+
         _section_label("BATTLE STATS")
         with ui.row().style("gap: 10px; flex-wrap: wrap; width: 100%;"):
             for key, label in _BATTLE_STATS:
                 ui.number(
                     label, value=form[key], min=1 if key == "health" else 0,
-                    on_change=set_field(key, float if key == "speed" else int),
+                    on_change=on_strength if key == "strength" else set_field(key, float if key == "speed" else int),
                 ).style(_FIELD_STYLE + "width: 130px;").props("dense outlined")
+
+        species_section()
 
         _section_label("ABILITY SCORES")
         with ui.row().style("gap: 10px; flex-wrap: wrap; width: 100%;"):
@@ -131,6 +246,15 @@ def character_creator_view() -> None:
             ui.number(
                 "Starting credits", value=form["credits"], min=0, on_change=set_field("credits", int)
             ).style(_FIELD_STYLE + "width: 140px;").props("dense outlined")
+            ui.number(
+                "Puppeteer control cost (AP)", value=form["control_cost"], min=0, step=1,
+                on_change=set_field("control_cost", int),
+            ).style(_FIELD_STYLE + "width: 190px;").tooltip(
+                "Action points a Puppeteer pays to take over this character's turn."
+            ).props("dense outlined")
+            ui.checkbox(
+                "Can't be controlled", value=form["uncontrollable"], on_change=set_field("uncontrollable", bool),
+            ).style("color: white;").tooltip("e.g. a plant — Puppeteers can't take it over at all.")
 
         _section_label("ROLE")
         ui.label(
@@ -169,36 +293,6 @@ def character_creator_view() -> None:
 
         role_row()
 
-        _section_label("KNOWN ELEMENTS")
-        ui.label("Tap an element to toggle whether this character starts knowing it.").style(
-            "color: #555; font-size: 11px; font-style: italic; margin-bottom: 4px;"
-        )
-
-        @ui.refreshable
-        def element_chips() -> None:
-            with ui.row().style("gap: 8px; flex-wrap: wrap;"):
-                for element in ALL_ELEMENTS:
-                    if element == "BASIC":
-                        continue
-                    is_known = element in form["known_elements"]
-
-                    def toggle(element=element, is_known=is_known) -> None:
-                        if is_known:
-                            form["known_elements"].discard(element)
-                        else:
-                            form["known_elements"].add(element)
-                        element_chips.refresh()
-
-                    style = "padding: 4px 10px; font-size: 12px; cursor: pointer; border-radius: 6px;"
-                    style += (
-                        "background: #2a0000; border: 1px solid #cc2222; color: white;"
-                        if is_known else
-                        "background: #111111; border: 1px solid #333; color: #666;"
-                    )
-                    ui.label(element).style(style).on("click", toggle)
-
-        element_chips()
-
         ui.element("div").style("height: 12px;")
         ui.button("Create Character", on_click=lambda: _create(form)).classes("dnd-btn").style(
             "padding: 8px 24px; align-self: flex-start;"
@@ -218,9 +312,21 @@ def _create(form: dict) -> None:
         ui.notify("Give the character a name.", type="negative")
         return
 
+    primary_name = form["species_custom"].strip() if form["species"] == OTHER else (form["species"] or "")
+    if not primary_name:
+        ui.notify("Choose a primary species.", type="negative")
+        return
+    secondary_name = form["secondary_custom"].strip() if form["secondary"] == OTHER else form["secondary"]
+    primary = find_species(primary_name)
+    forms = []
+    if primary and primary.form_pool:
+        forms = [dict(name=n, **FORM_POOLS[primary.form_pool][n]) for n in sorted(form["forms"])]
+
     kwargs = dict(
         names={"English": name},
-        species=form["species"].strip(),
+        species=primary_name, secondary_species=secondary_name or None,
+        known_forms=forms,
+        control_cost=None if form["uncontrollable"] else form["control_cost"],
         background=form["background"].strip(),
         appearance=form["appearance"].strip(),
         health=form["health"], strength=form["strength"], defense=form["defense"],

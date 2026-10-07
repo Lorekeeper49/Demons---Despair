@@ -43,6 +43,8 @@ or battle, has its own exp and levels up the same way (`increase_stat`: raising 
 costs its current value + 1 exp, leftovers carry over; raising `health` also heals by the same
 amount).
 
+Every character has a `species` and an optional `secondary_species` — see "Species" below.
+
 **Evasion class** — the number an attacker's d20 has to beat — is the target's **battle
 Dexterity** (Dexterity plus any active item buffs/debuffs to it), read live rather than stored.
 Guarding still drops it to 0.
@@ -65,6 +67,71 @@ If ticks should ignore Defense, that's a one-line change in `Battle._apply_damag
 least as high as the largest hit they can take takes no damage at all — and a battle between two
 such sides can't end. The engine doesn't treat that as an error; the battle screen stops
 auto-playing CPU turns after 200 in a row and hands control back.
+
+## Species
+
+There are **no classes**. What a character can do is determined by its **primary species**
+(required). A character may also have a **secondary species** (cross-species children exist and
+are common) — it is lineage only: it never grants or removes an ability. A primary species that
+isn't one of the six below is just a plain creature (a wolf, a goblin) with no species rules. The
+lore for each species lives in `species/*.md`; the rules below live in code in `core/species.py`,
+as editable tables.
+
+**Elements and forms are separate things.** Each species can know only so many *elements* (the
+ones it can imbue its attacks with), and its *forms* are the attack forms it uses. Species rules are
+checked when a character is created or its elements/forms are edited; a save that already breaks
+them is never rejected.
+
+| Species | Elements it can know | Forms |
+|---|---|---|
+| **Human** | up to 3 (placeholder) | Weapon forms from the weapon table; any number. No innate magic. |
+| **Dragonborn** | all 9, always | None of its own. |
+| **Necrowitch** | up to 3 (placeholder) | Weapons from the weapon table only; 1 per 25 Strength, at most 8. |
+| **Origin** | up to 3 (placeholder) | Origin forms (placeholder list); any number. |
+| **Puppeteer** | up to 3 (placeholder) | None of its own. |
+| **Skinwalker** | up to 3 (placeholder) | None of its own. |
+
+**Dragonborn** know every element and take on the strengths and weaknesses of the element they're
+currently using. Their *active element* is the last element they imbued (an imbued attack or an
+Action's element) and stays until they imbue a different one; a plain BASIC attack doesn't change
+it, and it resets at the start of a battle. While one is active, a hit of element X against them
+uses that element's row of `ELEMENT_CHART` (e.g. active FIRE: resists FIRE and ICE, weak to WATER)
+*instead of* their own `element_affinities`; with none active they use their own. The chart is a
+**placeholder** to be replaced with the real one.
+
+**Humans** have no innate magic, but can learn weapon forms and elements. Nothing else is special.
+
+**Necrowitches** pull weapons from their back: their known forms must all come from the weapon
+table (`WEAPONS`, placeholder numbers), and they may have `min(8, Strength // 25)` of them — taken
+literally, so under 25 Strength a Necrowitch has none. Every Necrowitch is cross-species (a
+Necrowitch can't give birth to males, so each is the child of another species' father): a Necrowitch
+primary **requires** a secondary species, and it can't be Necrowitch. "Always female" isn't modeled —
+there's no sex field.
+
+**Origins** can switch between the forms of magic they've mastered — which is just what any
+character's known forms already are (you attack with whichever you choose). The forms themselves
+are a **placeholder** list (`ORIGIN_FORMS`).
+
+**Puppeteers** can take over an opponent's turn with `Battle.take_control(user, target)`. It is a
+**full action**: like any Action it needs an attack left and isn't allowed while PRONE or
+FORGETFUL, it ends the Puppeteer's turn, and it costs the **target's** `control_cost` in action
+points (default 3, a placeholder; `None` means it can't be controlled at all — a plant, say). The
+target must be an opponent that isn't already controlled. When the target's turn comes, the
+Puppeteer plays it: the target acts **for the Puppeteer's side** (so hitting its own former allies
+damages them, and "hitting" the Puppeteer's allies heals them), and the **Puppeteer** rolls its
+dice and makes its choices, even if it's CPU-controlled. Then control ends. Also:
+- Control lasts exactly that one turn. It's lost if the Puppeteer is downed first, or if the
+  target's turn is skipped (a stun).
+- It only changes sides during the controlled turn itself; until then the target is a plain enemy.
+- CPU-controlled Puppeteers never use it (the v1 AI doesn't use Actions).
+- Not built: several Puppeteers pooling effort, or controlling things that aren't combatants.
+
+**Skinwalkers** gain a shapeshift form from what they kill: when a Skinwalker's attack (or counter)
+brings something to 0 HP and that thing's species has an entry in `SHAPESHIFTS`, the Skinwalker
+gains that form. It can hold only one form per species — a repeat does nothing and the first one
+stays. Forms can also be added or removed by hand on the character sheet, for a kill made outside a
+battle. **What a shapeshift actually does in battle is not built yet** — for now a Skinwalker only
+records its forms. The list of shapeshifts is a **placeholder**.
 
 ## Initiative
 

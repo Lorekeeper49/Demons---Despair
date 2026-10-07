@@ -1,9 +1,11 @@
 from nicegui import ui
 
 import desktop.state as state
-from core.constants import ABILITY_SCORES, ALL_ELEMENTS, ALL_SKILLS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
+from core.constants import ABILITY_SCORES, ALL_SKILLS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.i18n import options, t
 from core.models import DemonCharacter, Action, AttackForm, Item
+from core.species import DEFAULT_CONTROL_COST, FORM_POOLS, KNOWABLE_ELEMENTS, SHAPESHIFTS
+from desktop.species_ui import chip, hint, lore_block, small_heading
 
 
 def character_detail_view() -> None:
@@ -176,10 +178,15 @@ def _render_overview(character: DemonCharacter) -> None:
                 on_change=lambda e: setattr(character, "veins_shown", bool(e.value)),
             ).style("color: white; margin-bottom: 8px;")
 
-    _section(t("species"),    getattr(character, "species", ""))
+    species_line = character.species + (f" / {character.secondary_species}" if character.secondary_species else "")
+    _section(t("species"), species_line)
+    if character.secondary_species:
+        hint("The primary species (first) determines abilities; the secondary is lineage only.")
+    lore_block(character.species_data)
     _section(t("background"), getattr(character, "background", ""))
     _section(t("appearance"), getattr(character, "appearance", ""))
     _attack_limit_editor(character)
+    _control_cost_editor(character)
 
 
 def _attack_limit_editor(character: DemonCharacter) -> None:
@@ -198,6 +205,32 @@ def _group_label(text: str) -> None:
     ui.label(text).style(
         "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif; margin: 12px 0 2px;"
     )
+
+
+def _control_cost_editor(character: DemonCharacter) -> None:
+    """What a Puppeteer pays (action points) to take over this character's turn, or that it can't
+    be taken over at all — see BATTLE_RULES.md's "Species" section."""
+    remembered = {"cost": character.control_cost if character.control_cost is not None else DEFAULT_CONTROL_COST}
+
+    def set_cost(e) -> None:
+        remembered["cost"] = max(0, int(e.value or 0))
+        if not blocked.value:
+            character.control_cost = remembered["cost"]
+
+    def set_blocked(e) -> None:
+        character.control_cost = None if e.value else remembered["cost"]
+
+    with ui.column().style("gap: 2px; margin-bottom: 12px;"):
+        ui.label("PUPPETEER CONTROL COST (AP)").style(
+            "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif;"
+        )
+        with ui.row().classes("items-center").style("gap: 12px;"):
+            ui.number(value=remembered["cost"], min=0, step=1, on_change=set_cost).style(
+                "width: 90px; background: #1e1e1e; color: white;"
+            ).props("dense outlined")
+            blocked = ui.checkbox(
+                "Can't be controlled", value=character.control_cost is None, on_change=set_blocked
+            ).style("color: white;")
 
 
 def _render_stats(character: DemonCharacter) -> None:
@@ -243,28 +276,33 @@ def _render_skills(character: DemonCharacter) -> None:
 
 
 def _render_actions(character: DemonCharacter) -> None:
-    forms = [f for f in getattr(character, "known_forms", []) if isinstance(f, AttackForm)]
     actions = [a for a in getattr(character, "actions", []) if isinstance(a, Action)]
 
-    ui.label("ATTACK FORMS").style(
-        "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif; margin-bottom: 6px;"
-    )
-    if not forms:
-        ui.label(t("no_actions")).style("color: #555; font-style: italic; font-size: 12px;")
-    for f in forms:
-        with ui.element("div").classes("dnd-card").style("padding: 12px 14px; margin-bottom: 8px;"):
-            ui.label(f.name + (" (melee)" if f.is_melee else "")).style(
-                "color: white; font-size: 14px; font-weight: bold;"
-            )
-            ui.label(f.description).style("color: #888; font-size: 12px; margin-top: 4px;")
-            with ui.row().style("gap: 12px; flex-wrap: wrap; margin-top: 6px;"):
-                for badge in [
-                    f"range {f.range}", f"+{f.bonus}", f"dmg ×{f.damage_multiplier}",
-                    f"heal ×{f.heal_multiplier}", f"{f.cost} attack(s)",
-                ]:
-                    ui.label(badge).style("color: #aaa; font-size: 11px;")
+    @ui.refreshable
+    def forms_section() -> None:
+        forms = [f for f in getattr(character, "known_forms", []) if isinstance(f, AttackForm)]
+        ui.label("ATTACK FORMS").style(
+            "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif; margin-bottom: 6px;"
+        )
+        if not forms:
+            ui.label(t("no_actions")).style("color: #555; font-style: italic; font-size: 12px;")
+        for f in forms:
+            with ui.element("div").classes("dnd-card").style("padding: 12px 14px; margin-bottom: 8px;"):
+                ui.label(f.name + (" (melee)" if f.is_melee else "")).style(
+                    "color: white; font-size: 14px; font-weight: bold;"
+                )
+                ui.label(f.description).style("color: #888; font-size: 12px; margin-top: 4px;")
+                with ui.row().style("gap: 12px; flex-wrap: wrap; margin-top: 6px;"):
+                    for badge in [
+                        f"range {f.range}", f"+{f.bonus}", f"dmg ×{f.damage_multiplier}",
+                        f"heal ×{f.heal_multiplier}", f"{f.cost} attack(s)",
+                    ]:
+                        ui.label(badge).style("color: #aaa; font-size: 11px;")
+        _form_picker(character, forms_section.refresh)
 
+    forms_section()
     _element_picker(character)
+    _shapeshift_picker(character)
 
     ui.label("ACTIONS").style(
         "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif;"
@@ -293,39 +331,88 @@ def _element_picker(character: DemonCharacter) -> None:
     """Toggleable list of every element besides BASIC (always available, never a
     weakness — nothing to "know") so a DM can actually set which ones a character
     can imbue an attack with, instead of only ever seeing a read-only list."""
-    ui.label("KNOWN ELEMENTS").style(
-        "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif;"
-        "margin: 16px 0 2px;"
-    )
-    ui.label("Tap an element to toggle whether this character knows it.").style(
-        "color: #555; font-size: 11px; font-style: italic; margin-bottom: 6px;"
-    )
+    small_heading("KNOWN ELEMENTS")
+    species = character.species_data
+    if species and species.innate_elements:
+        hint(f"A {species.name} knows every element.")
+    elif species:
+        hint(f"Tap an element to toggle whether this character knows it. A {species.name} can know at most "
+             f"{species.max_elements}.")
+    else:
+        hint("Tap an element to toggle whether this character knows it.")
 
     @ui.refreshable
     def chips() -> None:
         known = set(getattr(character, "known_elements", []))
         with ui.row().style("gap: 8px; flex-wrap: wrap;"):
-            for element in ALL_ELEMENTS:
-                if element == "BASIC":
-                    continue
-                is_known = element in known
-
-                def toggle(element=element, is_known=is_known) -> None:
-                    known_list = list(getattr(character, "known_elements", []))
-                    if is_known:
-                        known_list.remove(element)
-                    else:
-                        known_list.append(element)
-                    character.known_elements = known_list  # normal assignment -> saves
+            for element in KNOWABLE_ELEMENTS:
+                def toggle(element=element, is_known=element in known) -> None:
+                    if species and species.innate_elements:
+                        return  # e.g. a Dragonborn always knows every element
+                    wanted = [e for e in character.known_elements if e != element]
+                    if not is_known:
+                        wanted.append(element)
+                    try:
+                        character.set_known_elements(wanted)  # checks the species' rules; assigning saves
+                    except ValueError as exc:
+                        ui.notify(str(exc), type="warning")
                     chips.refresh()
 
-                style = "padding: 4px 10px; font-size: 12px; cursor: pointer; border-radius: 6px;"
-                style += (
-                    "background: #2a0000; border: 1px solid #cc2222; color: white;"
-                    if is_known else
-                    "background: #111111; border: 1px solid #333; color: #666;"
-                )
-                ui.label(element).style(style).on("click", toggle)
+                chip(element, active=element in known, on_click=toggle)
+
+    chips()
+
+
+def _form_picker(character: DemonCharacter, refresh_forms) -> None:
+    """For species whose forms come from a constant table (core/species.py): tap a form to add or
+    remove it. A Necrowitch is held to its weapon limit (one per 25 Strength, max 8)."""
+    species = character.species_data
+    if not (species and species.form_pool):
+        return
+    small_heading("KNOWN WEAPONS" if species.form_pool == "weapons" else "KNOWN FORMS")
+    limit = character.form_limit
+    owned = {f.name for f in character.known_forms}
+    if limit is None:
+        hint("Tap a form to add or remove it.")
+    else:
+        over = f" — over the limit by {len(owned) - limit}; remove some to add others" if len(owned) > limit else ""
+        hint(f"A {species.name} with {character.strength} strength can have {limit} "
+             f"(one per 25 strength, at most 8) — has {len(owned)}{over}.")
+    with ui.row().style("gap: 8px; flex-wrap: wrap;"):
+        for name, params in FORM_POOLS[species.form_pool].items():
+            def toggle(name=name, has=name in owned) -> None:
+                try:
+                    character.forget_form(name) if has else character.learn_form(name)
+                except ValueError as exc:
+                    ui.notify(str(exc), type="warning")
+                refresh_forms()
+
+            chip(name, active=name in owned, on_click=toggle,
+                 tooltip=f"range {params.get('range', 1)}, +{params.get('bonus', 0)}, "
+                         f"x{params.get('damage_multiplier', 1.0)}")
+
+
+def _shapeshift_picker(character: DemonCharacter) -> None:
+    """Skinwalkers only: the shapeshift forms gained from kills (one per species — see
+    core.species.SHAPESHIFTS). Kills in a battle are recorded automatically; this is for one made
+    out of battle, or a correction."""
+    species = character.species_data
+    if not (species and species.collects_shapeshifts):
+        return
+    small_heading("SHAPESHIFT FORMS")
+    hint("Gained by killing something; one form per species — the first one stays. Tap to add or remove one.")
+
+    @ui.refreshable
+    def chips() -> None:
+        with ui.row().style("gap: 8px; flex-wrap: wrap;"):
+            for name, description in SHAPESHIFTS.items():
+                has = name in character.shapeshift_forms
+
+                def toggle(name=name, has=has) -> None:
+                    character.forget_shapeshift(name) if has else character.learn_shapeshift(name)
+                    chips.refresh()
+
+                chip(name, active=has, on_click=toggle, tooltip=description)
 
     chips()
 

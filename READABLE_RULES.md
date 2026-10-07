@@ -293,3 +293,17 @@ Everything else—rolling, AP, affinities, Actions, items, Guarding—works iden
 Ailments are negative effects that can be inflicted by Actions or Items. They last until cured or until their duration expires (see duration rules under Items). More detail coming soon.
 
 ---
+
+## 15. Species
+
+There are no classes — what a character can do comes from their **primary species**. A **secondary species** is optional (cross-species children exist) and is lineage only; it never changes your abilities.
+
+- **Elements vs. forms.** Each species can only know so many **elements**; **forms** are the weapons/attacks you imbue with them.
+- **Human** — no innate magic. Learns weapon forms and elements.
+- **Dragonborn** — knows every element. While you're using an element, you take on that element's strengths and weaknesses (your active element is the last one you imbued, until you imbue a different one).
+- **Necrowitch** — pulls weapons from their back, from a fixed list. You can carry one weapon for every 25 Strength, up to 8. Always cross-species: you must have a secondary species.
+- **Origin** — switches between the forms of magic they have mastered.
+- **Puppeteer** — spend a **full action** (ends your turn) and action points (the cost depends on the target) to take over an opponent's next turn. You play that turn, rolling for them: they act for **your** side that turn. Some things can't be controlled.
+- **Skinwalker** — gains a shapeshift form from something they kill, one form per species.
+
+---

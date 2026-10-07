@@ -43,6 +43,10 @@ for the multiplayer chat/session features. See **Running it** below.
     battle-facing details: range, multipliers, forced movement, ailments, etc.), and a
     tap-to-toggle picker for which elements the character can imbue attacks with.
   - *Locker* — carried items.
+  - *Species* — there are no classes: a character's **primary species** determines what it
+    can do and a **secondary species** is optional lineage. Six species are built in
+    (Human, Dragonborn, Necrowitch, Origin, Puppeteer, Skinwalker — lore in `species/`);
+    anything else is a plain creature with no special rules.
   - The DM can individually **lock** any tab of a player character's sheet from the DM
     Operator screen; a player can't open a locked tab and can't unlock it themselves.
 

@@ -1,12 +1,17 @@
 import re
 import random
+import actions
 
 from nicegui import ui, app, Client
 from core.constants import ABILITY_SCORES, ALL_SKILLS, BATTLE_STATS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
+from core.species import (
+    DEFAULT_CONTROL_COST, ELEMENT_CHART, FORM_POOLS, KNOWABLE_ELEMENTS, SHAPESHIFTS,
+    Species, canonical_shapeshift, canonical_species_name, find_species,
+)
 from core.store import characters, save_characters
 import asyncio
 
-
+#TODO: move all the classes to separate files for each class, making a constant dict[str, cls] for their pools, then import them here
 class AttackForm:
     """A known weapon/attack form — see BATTLE_RULES.md. range == 1 means melee."""
 
@@ -34,48 +39,6 @@ class AttackForm:
 
     def __iter__(self):
         yield from vars(self).items()
-
-
-class Action:
-    """A special move — see BATTLE_RULES.md. Resolution lives on core.battle.Battle,
-    since it needs turn/positioning context an Action instance doesn't have on its own."""
-
-    def __init__(
-        self,
-        name: str,
-        description: str = "",
-        hits: int = 1,
-        damage_multiplier: float = 1.0,
-        heal_multiplier: float = 1.0,
-        cost: int = 0,
-        attacks: int = 1,
-        targets: int = 1,
-        range: int = 1,
-        available_elements: list[str] = None,
-        ailments: list[tuple] = None,
-        self_move: tuple = None,    # (distance, direction) forced movement on the user
-        target_move: tuple = None,  # (distance, direction) forced movement on each hit target
-        desc: str = None,  # accepted as an alias for `description` (matches BATTLE_RULES.md's field name)
-    ):
-        self.name = name
-        self.description = desc if desc is not None else description
-        self.hits = hits
-        self.damage_multiplier = damage_multiplier
-        self.heal_multiplier = heal_multiplier
-        self.cost = cost
-        self.attacks = attacks
-        self.targets = targets
-        self.range = range
-        self.available_elements = list(available_elements or [])
-        # each entry: (ailment: str, chance: int, hits: list[int] | "ALL")
-        self.ailments = [tuple(a) for a in (ailments or [])]
-        # (distance: int, direction: "forward" | "back" | "left" | "right") — see BATTLE_RULES.md
-        self.self_move = tuple(self_move) if self_move else None
-        self.target_move = tuple(target_move) if target_move else None
-
-    def __iter__(self):
-        yield from vars(self).items()
-
 
 class SoulAttachment:
     def __init__(
@@ -120,6 +83,7 @@ class Item:
     def __iter__(self):
         yield from vars(self).items()
 
+# This is the marker for where the classes end
 
 def _stat_attr(stat: str) -> str:
     """The attribute that holds a stat's value. The `health` stat lives in `max_health`,
@@ -154,6 +118,21 @@ def _default_file_id(names: dict) -> str:
     return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", names.get("English", "character").lower().replace(" ", "_"))
 
 
+def _normalize_elements(elements) -> list[str]:
+    """known_elements as a clean list: no duplicates, no BASIC (always available, never "known"),
+    and every name a real element."""
+    cleaned = [e for e in dict.fromkeys(elements or []) if e != "BASIC"]
+    unknown = [e for e in cleaned if e not in KNOWABLE_ELEMENTS]
+    if unknown:
+        raise ValueError(f"unknown element(s): {', '.join(map(str, unknown))}")
+    return cleaned
+
+
+def form_from_pool(pool: str, name: str) -> "AttackForm":
+    """A fresh AttackForm built from an entry of one of core.species.FORM_POOLS."""
+    return AttackForm(name, **FORM_POOLS[pool][name])
+
+
 def _base_state_defaults() -> dict:
     """What __setstate__ back-fills for a save written before a field existed. A function (not
     a constant) so each unpickled character gets its own fresh lists/sets."""
@@ -165,6 +144,8 @@ def _base_state_defaults() -> dict:
         "actions": [], "locker": [], "attachments": {}, "locked_tabs": [],
         "action_points": 0, "action_meter": 0.0, "attacks_remaining": 0, "guarding": False,
         "ailments": [], "stat_modifiers": [], "discovered_elements": set(), "taunted_by": None,
+        "secondary_species": None, "shapeshift_forms": [], "control_cost": DEFAULT_CONTROL_COST,
+        "active_element": None, "controlled_by": None,
     }
 
 
@@ -193,12 +174,17 @@ class DemonCharacter:
     *attribute* is current HP, always kept within 0..max_health. Every stat has a matching
     `<stat>_exp` for `increase_stat`.
 
+    There are no classes: what a character can do comes from its **primary species** (`species`,
+    required — see core/species.py and BATTLE_RULES.md's "Species" section). `secondary_species`
+    is optional lineage (cross-species children are common) and never changes abilities. A
+    primary species that isn't registered is a plain creature with no species rules.
+
     Persistence: constructing a character registers it in core.store.characters and saves, and
     assigning any attribute saves (`__setattr__`) — so everything permanent (HP, stats, locker,
     credits, ...) autosaves just by being assigned. Battle-transient fields (action_points,
     action_meter, attacks_remaining, guarding, ailments, stat_modifiers, discovered_elements,
-    taunted_by) are set with object.__setattr__ by core.battle to skip that save, and are left
-    out of to_dict(). `__setstate__` upgrades older saves — see there.
+    taunted_by, active_element, controlled_by) are set with object.__setattr__ by core.battle to
+    skip that save, and are left out of to_dict(). `__setstate__` upgrades older saves — see there.
     """
 
     _IS_ALLY = True
@@ -209,10 +195,11 @@ class DemonCharacter:
     def __init__(
         self,
         names: dict[str, str],
-        species: str = "",
+        species: str,
         background: str = "",
         appearance: str = "",
         *,
+        secondary_species: str = None,
         # battle stats — `health` is the max-health stat; `current_health` defaults to full
         health: int,
         strength: int,
@@ -254,6 +241,8 @@ class DemonCharacter:
         locker: list = None,
         attachments: dict = None,
         credits: int = 0,
+        shapeshift_forms: list = None,          # Skinwalkers only: forms gained from kills
+        control_cost: int | None = DEFAULT_CONTROL_COST,  # AP for a Puppeteer to take this over; None = can't be
         # presentation / identity
         image: str = None,
         icon: str = None,
@@ -264,9 +253,18 @@ class DemonCharacter:
         def _set(name, value):
             object.__setattr__(self, name, value)
 
+        if not (species or "").strip():
+            raise ValueError("a primary species is required")
+        primary_species = find_species(species)
+        known_elements = _normalize_elements(known_elements)
+        if primary_species and primary_species.innate_elements:
+            # e.g. Dragonborn always know every element, whatever was passed in.
+            known_elements = [e for e in KNOWABLE_ELEMENTS if e in primary_species.innate_elements or e in known_elements]
+
         _set("names", dict(names))
         _set("file_id", file_id or _default_file_id(names))
-        _set("species", species)
+        _set("species", canonical_species_name(species))
+        _set("secondary_species", canonical_species_name(secondary_species) or None)
         _set("background", background)
         _set("appearance", appearance)
         _set("image", image)
@@ -293,13 +291,22 @@ class DemonCharacter:
         _set("initiative_bonus", initiative_bonus)
         _set("attack_limit", attack_limit)
         _set("known_forms", [AttackForm(**f) if isinstance(f, dict) else f for f in (known_forms or [])])
-        _set("known_elements", list(known_elements or []))
+        _set("known_elements", known_elements)
         _set("element_affinities", dict(element_affinities or {}))
         _set("actions", [Action(**a) if isinstance(a, dict) else a for a in (actions or [])])
         _set("locker", [Item(**i) if isinstance(i, dict) else i for i in (locker or [])])
         _set("attachments", {slot: SoulAttachment(**a) if isinstance(a, dict) else a
                              for slot, a in (attachments or {}).items()})
         _set("credits", credits)
+        _set("control_cost", control_cost)
+        forms = []
+        for form in shapeshift_forms or []:
+            key = canonical_shapeshift(form)
+            if key is None:
+                raise ValueError(f"unknown shapeshift: {form!r}")
+            if key not in forms:
+                forms.append(key)
+        _set("shapeshift_forms", forms)
 
         # Battle-transient state — reset by core.battle.Battle at the start of each battle,
         # never exported (see to_dict).
@@ -311,8 +318,12 @@ class DemonCharacter:
         _set("stat_modifiers", [])    # [(stat, amount, turns_remaining), ...]
         _set("discovered_elements", set())  # elements this character has been hit with, this battle
         _set("taunted_by", None)      # DemonCharacter this one is forced to target, while TAUNTED
+        _set("active_element", None)  # Dragonborn: the element whose affinities they currently have
+        _set("controlled_by", None)   # Puppeteer that has taken over this character's next turn
 
         _set("locked_tabs", [])       # sheet tabs the DM has locked, see set_tab_locked; saved but not exported
+
+        self._check_species_rules()  # raises before the character is registered anywhere
 
         characters.append(self)
         save_characters()
@@ -384,6 +395,8 @@ class DemonCharacter:
             state.setdefault(key, default)
         state.setdefault("file_id", _default_file_id(state.get("names", {})))
 
+        state["species"] = canonical_species_name(state.get("species"))  # "humans" -> "Human"
+        state["secondary_species"] = canonical_species_name(state.get("secondary_species")) or None
         state["proficencies"] = _normalize_skills(state.get("proficencies"), strict=False)
         state["health"] = max(0, min(state["health"], state["max_health"]))
         # Used to be stored fields; now derived (see the `ally` and `evasion_class` properties).
@@ -396,7 +409,8 @@ class DemonCharacter:
         data = {
             "type": type(self).__name__,
             "names": dict(self.names), "file_id": self.file_id,
-            "species": self.species, "background": self.background, "appearance": self.appearance,
+            "species": self.species, "secondary_species": self.secondary_species,
+            "background": self.background, "appearance": self.appearance,
             "image": self.image, "icon": self.icon, "theme_song": self.theme_song,
             "health": self.max_health, "current_health": self.health,
             "proficencies": dict(self.proficencies), "proficiency_bonus": self.proficency_bonus,
@@ -408,6 +422,7 @@ class DemonCharacter:
             "locker": [dict(i) for i in self.locker],
             "attachments": {slot: dict(a) for slot, a in self.attachments.items()},
             "credits": self.credits,
+            "shapeshift_forms": list(self.shapeshift_forms), "control_cost": self.control_cost,
         }
         for stat in ABILITY_SCORES + BATTLE_STATS:
             if stat != "health":
@@ -422,6 +437,103 @@ class DemonCharacter:
 
     def __iter__(self):
         yield from self.to_dict().items()
+
+    # ── Species ────────────────────────────────────────────────────────────────
+
+    @property
+    def species_data(self) -> Species | None:
+        """The registered Species this character's *primary* species is (None for a plain
+        creature). Only the primary species gives abilities."""
+        return find_species(self.species)
+
+    @property
+    def max_known_elements(self) -> int | None:
+        """How many elements this character can know (None = no limit, for an unregistered species)."""
+        species = self.species_data
+        return species.max_elements if species else None
+
+    @property
+    def form_limit(self) -> int | None:
+        """How many forms this character's species allows it, given its current Strength (None =
+        no limit). Necrowitches: one weapon per 25 Strength, at most 8."""
+        species = self.species_data
+        return species.max_forms(self.strength) if species and species.max_forms else None
+
+    def _check_species_rules(self) -> None:
+        """Raise ValueError if this character breaks its species' rules. Only run on creation:
+        an existing save is never rejected for them."""
+        if self.secondary_species and self.secondary_species.lower() == self.species.lower():
+            raise ValueError("the secondary species must differ from the primary species")
+        species = self.species_data
+        if species is None:
+            return
+        if species.requires_secondary and not self.secondary_species:
+            raise ValueError(f"every {species.name} is cross-species: a secondary species is required")
+        if len(self.known_elements) > species.max_elements:
+            raise ValueError(f"a {species.name} can know at most {species.max_elements} element(s)")
+        if species.strict_forms:
+            pool = FORM_POOLS[species.form_pool]
+            bad = [f.name for f in self.known_forms if f.name not in pool]
+            if bad:
+                raise ValueError(f"a {species.name}'s forms must come from the {species.form_pool} table: {', '.join(bad)}")
+        limit = self.form_limit
+        if limit is not None and len(self.known_forms) > limit:
+            raise ValueError(f"a {species.name} with {self.strength} strength can have at most {limit} form(s)")
+        if self.shapeshift_forms and not species.collects_shapeshifts:
+            raise ValueError(f"only a Skinwalker can have shapeshift forms, not a {species.name}")
+
+    def set_known_elements(self, elements) -> None:
+        """Replace the elements this character knows, within what its species allows."""
+        elements = _normalize_elements(elements)
+        species = self.species_data
+        if species and species.innate_elements and set(elements) != set(species.innate_elements):
+            raise ValueError(f"a {species.name} always knows every element")
+        if species and len(elements) > species.max_elements:
+            raise ValueError(f"a {species.name} can know at most {species.max_elements} element(s)")
+        self.known_elements = elements
+
+    def learn_form(self, name: str) -> None:
+        """Add a form from this character's species' form table (e.g. a Necrowitch's weapon).
+        Does nothing if it already has it; raises if the species has no such table, the form isn't
+        in it, or the species' form limit is already reached."""
+        species = self.species_data
+        if not (species and species.form_pool):
+            raise ValueError("this character's species has no form table")
+        if name not in FORM_POOLS[species.form_pool]:
+            raise ValueError(f"{name!r} isn't in the {species.form_pool} table")
+        if any(f.name == name for f in self.known_forms):
+            return
+        limit = self.form_limit
+        if limit is not None and len(self.known_forms) >= limit:
+            raise ValueError(f"a {species.name} with {self.strength} strength can have at most {limit} form(s)")
+        self.known_forms = [*self.known_forms, form_from_pool(species.form_pool, name)]
+
+    def forget_form(self, name: str) -> None:
+        self.known_forms = [f for f in self.known_forms if f.name != name]
+
+    def learn_shapeshift(self, species_name: str) -> bool:
+        """Skinwalkers: gain the shapeshift form of `species_name` (a SHAPESHIFTS key, any case).
+        A Skinwalker has at most one form per species, so a repeat does nothing — the first one
+        stays. Returns whether a new form was gained (False too for anyone who isn't a
+        Skinwalker, or a species with no entry in SHAPESHIFTS)."""
+        species = self.species_data
+        key = canonical_shapeshift(species_name)
+        if not (species and species.collects_shapeshifts) or key is None or key in self.shapeshift_forms:
+            return False
+        self.shapeshift_forms = [*self.shapeshift_forms, key]
+        return True
+
+    def forget_shapeshift(self, species_name: str) -> None:
+        self.shapeshift_forms = [f for f in self.shapeshift_forms if f.lower() != species_name.strip().lower()]
+
+    def affinity_to(self, element: str) -> str:
+        """How this character reacts to being hit by `element`: its own `element_affinities` —
+        except a Dragonborn, who takes on the strengths and weaknesses of the element it's
+        currently using (`active_element`, see core.species.ELEMENT_CHART) instead."""
+        species = self.species_data
+        if species and species.takes_active_element and self.active_element:
+            return ELEMENT_CHART.get(self.active_element, {}).get(element, "normal")
+        return self.element_affinities.get(element, "normal")
 
     # ── Sheet locks ────────────────────────────────────────────────────────────
 
@@ -553,6 +665,8 @@ def character_from_dict(data: dict) -> DemonCharacter:
     type_name = data.pop("type", None) or ("CPUEnemy" if "CPU_diff" in data else "DemonCharacter")
     if type_name not in CHARACTER_TYPES:
         raise ValueError(f"unknown character type: {type_name!r}")
+    if not str(data.get("species") or "").strip():
+        raise ValueError("a primary species is required")
     if "max_health" in data:
         data["current_health"] = data.get("health")
         data["health"] = data.pop("max_health")

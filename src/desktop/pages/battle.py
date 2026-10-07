@@ -219,6 +219,11 @@ def _battle_screen(refresh_screen) -> None:
         ui.label(f"{_char_name(current)}'s turn").classes("cinzel text-red-accent").style(
             "font-size: 16px; font-weight: bold;"
         )
+        puppeteer = battle.controller_of(current)
+        if puppeteer is not None:
+            ui.label(f"controlled by {_char_name(puppeteer)}").style(
+                "color: #aa66cc; font-size: 12px; font-weight: bold;"
+            )
         ui.label(f"Attacks: {current.attacks_remaining}").style("color: #aaa; font-size: 12px;")
         ui.label(f"AP: {current.action_points}").style("color: #aaa; font-size: 12px;")
         ui.label(f"Meter: {current.action_meter:.0f}%").style("color: #666; font-size: 11px;")
@@ -243,6 +248,8 @@ def _battle_screen(refresh_screen) -> None:
             _action_panel(battle, current, others, refresh_screen)
         if current.locker:
             _item_panel(battle, current, others, refresh_screen)
+    if current.species_data and current.species_data.can_puppeteer:
+        _control_panel(battle, current, refresh_screen)
     _guard_button(battle, current, refresh_screen)
 
     _log_panel(battle)
@@ -262,6 +269,10 @@ def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
             )
             if c.guarding:
                 ui.icon("shield").style("color: #4488cc; font-size: 14px;").tooltip("Guarding")
+            if c.controlled_by is not None:
+                ui.icon("link").style("color: #aa66cc; font-size: 14px;").tooltip(
+                    f"{_char_name(c.controlled_by)} will play this character's next turn"
+                )
             if not c.ally and not getattr(c, "veins_shown", True):
                 # Cosmetic only -- the DM still sees real numbers here, this is just a
                 # reminder that a player-facing display shouldn't show this one's HP bar.
@@ -475,6 +486,38 @@ async def _do_item(battle: Battle, user, picked: dict, refresh_screen) -> None:
     outcome = battle.use_item(user, picked["target"], picked["item"])
     if outcome.success:
         ui.notify(f"Used {picked['item'].name}.", type="positive")
+    else:
+        ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
+    await _run_ai_turns(battle)
+    refresh_screen()
+
+
+def _control_panel(battle: Battle, current, refresh_screen) -> None:
+    """Puppeteers only: spend a full action (and the target's control cost in AP) to take over an
+    opponent's next turn — see BATTLE_RULES.md's "Species" section."""
+    ui.label("TAKE CONTROL").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
+    targets = battle.control_targets(current)
+    if not targets:
+        ui.label("Nothing here can be taken over.").style("color: #555; font-style: italic; font-size: 12px;")
+        return
+    picked = {"target": targets[0]}
+    with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
+        ui.select(
+            {c: f"{_char_name(c)} ({c.control_cost} AP)" for c in targets}, value=picked["target"],
+            on_change=lambda e: picked.__setitem__("target", e.value),
+        ).style(_SELECT_STYLE).props("dense outlined")
+        ui.button(
+            "Take control", on_click=lambda: _do_control(battle, current, picked, refresh_screen)
+        ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
+    ui.label("A full action: it ends your turn, and you play that character's next turn.").style(
+        "color: #666; font-size: 11px;"
+    )
+
+
+async def _do_control(battle: Battle, user, picked: dict, refresh_screen) -> None:
+    outcome = battle.take_control(user, picked["target"])
+    if outcome.success:
+        ui.notify(f"{_char_name(user)} takes control of {_char_name(picked['target'])}.", type="info")
     else:
         ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
     await _run_ai_turns(battle)

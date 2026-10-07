@@ -143,7 +143,9 @@ def _make_card(character: DemonCharacter) -> None:
             "text-align: center; max-width: 126px;"
             "white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
         )
-        ui.label(getattr(character, "species", "")).style(
+        ui.label(
+            character.species + (f" / {character.secondary_species}" if character.secondary_species else "")
+        ).style(
             "color: #888; font-size: 11px; font-style: italic; text-align: center;"
             "max-width: 126px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
         )

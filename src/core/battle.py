@@ -8,7 +8,7 @@ combatants occupy a Grid and AttackForm.range is checked against actual grid dis
 in range.
 
 Battle-transient character state (action_points, action_meter, attacks_remaining, guarding,
-ailments, stat_modifiers, discovered_elements, taunted_by) lives directly
+ailments, stat_modifiers, discovered_elements, taunted_by, active_element, controlled_by) lives directly
 on DemonCharacter rather than on this module's Combatant wrapper, set via
 object.__setattr__ to skip DemonCharacter.__setattr__'s save-on-every-write (see its
 module docstring) — everything in that list is already excluded from DemonCharacter.__iter__.
@@ -25,6 +25,7 @@ from core.ailments import AILMENT_RULES, AilmentRule
 from core.constants import ALL_ELEMENTS
 from core.grid import Grid, SquareType
 from core.models import Action, AttackForm, DemonCharacter, Item, prompt_roll
+from core.species import canonical_shapeshift
 
 _NO_RULE = AilmentRule()
 
@@ -132,6 +133,8 @@ class Battle:
             object.__setattr__(character, "action_points", character.technique)
             object.__setattr__(character, "action_meter", 0.0)
             object.__setattr__(character, "taunted_by", None)
+            object.__setattr__(character, "active_element", None)
+            object.__setattr__(character, "controlled_by", None)
 
         self.combatants: list[Combatant] = [Combatant(c) for c in (*allies, *enemies)]
         self.turn_order: list[Combatant] = []  # sorted by initiative once start() rolls it
@@ -223,8 +226,10 @@ class Battle:
     @property
     def current_is_ai(self) -> bool:
         """Whether the combatant whose turn it is right now is CPU-controlled —
-        lets callers (the UI) know to call take_ai_turn() instead of waiting on input."""
-        return self._started and not self.is_over() and self.current.character.is_cpu
+        lets callers (the UI) know to call take_ai_turn() instead of waiting on input. A CPU
+        combatant a Puppeteer has taken over is not: a person plays that turn."""
+        return (self._started and not self.is_over() and self.current.character.is_cpu
+                and self.controller_of(self.current.character) is None)
 
     # ── Turn flow ─────────────────────────────────────────────────────────────
 
@@ -241,6 +246,7 @@ class Battle:
         # stunned skip doesn't really "take" a turn to end in the first place.
         self._apply_overtime(self.current.character)
         self._apply_anyone_overtime()
+        self._release_control(self.current.character)  # a taken-over turn is over once it ends
 
         start_index = self.turn_index
         while True:
@@ -260,10 +266,13 @@ class Battle:
             if not self._is_stunned(character):
                 break
             self.log.append(f"{self._name(character)} can't act and their turn is skipped.")
+            self._release_control(character)  # a stunned character's taken-over turn is lost
             self._apply_overtime(character)
             if self.turn_index == start_index:
                 break  # nobody else can act; is_over() / a stalemate is on the caller
-        self.log.append(f"-- Round {self.round}: {self._name(self.current.character)}'s turn --")
+        controller = self.controller_of(self.current.character)
+        by = f" (controlled by {self._name(controller)})" if controller else ""
+        self.log.append(f"-- Round {self.round}: {self._name(self.current.character)}'s turn{by} --")
 
     def pass_turn(self, character: DemonCharacter) -> ActionOutcome:
         """
@@ -311,6 +320,84 @@ class Battle:
     def _maybe_end_turn(self, user: DemonCharacter) -> None:
         if user.attacks_remaining <= 0:
             self.next_turn()
+
+    # ── Puppeteers (see BATTLE_RULES.md's "Species" section) ───────────────────────
+
+    def controller_of(self, character: DemonCharacter) -> DemonCharacter | None:
+        """The Puppeteer playing `character`'s turn right now — only during the turn it took
+        over, and only while that Puppeteer is still standing."""
+        puppeteer = character.controlled_by
+        if puppeteer is None or not self._started or character is not self.current.character:
+            return None
+        if puppeteer.health <= 0:
+            self._release_control(character)
+            return None
+        return puppeteer
+
+    @staticmethod
+    def _release_control(character: DemonCharacter) -> None:
+        if character.controlled_by is not None:
+            object.__setattr__(character, "controlled_by", None)
+
+    def _side(self, character: DemonCharacter) -> bool:
+        """Which side `character` is acting for right now: its own, unless a Puppeteer is
+        playing its turn, in which case it acts for the Puppeteer's side."""
+        return (self.controller_of(character) or character).ally
+
+    def _is_friendly(self, a: DemonCharacter, b: DemonCharacter) -> bool:
+        return self._side(a) == self._side(b)
+
+    def _roller(self, character: DemonCharacter) -> DemonCharacter:
+        """Whose dice get rolled for `character`'s actions: the Puppeteer's, if one is playing it."""
+        return self.controller_of(character) or character
+
+    def control_targets(self, user: DemonCharacter) -> list[DemonCharacter]:
+        """Who `user` could take over right now, ignoring its AP/attacks: living opponents that can
+        be controlled at all (control_cost isn't None) and aren't already someone's puppet."""
+        return [
+            c.character for c in self.combatants
+            if c.character is not user and c.character.health > 0 and not self._is_friendly(user, c.character)
+            and c.character.control_cost is not None and c.character.controlled_by is None
+        ]
+
+    def take_control(self, user: DemonCharacter, target: DemonCharacter) -> ActionOutcome:
+        """
+        A Puppeteer takes over an opponent's next turn — a full action: it ends the user's turn,
+        uses one of their attacks and costs the *target's* `control_cost` in action points (None
+        means that target can't be controlled at all). When the target's turn comes, the Puppeteer
+        plays it: the target acts for the Puppeteer's side, rolled for by the Puppeteer, then
+        goes back to normal. Whatever a taken-over turn does to a non-opponent, it does as the
+        Puppeteer's side would. See BATTLE_RULES.md.
+        """
+        if user is not self.current.character:
+            return ActionOutcome(False, reason="not_your_turn")
+        species = user.species_data
+        if not (species and species.can_puppeteer):
+            return ActionOutcome(False, reason="not_a_puppeteer")
+        if self._blocks(user, "use_action"):  # it's a full action, like any Action
+            return ActionOutcome(False, reason="prone" if user.has_ailment("PRONE") else "forgetful")
+        if target is user or target.health <= 0:
+            return ActionOutcome(False, reason="invalid_target")
+        if self._is_friendly(user, target):
+            return ActionOutcome(False, reason="not_an_opponent")
+        if target.control_cost is None:
+            return ActionOutcome(False, reason="uncontrollable")
+        if target.controlled_by is not None:
+            return ActionOutcome(False, reason="already_controlled")
+        if user.action_points < target.control_cost:
+            return ActionOutcome(False, reason="no_action_points")
+        if user.attacks_remaining < 1:
+            return ActionOutcome(False, reason="not_enough_attacks")
+
+        user.action_points -= target.control_cost
+        object.__setattr__(user, "attacks_remaining", user.attacks_remaining - 1)
+        object.__setattr__(target, "controlled_by", user)
+        self.log.append(
+            f"{self._name(user)} takes control of {self._name(target)} "
+            f"({target.control_cost} AP) — they will play its next turn."
+        )
+        self.next_turn()  # using a full action always ends the turn
+        return ActionOutcome(True)
 
     # ── Ailments (see BATTLE_RULES.md's "Ailments" and "Technical moves" sections) ──
 
@@ -557,10 +644,11 @@ class Battle:
         object.__setattr__(user, "attacks_remaining", user.attacks_remaining - form.cost)
         if element is not None:
             user.action_points -= 3
+            object.__setattr__(user, "active_element", element)  # only matters to Dragonborn
         element = element or "BASIC"
 
         str_bonus = user.get_stat_bonus("strength")
-        [d20] = await prompt_roll(20, str_bonus + form.bonus, user)
+        [d20] = await prompt_roll(20, str_bonus + form.bonus, self._roller(user))
         d100 = await self._roll_d100(user)
 
         had_paralysis = target.has_ailment("PARALYSIS")
@@ -602,6 +690,8 @@ class Battle:
 
         user.action_points -= action.cost
         object.__setattr__(user, "attacks_remaining", user.attacks_remaining - action.attacks)
+        if element is not None:
+            object.__setattr__(user, "active_element", element)  # only matters to Dragonborn
         element = element or "BASIC"
         user_facing = self._combatant_for(user).facing
 
@@ -610,7 +700,7 @@ class Battle:
             target_results: list[HitResult] = []
             for hit_index in range(action.hits):
                 str_bonus = user.get_stat_bonus("strength")
-                [d20] = await prompt_roll(20, str_bonus, user)
+                [d20] = await prompt_roll(20, str_bonus, self._roller(user))
                 d100 = await self._roll_d100(user)
                 result = await self._resolve_hit(
                     user, target, action.damage_multiplier, action.heal_multiplier, d20, d100, element,
@@ -634,7 +724,7 @@ class Battle:
         return MultiHitOutcome(True, results=results)
 
     async def _roll_d100(self, user: DemonCharacter) -> int:
-        [d100] = await prompt_roll(100, 0, user)
+        [d100] = await prompt_roll(100, 0, self._roller(user))
         if d100 < 50 and not user.has_ailment("WEAK_RANGE"):
             d100 += 50
         return d100
@@ -660,21 +750,25 @@ class Battle:
 
         used_d100 = d100 * 2 if critical else d100
 
+        friendly = self._is_friendly(user, target)
         technical_ailment = None
-        if target.ally != user.ally:
+        if not friendly:
             technical_ailment = self._check_technical(target, element, d20, forced_movement=forced_movement)
 
         if grant_meter:
             self._gain_meter_and_exp(user, used_d100, technical=technical_ailment is not None)
 
-        if target.ally == user.ally:
+        if friendly:
             delta = self._apply_heal(user, target, heal_mult * self._heal_amplify(target), used_d100)
             reflected = 0.0
         else:
+            was_standing = target.health > 0
             delta, reflected = self._apply_damage(
                 target, damage_mult * self._damage_amplify(user), user.battle_stat("strength"), used_d100, element,
                 technical=technical_ailment is not None, reflect_to=user,
             )
+            if was_standing and target.health <= 0:
+                self._note_kill(user, target)
             if technical_ailment:
                 self._remove_ailment(target, technical_ailment)
             self._maybe_wake(target)
@@ -701,20 +795,24 @@ class Battle:
 
         used_d100 = reused_d100 * 2 if critical else reused_d100
 
+        friendly = self._is_friendly(attacker, defender)
         technical_ailment = None
-        if attacker.ally != defender.ally:
+        if not friendly:
             technical_ailment = self._check_technical(attacker, "BASIC", d20)
 
         self._gain_meter_and_exp(defender, used_d100, technical=technical_ailment is not None)
 
-        if attacker.ally == defender.ally:
+        if friendly:
             delta = self._apply_heal(defender, attacker, 1.0 * self._heal_amplify(attacker), used_d100)
             reflected = 0.0
         else:
+            was_standing = attacker.health > 0
             delta, reflected = self._apply_damage(
                 attacker, 1.0 * self._damage_amplify(defender), defender.battle_stat("strength"), used_d100, "BASIC",
                 technical=technical_ailment is not None, reflect_to=defender,
             )
+            if was_standing and attacker.health <= 0:
+                self._note_kill(defender, attacker)
             if technical_ailment:
                 self._remove_ailment(attacker, technical_ailment)
             self._maybe_wake(attacker)
@@ -733,7 +831,7 @@ class Battle:
         raw = multiplier * (strength * (used_d100 / 100.0))
         if technical:
             raw *= 1.5  # see BATTLE_RULES.md's "Technical moves" section
-        affinity = target.element_affinities.get(element, "normal")
+        affinity = target.affinity_to(element)  # a Dragonborn's follows the element it's using
         if element == "BASIC" and affinity == "weak":
             affinity = "normal"  # BASIC can have any other affinity, but is never a weakness
         object.__setattr__(target, "discovered_elements", target.discovered_elements | {element})
@@ -772,6 +870,22 @@ class Battle:
         technical and so on): whole points, minus their defense, never below 0. See
         BATTLE_RULES.md's "Defense" section."""
         return max(0, int(raw) - victim.battle_stat("defense"))
+
+    def _note_kill(self, killer: DemonCharacter, victim: DemonCharacter) -> None:
+        """A Skinwalker that kills something can take its shape: it gains the victim's species'
+        shapeshift form, if that species has one (core.species.SHAPESHIFTS) and the Skinwalker
+        doesn't already have a form of it — one form per species, the first stays. Nothing
+        happens for anyone else."""
+        species = killer.species_data
+        if not (species and species.collects_shapeshifts):
+            return
+        key = canonical_shapeshift(victim.species)
+        if key is None:
+            return
+        if killer.learn_shapeshift(key):
+            self.log.append(f"{self._name(killer)} can now shapeshift into a {key}!")
+        else:
+            self.log.append(f"{self._name(killer)} already has a {key} form — the first one stays.")
 
     def _apply_heal(self, user: DemonCharacter, target: DemonCharacter, multiplier: float, used_d100: int) -> float:
         raw = multiplier * (user.battle_stat("support") * (used_d100 / 100.0))
@@ -919,7 +1033,7 @@ class Battle:
         known = set(character.known_elements)
         weak_targets = [
             o for o in opponents
-            if any(o.element_affinities.get(e) == "weak" for e in o.discovered_elements & known)
+            if any(o.affinity_to(e) == "weak" for e in o.discovered_elements & known)
         ]
         return min(weak_targets or opponents, key=lambda o: o.health)
 
@@ -936,7 +1050,7 @@ class Battle:
         if self._blocks(character, "imbue"):
             return None
         for element in target.discovered_elements & set(character.known_elements):
-            if target.element_affinities.get(element) == "weak":
+            if target.affinity_to(element) == "weak":
                 return element
         return None
 
@@ -976,7 +1090,7 @@ class Battle:
             if element not in target.discovered_elements:
                 report[element] = "?"
                 continue
-            affinity = target.element_affinities.get(element, "normal")
+            affinity = target.affinity_to(element)
             if element == "BASIC" and affinity == "weak":
                 affinity = "normal"
             report[element] = affinity
