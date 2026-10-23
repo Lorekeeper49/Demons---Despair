@@ -15,8 +15,9 @@ import desktop.state as state
 from core.constants import ALL_SKILLS, SKILL_ABILITIES
 from core.i18n import t
 from core.models import CHARACTER_TYPES
-from core.species import DEFAULT_CONTROL_COST, FORM_POOLS, KNOWABLE_ELEMENTS, find_species
-from desktop.species_ui import OTHER, chip, hint, lore_block, primary_options, secondary_options
+from core.attack_forms import available_forms
+from core.species import DEFAULT_CONTROL_COST, KNOWABLE_ELEMENTS, find_species
+from desktop.species_ui import OTHER, chip, form_tooltip, hint, lore_block, primary_options, secondary_options
 
 # (field, label) — health is the max-health stat; the rest are the other five battle stats.
 _BATTLE_STATS = [
@@ -173,7 +174,7 @@ def character_creator_view() -> None:
                      if limit is not None else "Tap a form to toggle whether this character starts with it.")
                 )
                 with ui.row().style("gap: 8px; flex-wrap: wrap;"):
-                    for name, params in FORM_POOLS[primary.form_pool].items():
+                    for name, pool_form in available_forms(primary.form_pool, primary.name).items():
                         def toggle_form(name=name) -> None:
                             if name in form["forms"]:
                                 form["forms"].discard(name)
@@ -187,10 +188,7 @@ def character_creator_view() -> None:
                                 form["forms"].add(name)
                             species_section.refresh()
 
-                        chip(name, active=name in form["forms"], on_click=toggle_form,
-                             tooltip=(f"{params['type'].lower()} form" if "type" in params else
-                                      f"range {params.get('range', 1)}, +{params.get('bonus', 0)}, "
-                                      f"x{params.get('damage_multiplier', 1.0)}"))
+                        chip(name, active=name in form["forms"], on_click=toggle_form, tooltip=form_tooltip(pool_form))
             elif primary and primary.collects_shapeshifts:
                 hint("A Skinwalker gains shapeshift forms by killing things — add them on its sheet.")
 
@@ -321,7 +319,8 @@ def _create(form: dict) -> None:
     primary = find_species(primary_name)
     forms = []
     if primary and primary.form_pool:
-        forms = [dict(name=n, **FORM_POOLS[primary.form_pool][n]) for n in sorted(form["forms"])]
+        pool = available_forms(primary.form_pool, primary.name)
+        forms = [dict(pool[n]) for n in sorted(form["forms"]) if n in pool]
 
     kwargs = dict(
         names={"English": name},

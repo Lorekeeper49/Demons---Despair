@@ -4,8 +4,9 @@ import desktop.state as state
 from core.constants import ABILITY_SCORES, ALL_SKILLS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.i18n import options, t
 from core.models import DemonCharacter, Action, AttackForm, Item
-from core.species import DEFAULT_CONTROL_COST, FORM_POOLS, KNOWABLE_ELEMENTS, SHAPESHIFTS
-from desktop.species_ui import chip, hint, lore_block, small_heading
+from core.attack_forms import available_forms
+from core.species import DEFAULT_CONTROL_COST, KNOWABLE_ELEMENTS, SHAPESHIFTS
+from desktop.species_ui import chip, form_tooltip, hint, lore_block, small_heading
 
 
 def character_detail_view() -> None:
@@ -385,7 +386,7 @@ def _form_picker(character: DemonCharacter, refresh_forms) -> None:
         hint(f"A {species.name} with {character.strength} strength can have {limit} "
              f"(one per 25 strength, at most 8) — has {len(owned)}{over}.")
     with ui.row().style("gap: 8px; flex-wrap: wrap;"):
-        for name, params in FORM_POOLS[species.form_pool].items():
+        for name, pool_form in available_forms(species.form_pool, species.name).items():
             def toggle(name=name, has=name in owned) -> None:
                 try:
                     character.forget_form(name) if has else character.learn_form(name)
@@ -393,10 +394,7 @@ def _form_picker(character: DemonCharacter, refresh_forms) -> None:
                     ui.notify(str(exc), type="warning")
                 refresh_forms()
 
-            chip(name, active=name in owned, on_click=toggle,
-                 tooltip=(f"{params['type'].lower()} form" if "type" in params else
-                          f"range {params.get('range', 1)}, +{params.get('bonus', 0)}, "
-                          f"x{params.get('damage_multiplier', 1.0)}"))
+            chip(name, active=name in owned, on_click=toggle, tooltip=form_tooltip(pool_form))
 
 
 def _traversal_picker(character: DemonCharacter, refresh_forms) -> None:

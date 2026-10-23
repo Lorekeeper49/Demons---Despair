@@ -1,0 +1,7 @@
+{
+    "name": "Battleaxe",
+    "description": "A two-handed axe that hits hard.",
+    "range": 1,
+    "bonus": -1,
+    "damage_multiplier": 1.75
+}

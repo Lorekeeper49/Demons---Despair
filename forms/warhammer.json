@@ -1,0 +1,7 @@
+{
+    "name": "Warhammer",
+    "description": "A crushing hammer.",
+    "range": 1,
+    "bonus": -1,
+    "damage_multiplier": 1.6
+}

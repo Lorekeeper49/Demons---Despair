@@ -1,0 +1,7 @@
+{
+    "name": "Crossbow",
+    "description": "A slower, harder-hitting ranged weapon.",
+    "range": 5,
+    "bonus": 1,
+    "damage_multiplier": 1.3
+}

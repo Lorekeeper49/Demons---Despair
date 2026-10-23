@@ -77,6 +77,16 @@ isn't one of the six below is just a plain creature (a wolf, a goblin) with no s
 lore for each species lives in `species/*.md`; the rules below live in code in `core/species.py`,
 as editable tables.
 
+**Where forms come from.** Ready-made forms are JSON files in the project's `forms/` folder, one
+form per file (the form's fields as keys: `name`, `description`, `range`, `bonus`,
+`damage_multiplier`, ...). A file with a `type` (`TRAVERSAL` or `BATTLE`) is an origin form and goes
+in `ORIGIN_FORM_POOL`; any other is an attack form and goes in `ATTACK_FORM_POOL`. A form's
+optional `can_equip` is the list of species that can equip it (empty = every species); a species
+uses the pool named by its `form_pool` (`"weapons"` = attack forms, `"origin"` = origin forms), and
+only the forms its species can equip. `filter_attack_forms(species=, ranged=, multi_attack=)` and
+`filter_origin_forms(species=, form_type=, ranged=)` query the pools. A bad file (invalid JSON, a
+cost below 1, a bad type, a name used twice) raises a `ValueError` naming it when the app starts.
+
 **Elements and forms are separate things.** Each species can know only so many *elements* (the
 ones it can imbue its attacks with), and its *forms* are the attack forms it uses. Species rules are
 checked when a character is created or its elements/forms are edited; a save that already breaks
@@ -84,9 +94,9 @@ them is never rejected.
 
 | Species | Elements it can know | Forms |
 |---|---|---|
-| **Human** | up to 3 (placeholder) | Weapon forms from the weapon table; any number. No innate magic. |
+| **Human** | up to 3 (placeholder) | Weapon forms from the attack-form pool; any number. No innate magic. |
 | **Dragonborn** | all 9, always | None of its own. |
-| **Necrowitch** | up to 3 (placeholder) | Weapons from the weapon table only; 1 per 25 Strength, at most 8. |
+| **Necrowitch** | up to 3 (placeholder) | Weapons from the attack-form pool only; 1 per 25 Strength, at most 8. |
 | **Origin** | up to 3 (placeholder) | Origin forms (placeholder list); any number. |
 | **Puppeteer** | up to 3 (placeholder) | None of its own. |
 | **Skinwalker** | up to 3 (placeholder) | None of its own. |
@@ -102,15 +112,15 @@ uses that element's row of `ELEMENT_CHART` (e.g. active FIRE: resists FIRE and I
 **Humans** have no innate magic, but can learn weapon forms and elements. Nothing else is special.
 
 **Necrowitches** pull weapons from their back: their known forms must all come from the weapon
-table (`WEAPONS`, placeholder numbers), and they may have `min(8, Strength // 25)` of them — taken
+pool (`ATTACK_FORM_POOL`, loaded from `forms/`; placeholder numbers), and they may have `min(8, Strength // 25)` of them — taken
 literally, so under 25 Strength a Necrowitch has none. Every Necrowitch is cross-species (a
 Necrowitch can't give birth to males, so each is the child of another species' father): a Necrowitch
 primary **requires** a secondary species, and it can't be Necrowitch. "Always female" isn't modeled —
 there's no sex field.
 
 **Origins** can switch between the forms of magic they've mastered. Their forms are
-`OriginForm`s (a kind of attack form with a `type`), drawn from `ORIGIN_FORMS` — a **placeholder**
-list, currently all TRAVERSAL; `ORIGIN_FORM_POOL` is the same list as ready-made `OriginForm`s.
+`OriginForm`s (a kind of attack form with a `type`), drawn from `ORIGIN_FORM_POOL` (loaded from `forms/`) — a **placeholder**
+list, currently all TRAVERSAL.
 There are two kinds:
 - **BATTLE** forms are used like any attack form (range, bonus, multipliers, element imbuing), except
   that every use costs exactly **one** attack.
@@ -224,7 +234,7 @@ An **AttackForm** (its own class) has:
 | `bonus` | Added to the attack's d20 roll. |
 | `damage_multiplier` | Multiplies the damage formula below. |
 | `heal_multiplier` | Multiplies the heal formula below, when the target is an ally. |
-| `cost` | How many of your attacks-for-the-turn a single use spends. |
+| `cost` | How many of your attacks-for-the-turn a single use spends. At least 1 — see "Costs can't be free". |
 
 You get `attack_limit` attacks per turn (see the top of this document). To attack: pick a
 known form, pick a target, and optionally spend 3 action points to imbue the attack with a
@@ -297,6 +307,17 @@ On a hit **with a plain weapon attack, or a counter-attack**, action meter gaine
 pushes it to 100 or past, 100 is subtracted and the combatant gains one action point.
 (Leftover overflow carries over rather than being discarded.) **Actions never grant action
 meter at all** — only plain attacks and counters do.
+
+### Costs can't be free
+
+An attack form's `cost`, and an Action's `cost` (action points) and `attacks`, must each be **at
+least 1** — nothing is free, and nothing can hand attacks or action points back. Building one with
+less (0, negative, or not a number) raises a `ValueError` naming the form/action, and so does
+assigning a bad value later (`form.cost = 0`); a character being built or imported with one is
+rejected whole, before it's registered. **Old saves are the exception:** loading must never fail
+(a failed load is followed by an autosave of an empty roster), so a stored cost below 1 — e.g. an
+old Action that used the previous default of 0 — is raised to 1 on load rather than rejected.
+Origin forms always cost exactly 1 attack.
 
 ## Ailments
 
@@ -380,17 +401,18 @@ Actions are the special moves beyond a plain weapon attack:
 
 | Field | Meaning |
 |---|---|
-| `name`, `desc` | Self-explanatory. |
+| `name`, `description` | Self-explanatory. |
 | `hits` | Number of hits the action makes. |
 | `damage_multiplier`, `heal_multiplier` | Per-hit multipliers, same formulas as attacks. |
-| `cost` | Action points spent to use it. |
-| `attacks` | Attacks-for-the-turn required to use it. |
+| `cost` | Action points spent to use it. At least 1. |
+| `attacks` | Attacks-for-the-turn required to use it. At least 1. |
 | `targets` | Number of targets you may choose. |
 | `range` | Tiles the action can reach, checked the same way an `AttackForm`'s is. |
 | `available_elements` | Elements this action can be imbued with. |
 | `ailments` | Optional list of `(ailment, chance, hits)` — `hits` is either a list of which of the action's hits can apply the ailment, or `ALL`. |
 | `self_move` | Optional `(distance, direction)` forcing the user to move as part of using the action. |
 | `target_move` | Optional `(distance, direction)` forcing each hit target to move. |
+| `can_equip` | Optional list of species that can equip the action; empty means every species can. |
 
 Every hit of a multi-hit action is resolved exactly like its own attack — its own d20 roll,
 its own d100 roll, same hit/miss/crit rules — with one exception: a missed action-hit does

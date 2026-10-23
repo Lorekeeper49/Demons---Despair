@@ -78,7 +78,7 @@ Each attack form has:
 | **Bonus**             | Added to your d20 roll to hit.                              |
 | **Damage Multiplier** | Multiplies your damage roll (see below).                    |
 | **Heal Multiplier**   | Multiplies your healing roll when targeting an ally.        |
-| **Cost**              | How many of your`attack_limit` uses this attack consumes. |
+| **Cost**              | How many of your`attack_limit` uses this attack consumes (at least 1 — nothing is free). |
 
 ### Elements
 
@@ -175,8 +175,8 @@ Actions are powerful techniques beyond a basic attack. Each Action has:
 | **Name / Description**       | What it does.                                                                    |
 | **Hits**                     | How many separate attacks this Action makes.                                     |
 | **Damage / Heal Multiplier** | Per-hit multiplier (same formula as basic attacks).                              |
-| **Cost**                     | Action Points required to use it.                                                |
-| **Attacks**                  | How many of your`attack_limit` this Action consumes.                           |
+| **Cost**                     | Action Points required to use it (at least 1).                                   |
+| **Attacks**                  | How many of your`attack_limit` this Action consumes (at least 1).                |
 | **Targets**                  | How many enemies/allies you can choose.                                          |
 | **Range**                    | How far it reaches.                                                              |
 | **Available Elements**       | Which elements you can imbue this Action with (no extra AP cost—it's baked in). |

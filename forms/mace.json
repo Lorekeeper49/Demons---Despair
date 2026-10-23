@@ -1,0 +1,7 @@
+{
+    "name": "Mace",
+    "description": "A flanged club.",
+    "range": 1,
+    "bonus": 0,
+    "damage_multiplier": 1.1
+}

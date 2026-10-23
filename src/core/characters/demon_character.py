@@ -6,12 +6,12 @@ core/characters/__init__.py has the CHARACTER_TYPES pool and character_from_dict
 import re
 
 from core.actions import Action
-from core.attack_forms import form_from_dict, form_from_pool
+from core.attack_forms import available_forms, form_from_dict, form_from_pool
 from core.constants import ABILITY_SCORES, ALL_SKILLS, BATTLE_STATS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.items import Item
 from core.soul_attachments import SoulAttachment
 from core.species import (
-    DEFAULT_CONTROL_COST, ELEMENT_CHART, FORM_POOLS, KNOWABLE_ELEMENTS,
+    DEFAULT_CONTROL_COST, ELEMENT_CHART, KNOWABLE_ELEMENTS,
     Species, canonical_shapeshift, canonical_species_name, find_species,
 )
 from core.store import characters, save_characters
@@ -403,7 +403,7 @@ class DemonCharacter:
         if len(self.known_elements) > species.max_elements:
             raise ValueError(f"a {species.name} can know at most {species.max_elements} element(s)")
         if species.strict_forms:
-            pool = FORM_POOLS[species.form_pool]
+            pool = available_forms(species.form_pool, species.name)
             bad = [f.name for f in self.known_forms if f.name not in pool]
             if bad:
                 raise ValueError(f"a {species.name}'s forms must come from the {species.form_pool} table: {', '.join(bad)}")
@@ -432,7 +432,7 @@ class DemonCharacter:
         species = self.species_data
         if not (species and species.form_pool):
             raise ValueError("this character's species has no form table")
-        if name not in FORM_POOLS[species.form_pool]:
+        if name not in available_forms(species.form_pool, species.name):
             raise ValueError(f"{name!r} isn't in the {species.form_pool} table")
         if any(f.name == name for f in self.known_forms):
             return

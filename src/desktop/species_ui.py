@@ -33,6 +33,13 @@ def chip(label: str, *, active: bool, on_click, tooltip: str | None = None) -> u
     return element
 
 
+def form_tooltip(form) -> str:
+    """One-line summary of a form for a chip's tooltip."""
+    if hasattr(form, "type"):
+        return f"{form.type.lower()} form"
+    return f"range {form.range}, +{form.bonus}, x{form.damage_multiplier}"
+
+
 def small_heading(text: str) -> None:
     ui.label(text).style(
         "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif; margin: 16px 0 2px;"

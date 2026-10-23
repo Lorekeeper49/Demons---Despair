@@ -24,33 +24,9 @@ from core.constants import ALL_ELEMENTS
 # Every element a character can "know" — BASIC is always available and never counts.
 KNOWABLE_ELEMENTS: tuple[str, ...] = tuple(e for e in ALL_ELEMENTS if e != "BASIC")
 
-# ── Constant tables (a form is built from its entry: description, range, bonus, ...) ───────────
-
-# Necrowitch weapons: they pull any physical weapon out of their back, but only the ones listed
-# here. PLACEHOLDER balance — the names are the point, the numbers are a first guess.
-WEAPONS: dict[str, dict] = {
-    "Dagger":     dict(description="A short blade, quick and precise.",        range=1, bonus=2,  damage_multiplier=0.75),
-    "Sword":      dict(description="The standard blade.",                      range=1, bonus=1,  damage_multiplier=1.0),
-    "Greatsword": dict(description="A huge two-handed blade.",                 range=1, bonus=0,  damage_multiplier=1.5),
-    "Axe":        dict(description="A heavy chopping weapon.",                 range=1, bonus=0,  damage_multiplier=1.25),
-    "Battleaxe":  dict(description="A two-handed axe that hits hard.",         range=1, bonus=-1, damage_multiplier=1.75),
-    "Mace":       dict(description="A flanged club.",                          range=1, bonus=0,  damage_multiplier=1.1),
-    "Warhammer":  dict(description="A crushing hammer.",                       range=1, bonus=-1, damage_multiplier=1.6),
-    "Spear":      dict(description="A long thrusting weapon.",                 range=2, bonus=0,  damage_multiplier=1.0),
-    "Halberd":    dict(description="A spear with an axe blade.",               range=2, bonus=-1, damage_multiplier=1.4),
-    "Whip":       dict(description="Long reach, light damage.",                range=3, bonus=1,  damage_multiplier=0.7),
-    "Bow":        dict(description="A ranged weapon.",                         range=6, bonus=0,  damage_multiplier=1.0),
-    "Crossbow":   dict(description="A slower, harder-hitting ranged weapon.",  range=5, bonus=1,  damage_multiplier=1.3),
-}
-
-# Origin forms: PLACEHOLDER list — what an Origin's forms of magic really are is still being worked out.
-# Form types can either be TRAVERSAL or BATTLE
-# TRAVERSAL forms (even in battle) are used to move around the world, not to fight.  BATTLE forms are used to fight.
-ORIGIN_FORMS: dict[str, dict] = {
-    "FLYING HUMAN": dict(type="TRAVERSAL", description="Use of which allows the origin to fly.", range=1, bonus=0, damage_multiplier=1.0),
-    "Origin Form B": dict(type="TRAVERSAL", description="PLACEHOLDER — to be defined.", range=1, bonus=0, damage_multiplier=1.0),
-    "Origin Form C": dict(type="TRAVERSAL", description="PLACEHOLDER — to be defined.", range=1, bonus=0, damage_multiplier=1.0),
-}
+# ── Constant tables ──────────────────────────────────────────────────────────────────────────────
+# (Attack forms and origin forms aren't tables here: they're JSON files in the project's forms/
+# folder, loaded by core/attack_forms.py into ATTACK_FORM_POOL and ORIGIN_FORM_POOL.)
 
 # Shapeshifts a Skinwalker can collect, keyed by the species of the thing killed (a Skinwalker holds
 # at most one form per species). PLACEHOLDER list — the entries and what a shapeshift does in battle
@@ -63,8 +39,6 @@ SHAPESHIFTS: dict[str, dict] = {
     "Boar":    "PLACEHOLDER — to be defined.",
     "Stag":    "PLACEHOLDER — to be defined.",
 }
-
-FORM_POOLS: dict[str, dict[str, dict]] = {"weapons": WEAPONS, "origin": ORIGIN_FORMS}
 
 # Dragonborn take the strengths and weaknesses of whichever element they're currently using: while
 # `element` is their active element, a hit of element X against them uses ELEMENT_CHART[element][X]
@@ -101,7 +75,7 @@ class Species:
     plural: str                     # also the name of its lore file: species/Humans.md
     max_elements: int               # most elements (excluding BASIC) a character of it can know
     innate_elements: tuple = ()     # elements it always knows
-    form_pool: str | None = None    # which FORM_POOLS table its forms come from, if any
+    form_pool: str | None = None    # which pool its forms come from: "weapons" (ATTACK_FORM_POOL) or "origin" (ORIGIN_FORM_POOL)
     strict_forms: bool = False      # every known form must come from that pool
     max_forms: Callable[[int], int] | None = None   # forms allowed, given the character's strength
     requires_secondary: bool = False
@@ -168,6 +142,16 @@ def canonical_species_name(name: str | None) -> str:
     otherwise `name` unchanged (stripped)."""
     species = find_species(name)
     return species.name if species else (name or "").strip()
+
+
+def can_equip_matches(can_equip: list[str], species: list[str]) -> bool:
+    """Whether something with this `can_equip` list (an Action, an attack form...) can be equipped
+    by at least one of `species` — names in any spelling ("humans" matches "Human"). An empty
+    `can_equip` means every species can."""
+    if not can_equip:
+        return True
+    allowed = {canonical_species_name(s).lower() for s in can_equip}
+    return any(canonical_species_name(s).lower() in allowed for s in species)
 
 
 def canonical_shapeshift(name: str) -> str | None:

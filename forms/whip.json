@@ -1,0 +1,7 @@
+{
+    "name": "Whip",
+    "description": "Long reach, light damage.",
+    "range": 3,
+    "bonus": 1,
+    "damage_multiplier": 0.7
+}
