@@ -97,6 +97,14 @@ _ENGINE_JS = """
         async ensureContext() {
             if (this.ctx) return;
             this.ctx = new (window.AudioContext || window.webkitAudioContext)();
+            if (this.ctx.state === "suspended") {
+                // Browsers keep audio silent until the user has interacted with the page, so a song
+                // started on page load (the title theme) begins on the first click or key press
+                // instead -- unless the user has paused it themselves by then.
+                const resume = () => { if (!this.paused) this.ctx.resume(); };
+                document.addEventListener("pointerdown", resume, { once: true });
+                document.addEventListener("keydown", resume, { once: true });
+            }
             const mod = await import("SOUNDTOUCH_MODULE_URL_PLACEHOLDER");
             await this.ctx.audioWorklet.addModule("SOUNDTOUCH_PROCESSOR_URL_PLACEHOLDER");
             this.stNode = new mod.SoundTouchNode({ context: this.ctx });
@@ -384,9 +392,12 @@ async def load_song(client: Client, song: Song) -> None:
     # json.dumps, not repr() -- repr() of a Python bool list gives [True, False],
     # which isn't valid JS (it needs lowercase true/false); JSON syntax is a
     # valid JS expression for every value used here.
+    # Fetching and decoding every segment can take a while for a long song (the title theme is
+    # ~100 MB), far past run_javascript's default 1-second timeout.
     await client.run_javascript(
         f"window.__dndMusic.loadSong({json.dumps(song.title)}, {json.dumps(urls)}, "
-        f"{json.dumps(loop_flags)}, {json.dumps(song.loop_starts)}, {json.dumps(song.loop_ends)})"
+        f"{json.dumps(loop_flags)}, {json.dumps(song.loop_starts)}, {json.dumps(song.loop_ends)})",
+        timeout=300,
     )
 
 

@@ -154,3 +154,9 @@ python src/server/main.py
 
 `render.yaml` describes deploying both the server and a web build of the app to
 [Render](https://render.com/).
+
+## Credits
+
+- **Title theme** — "Atmosphere Cave (Loop)" by Julius Galla, from [freesound.org](https://freesound.org).
+  It plays on the title screen, which also shows this credit (the text comes from the `credits`
+  field of `src/assets/audio/music/title_theme/title_theme.json`).

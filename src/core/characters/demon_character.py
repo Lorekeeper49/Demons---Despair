@@ -11,10 +11,11 @@ from core.constants import ABILITY_SCORES, ALL_SKILLS, BATTLE_STATS, CHARACTER_S
 from core.items import Item
 from core.soul_attachments import SoulAttachment
 from core.species import (
-    DEFAULT_CONTROL_COST, ELEMENT_CHART, KNOWABLE_ELEMENTS,
+    DEFAULT_CONTROL_COST, DEFAULT_PUPPET_DIFFICULTY, ELEMENT_CHART, KNOWABLE_ELEMENTS,
     Species, canonical_shapeshift, canonical_species_name, find_species,
 )
 from core.store import characters, save_characters
+from core.validation import check_difficulty
 
 
 def _stat_attr(stat: str) -> str:
@@ -71,7 +72,7 @@ def _base_state_defaults() -> dict:
         "actions": [], "locker": [], "attachments": {}, "locked_tabs": [],
         "action_points": 0, "action_meter": 0.0, "attacks_remaining": 0, "guarding": False,
         "ailments": [], "stat_modifiers": [], "discovered_elements": set(), "taunted_by": None,
-        "secondary_species": None, "shapeshift_forms": [], "control_cost": DEFAULT_CONTROL_COST, "traversal_form": None,
+        "secondary_species": None, "shapeshift_forms": [], "control_cost": DEFAULT_CONTROL_COST, "puppet_difficulty": DEFAULT_PUPPET_DIFFICULTY, "traversal_form": None,
         "active_element": None, "controlled_by": None,
     }
 
@@ -170,6 +171,7 @@ class DemonCharacter:
         credits: int = 0,
         traversal_form: str = None,             # name of the known TRAVERSAL form the character is in, if any
         shapeshift_forms: list = None,          # Skinwalkers only: forms gained from kills
+        puppet_difficulty: int = DEFAULT_PUPPET_DIFFICULTY,  # the Charisma roll a Puppeteer must meet to take this over
         control_cost: int | None = DEFAULT_CONTROL_COST,  # AP for a Puppeteer to take this over; None = can't be
         # presentation / identity
         image: str = None,
@@ -228,6 +230,7 @@ class DemonCharacter:
                              for slot, a in (attachments or {}).items()})
         _set("credits", credits)
         _set("control_cost", control_cost)
+        _set("puppet_difficulty", check_difficulty(puppet_difficulty, f"character {names.get('English', '?')!r}", "puppet_difficulty"))
         forms = []
         for form in shapeshift_forms or []:
             key = canonical_shapeshift(form)
@@ -353,6 +356,7 @@ class DemonCharacter:
             "attachments": {slot: dict(a) for slot, a in self.attachments.items()},
             "credits": self.credits,
             "shapeshift_forms": list(self.shapeshift_forms), "control_cost": self.control_cost,
+            "puppet_difficulty": self.puppet_difficulty,
             "traversal_form": self.traversal_form,
         }
         for stat in ABILITY_SCORES + BATTLE_STATS:

@@ -4,23 +4,23 @@ from nicegui import ui, context, Client
 
 from core.constants import TITLE_WORDS
 from core.i18n import options, t, get_language_options, save_options
-from desktop.audio import set_music_volume
+from desktop.audio import set_music_volume, title_theme_credit
 from desktop.lifecycle import cancel_on_unmount
 from core.models import _animate_word
-import desktop.state as state
 
 
 async def title_view() -> None:
     client = context.client
     ui.query("body").style("overflow: hidden; margin: 0;")
 
-    m = state.current_music
+    credit = title_theme_credit()
 
     # ── Top bar ──────────────────────────────────────────────────────────────────
     with ui.row().classes("w-full items-center justify-between px-4 py-2").style(
         "position: absolute; top: 0; left: 0; right: 0; z-index: 10;"
     ):
-        ui.label(f"♪  {m.title}").style(
+        # The title theme's title and credits (from its song JSON).
+        ui.label(f"♪  {credit}" if credit else "").style(
             "color: #444444; font-size: 11px; font-style: italic;"
         )
         ui.button("Options", on_click=lambda: _show_options_dialog(client)).classes("dnd-btn").style(
@@ -79,8 +79,8 @@ def _show_options_dialog(client: Client) -> None:
         music_slider = ui.slider(min=0, max=1, step=0.05, value=options["music_volume"]).style("width: 100%;")
 
         async def on_music_change(e) -> None:
-            save_options()
-            await set_music_volume(client, e.value)
+            await set_music_volume(client, e.value)  # sets options["music_volume"]...
+            save_options()                            # ...so save after, not before
 
         music_slider.on_value_change(on_music_change)
 

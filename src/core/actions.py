@@ -23,7 +23,8 @@ class Action:
         targets: int = 1,
         range: int = 1,
         available_elements: list[str] = None,
-        ailments: list[tuple] = None,
+        inflict_ailments: list[tuple] = None,
+        cure_ailments: list[str] = None,
         self_move: tuple = None,    # (distance, direction) forced movement on the user
         target_move: tuple = None,  # (distance, direction) forced movement on each hit target
     ):
@@ -39,7 +40,8 @@ class Action:
         self.range = range
         self.available_elements = list(available_elements or [])
         # each entry: (ailment: str, chance: int, hits: list[int] | "ALL")
-        self.ailments = [tuple(a) for a in (ailments or [])]
+        self.inflict_ailments = [tuple(a) for a in (inflict_ailments or [])]
+        self.cure_ailments = list(cure_ailments or [])
         # (distance: int, direction: "forward" | "back" | "left" | "right") — see BATTLE_RULES.md
         self.self_move = tuple(self_move) if self_move else None
         self.target_move = tuple(target_move) if target_move else None
@@ -103,10 +105,10 @@ def load_action_pool(directory: Path = _ACTIONS_DIR) -> dict[str, Action]:
 
 ACTION_POOL.update(load_action_pool())
 
-
+#TODO: target count and hit count need options to filter by greater than, less than, or equal to
 def filter_actions(
-    *, species: list[str] = None, elements: list[str] = None, ailments: list[str] = None,
-    multi_hit: bool = None, multi_target: bool = None, ranged: bool = None, force_move: bool = None,
+    *, species: list[str] = None, elements: list[str] = None, inflict_ailments: list[str] = None, cure_ailments: list[str] = None,
+    hit_count: bool = None, target_count: bool = None, ranged: bool = None, force_move: bool = None,
 ) -> dict[str, Action]:
     """The ACTION_POOL entries matching every filter given (a filter left as None / empty doesn't
     limit anything). Returns a dict of actions by name.
@@ -125,7 +127,9 @@ def filter_actions(
             return False
         if elements and not any(e in action.available_elements for e in elements):
             return False
-        if ailments and not any(ailment[0] in ailments for ailment in action.ailments):
+        if inflict_ailments and not any(ailment[0] in inflict_ailments for ailment in action.inflict_ailments):
+            return False
+        if cure_ailments and not any(ailment[0] in cure_ailments for ailment in action.cure_ailments):
             return False
         if multi_hit is not None and (action.hits > 1) != multi_hit:
             return False

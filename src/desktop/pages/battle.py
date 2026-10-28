@@ -537,21 +537,33 @@ def _control_panel(battle: Battle, current, refresh_screen) -> None:
     picked = {"target": targets[0]}
     with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
         ui.select(
-            {c: f"{_char_name(c)} ({c.control_cost} AP)" for c in targets}, value=picked["target"],
+            {c: f"{_char_name(c)} ({c.control_cost} AP, difficulty {c.puppet_difficulty:g})" for c in targets},
+            value=picked["target"],
             on_change=lambda e: picked.__setitem__("target", e.value),
         ).style(_SELECT_STYLE).props("dense outlined")
         ui.button(
             "Take control", on_click=lambda: _do_control(battle, current, picked, refresh_screen)
         ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
-    ui.label("A full action: it ends your turn, and you play that character's next turn.").style(
+    ui.label(
+        "A full action: it ends your turn, and you roll Charisma against the difficulty — if you "
+        "succeed, you play that character's next turn."
+    ).style(
         "color: #666; font-size: 11px;"
     )
 
 
 async def _do_control(battle: Battle, user, picked: dict, refresh_screen) -> None:
-    outcome = battle.take_control(user, picked["target"])
-    if outcome.success:
-        ui.notify(f"{_char_name(user)} takes control of {_char_name(picked['target'])}.", type="info")
+    outcome = await battle.take_control(user, picked["target"])
+    if outcome.success and outcome.controlled:
+        ui.notify(
+            f"{_char_name(user)} takes control of {_char_name(picked['target'])} "
+            f"(Charisma {outcome.roll} vs {outcome.difficulty:g}).", type="info",
+        )
+    elif outcome.success:
+        ui.notify(
+            f"{_char_name(user)} fails to take control of {_char_name(picked['target'])} "
+            f"(Charisma {outcome.roll} vs {outcome.difficulty:g}).", type="warning",
+        )
     else:
         ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
     await _run_ai_turns(battle)

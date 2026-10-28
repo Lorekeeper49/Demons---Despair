@@ -209,8 +209,8 @@ def _group_label(text: str) -> None:
 
 
 def _control_cost_editor(character: DemonCharacter) -> None:
-    """What a Puppeteer pays (action points) to take over this character's turn, or that it can't
-    be taken over at all — see BATTLE_RULES.md's "Species" section."""
+    """What a Puppeteer pays (action points) to take over this character's turn, the Charisma roll
+    it has to meet, or that it can't be taken over at all — see BATTLE_RULES.md's "Species" section."""
     remembered = {"cost": character.control_cost if character.control_cost is not None else DEFAULT_CONTROL_COST}
 
     def set_cost(e) -> None:
@@ -232,6 +232,13 @@ def _control_cost_editor(character: DemonCharacter) -> None:
             blocked = ui.checkbox(
                 "Can't be controlled", value=character.control_cost is None, on_change=set_blocked
             ).style("color: white;")
+        ui.label("PUPPETEER ROLL DIFFICULTY (CHARISMA)").style(
+            "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif; margin-top: 6px;"
+        )
+        ui.number(
+            value=character.puppet_difficulty, step=1,
+            on_change=lambda e: setattr(character, "puppet_difficulty", int(e.value or 0)),
+        ).style("width: 90px; background: #1e1e1e; color: white;").props("dense outlined")
 
 
 def _render_stats(character: DemonCharacter) -> None:

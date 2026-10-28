@@ -24,3 +24,11 @@ def repaired_cost(value):
         return check_cost(value, "", "cost")
     except ValueError:
         return MIN_COST
+
+
+def check_difficulty(value, owner: str, field: str = "difficulty"):
+    """Return `value` if it's a finite number (any size — unlike a cost, a difficulty may be low),
+    else raise ValueError naming `owner` and `field`."""
+    if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
+        raise ValueError(f"{owner}: {field} must be a number, not {value!r}")
+    return value

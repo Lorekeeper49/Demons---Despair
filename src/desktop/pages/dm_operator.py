@@ -295,7 +295,7 @@ def _display_selector_panel(client, *, grid_style: str) -> None:
 # ── Music (segmented/looping "songs" — see assets/audio/music/template) ────────────
 #
 # This is a different, richer system from desktop/audio.py's simple looping
-# bg-music channel (still used by the title screen): a "song" is a JSON file
+# bg-music channel (no longer used by anything): a "song" is a JSON file
 # describing one or more audio segments living alongside it, played back
 # through desktop/music_player.py's Web-Audio-based engine for gapless
 # segment transitions and independent pitch/speed. See

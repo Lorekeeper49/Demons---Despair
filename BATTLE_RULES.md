@@ -134,11 +134,24 @@ There are two kinds:
   say). The engine has no terrain effects on movement yet, so for now it only tracks which form is
   active.
 
-**Puppeteers** can take over an opponent's turn with `Battle.take_control(user, target)`. It is a
+**Puppeteers** can take over an opponent's turn with `await Battle.take_control(user, target)`. It is a
 **full action**: like any Action it needs an attack left and isn't allowed while PRONE or
 FORGETFUL, it ends the Puppeteer's turn, and it costs the **target's** `control_cost` in action
 points (default 3, a placeholder; `None` means it can't be controlled at all — a plant, say). The
-target must be an opponent that isn't already controlled. When the target's turn comes, the
+target must be an opponent that isn't already controlled.
+
+Taking control also takes a **Charisma roll**: the Puppeteer rolls a d20 plus their Charisma bonus
+(`prompt_roll(20, charisma_bonus, user)`, so a natural 20 is 50 and a natural 1 is -20), and it
+succeeds if the result is **at least the target's `puppet_difficulty`** (a number on every
+character, default 10 — a placeholder). The attempt is a full action either way: the action
+points, the attack, and the turn are spent whether or not the roll succeeds, and a failed roll
+simply leaves the target as it was (it can be tried again on a later turn). Refusals (not your
+turn, not enough points, an uncontrollable or already-controlled target, ...) happen before
+anything is rolled or spent. A natural 20 beats any difficulty up to 50, and a natural 1 fails
+any; a difficulty above 50 can't be met at all. The result is a `ControlOutcome` (`success`: the
+attempt was made; `controlled`: the roll succeeded; plus the `roll` and `difficulty`).
+
+When the target's turn comes after a successful roll, the
 Puppeteer plays it: the target acts **for the Puppeteer's side** (so hitting its own former allies
 damages them, and "hitting" the Puppeteer's allies heals them), and the **Puppeteer** rolls its
 dice and makes its choices, even if it's CPU-controlled. Then control ends. Also:

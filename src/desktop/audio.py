@@ -3,7 +3,8 @@ Desktop audio — four singleton HTML5 channels controlled via JavaScript.
 
 Channels
 --------
-bg-music  : looping background music  (change_music / start_music)
+bg-music  : looping background music  (change_music / start_music) -- no longer used by the
+            title screen, which plays a song through desktop/music_player.py (see start_title_theme)
 ambience  : looping ambient track     (change_ambience / start_ambience)
 sfx       : one-shot sound effect     (play_sfx)
 voice     : one-shot voice line       (play_voice, optional subtitle sync)
@@ -14,11 +15,53 @@ Add all four elements to a page with setup_audio_elements().
 from __future__ import annotations
 
 import asyncio
+import logging
+from pathlib import Path
 from nicegui import ui, Client
 
 from core.audio import resolve_audio, resolve_subtitle, load_subtitles
 from core.i18n import options
+from core.music_song import Song, load_song as parse_song
+from desktop import music_player
 import desktop.state as state
+
+_log = logging.getLogger(__name__)
+
+# The title theme is a song in the song format (core/music_song.py, "how the music works.txt"): a
+# JSON next to its audio file in its own folder. Its `title` and `credits` are shown on the title screen.
+TITLE_THEME_JSON = Path(__file__).parent.parent / "assets" / "audio" / "music" / "title_theme" / "title_theme.json"
+
+
+def title_theme() -> Song | None:
+    """The title theme song, or None (with a logged warning) if its JSON or audio is missing or
+    invalid -- the title screen then just has no music rather than failing."""
+    try:
+        return parse_song(TITLE_THEME_JSON)
+    except (OSError, ValueError) as exc:
+        _log.warning("title theme unavailable: %s", exc)
+        return None
+
+
+def title_theme_credit() -> str:
+    """"<title> -- <credits>" for the title theme, or "" if it's unavailable."""
+    song = title_theme()
+    if song is None:
+        return ""
+    return f"{song.title} \u2014 {song.credits}" if song.credits else song.title
+
+
+async def start_title_theme(client: Client) -> None:
+    """Load the title theme into the song player and start it, at the saved music volume. Never
+    raises: the session just has no title music if it can't (or the page goes away mid-load)."""
+    song = title_theme()
+    if song is None:
+        return
+    try:
+        await music_player.load_song(client, song)
+        await music_player.set_volume(client, options.get("music_volume", 0.5) * 100)
+        await music_player.play_segment(client, 0)
+    except Exception as exc:  # TimeoutError, a client that disconnected, ...
+        _log.warning("couldn't start the title theme: %s", exc)
 
 
 # ── URL helpers ───────────────────────────────────────────────────────────────
@@ -61,6 +104,9 @@ def setup_audio_elements() -> None:
     ui.add_body_html(_audio_elements_html())
 
 
+_background_tasks: set[asyncio.Task] = set()  # strong references, so a running task isn't garbage-collected
+
+
 async def setup_persistent_audio(client: Client) -> None:
     """
     Register with app.on_connect(). The app is a single-page app (see
@@ -76,7 +122,10 @@ async def setup_persistent_audio(client: Client) -> None:
     await client.run_javascript(
         f'document.querySelector("#app").insertAdjacentHTML("beforebegin", {_audio_elements_html()!r});'
     )
-    await start_music(client)
+    # Loading the (long) title theme takes a moment; don't hold the rest of the page up for it.
+    _title_theme_task = asyncio.create_task(start_title_theme(client))
+    _background_tasks.add(_title_theme_task)
+    _title_theme_task.add_done_callback(_background_tasks.discard)
     await start_ambience(client)
 
 
@@ -189,8 +238,10 @@ async def stop_music(client: Client) -> None:
 
 
 async def set_music_volume(client: Client, volume: float) -> None:
+    """Music volume, 0..1 (the Options slider): sets the saved option and the song player's gain."""
     options["music_volume"] = volume
     await client.run_javascript(_set_volume_js("bg-music", volume))
+    await music_player.set_volume(client, volume * 100)
 
 
 # ── Ambience ──────────────────────────────────────────────────────────────────

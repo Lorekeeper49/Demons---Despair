@@ -11,10 +11,12 @@ current_battle: Battle | None = None
 
 @dataclass
 class MusicTrack:
-    src: str = "background"
-    loop_start: float = 29.650   # seconds
-    loop_end: float = 108.002    # seconds
-    title: str = "Background Music"
+    """The simple bg-music channel's track (desktop/audio.py) -- empty by default: the title screen's
+    music is the title-theme song now, played through desktop/music_player.py."""
+    src: str = ""
+    loop_start: float = 0.0   # seconds
+    loop_end: float = 0.0     # seconds
+    title: str = ""
 
 
 @dataclass

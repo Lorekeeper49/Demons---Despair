@@ -76,6 +76,15 @@ class ActionOutcome:
 
 
 @dataclass
+class ControlOutcome(ActionOutcome):
+    """Outcome of Battle.take_control(). `success` means the attempt was made (the cost is spent
+    and the turn is over); `controlled` is whether the Charisma roll beat the target's difficulty."""
+    controlled: bool = False
+    roll: int | None = None          # the Puppeteer's Charisma roll (a natural 20 is 50, a natural 1 is -20)
+    difficulty: float | None = None  # the target's puppet_difficulty
+
+
+@dataclass
 class HitResult:
     """Outcome of one resolved roll — an attack, a single hit of an action, or a counter."""
     success: bool
@@ -362,44 +371,59 @@ class Battle:
             and c.character.control_cost is not None and c.character.controlled_by is None
         ]
 
-    def take_control(self, user: DemonCharacter, target: DemonCharacter) -> ActionOutcome:
+    async def take_control(self, user: DemonCharacter, target: DemonCharacter) -> ControlOutcome:
         """
         A Puppeteer takes over an opponent's next turn — a full action: it ends the user's turn,
         uses one of their attacks and costs the *target's* `control_cost` in action points (None
-        means that target can't be controlled at all). When the target's turn comes, the Puppeteer
-        plays it: the target acts for the Puppeteer's side, rolled for by the Puppeteer, then
-        goes back to normal. Whatever a taken-over turn does to a non-opponent, it does as the
-        Puppeteer's side would. See BATTLE_RULES.md.
+        means that target can't be controlled at all). The Puppeteer then has to succeed a
+        **Charisma roll** against the target's `puppet_difficulty` — a d20 plus their Charisma
+        bonus, which succeeds if the result is at least the difficulty. The cost is spent and the
+        turn ends either way; only on success does the Puppeteer play the target's next turn: the
+        target acts for the Puppeteer's side, rolled for by the Puppeteer, then goes back to
+        normal. Whatever a taken-over turn does to a non-opponent, it does as the Puppeteer's side
+        would. See BATTLE_RULES.md.
         """
         if user is not self.current.character:
-            return ActionOutcome(False, reason="not_your_turn")
+            return ControlOutcome(False, reason="not_your_turn")
         species = user.species_data
         if not (species and species.can_puppeteer):
-            return ActionOutcome(False, reason="not_a_puppeteer")
+            return ControlOutcome(False, reason="not_a_puppeteer")
         if self._blocks(user, "use_action"):  # it's a full action, like any Action
-            return ActionOutcome(False, reason="prone" if user.has_ailment("PRONE") else "forgetful")
+            return ControlOutcome(False, reason="prone" if user.has_ailment("PRONE") else "forgetful")
         if target is user or target.health <= 0:
-            return ActionOutcome(False, reason="invalid_target")
+            return ControlOutcome(False, reason="invalid_target")
         if self._is_friendly(user, target):
-            return ActionOutcome(False, reason="not_an_opponent")
+            return ControlOutcome(False, reason="not_an_opponent")
         if target.control_cost is None:
-            return ActionOutcome(False, reason="uncontrollable")
+            return ControlOutcome(False, reason="uncontrollable")
         if target.controlled_by is not None:
-            return ActionOutcome(False, reason="already_controlled")
+            return ControlOutcome(False, reason="already_controlled")
         if user.action_points < target.control_cost:
-            return ActionOutcome(False, reason="no_action_points")
+            return ControlOutcome(False, reason="no_action_points")
         if user.attacks_remaining < 1:
-            return ActionOutcome(False, reason="not_enough_attacks")
+            return ControlOutcome(False, reason="not_enough_attacks")
 
+        # The attempt is made: the full action is spent whether or not the roll succeeds.
         user.action_points -= target.control_cost
         object.__setattr__(user, "attacks_remaining", user.attacks_remaining - 1)
-        object.__setattr__(target, "controlled_by", user)
-        self.log.append(
-            f"{self._name(user)} takes control of {self._name(target)} "
-            f"({target.control_cost} AP) — they will play its next turn."
-        )
+
+        difficulty = target.puppet_difficulty
+        bonus = user.get_stat_bonus("charisma")
+        [roll] = await prompt_roll(20, bonus, user)
+        controlled = roll >= difficulty
+        if controlled:
+            object.__setattr__(target, "controlled_by", user)
+            self.log.append(
+                f"{self._name(user)} takes control of {self._name(target)} "
+                f"({target.control_cost} AP, Charisma {roll} vs {difficulty}) — they will play its next turn."
+            )
+        else:
+            self.log.append(
+                f"{self._name(user)} fails to take control of {self._name(target)} "
+                f"({target.control_cost} AP spent, Charisma {roll} vs {difficulty})."
+            )
         self.next_turn()  # using a full action always ends the turn
-        return ActionOutcome(True)
+        return ControlOutcome(True, controlled=controlled, roll=roll, difficulty=difficulty)
 
     # ── Origin traversal forms (see BATTLE_RULES.md's "Species" section) ───────────
 

@@ -16,7 +16,7 @@ from core.constants import ALL_SKILLS, SKILL_ABILITIES
 from core.i18n import t
 from core.models import CHARACTER_TYPES
 from core.attack_forms import available_forms
-from core.species import DEFAULT_CONTROL_COST, KNOWABLE_ELEMENTS, find_species
+from core.species import DEFAULT_CONTROL_COST, DEFAULT_PUPPET_DIFFICULTY, KNOWABLE_ELEMENTS, find_species
 from desktop.species_ui import OTHER, chip, form_tooltip, hint, lore_block, primary_options, secondary_options
 
 # (field, label) — health is the max-health stat; the rest are the other five battle stats.
@@ -63,7 +63,7 @@ def character_creator_view() -> None:
         "skills": {skill: 0 for skill in ALL_SKILLS},
         "proficiency_bonus": 2, "initiative_bonus": 0, "attack_limit": 1,
         "credits": 0,
-        "control_cost": DEFAULT_CONTROL_COST, "uncontrollable": False,
+        "control_cost": DEFAULT_CONTROL_COST, "puppet_difficulty": DEFAULT_PUPPET_DIFFICULTY, "uncontrollable": False,
         "role": "DemonCharacter",  # a key of core.models.CHARACTER_TYPES
         "cpu_diff": 2,
         "veins_shown": True,
@@ -251,6 +251,12 @@ def character_creator_view() -> None:
             ).style(_FIELD_STYLE + "width: 190px;").tooltip(
                 "Action points a Puppeteer pays to take over this character's turn."
             ).props("dense outlined")
+            ui.number(
+                "Puppeteer roll difficulty (Charisma)", value=form["puppet_difficulty"], step=1,
+                on_change=set_field("puppet_difficulty", int),
+            ).style(_FIELD_STYLE + "width: 240px;").tooltip(
+                "The Charisma roll a Puppeteer has to meet to take over this character."
+            ).props("dense outlined")
             ui.checkbox(
                 "Can't be controlled", value=form["uncontrollable"], on_change=set_field("uncontrollable", bool),
             ).style("color: white;").tooltip("e.g. a plant — Puppeteers can't take it over at all.")
@@ -327,6 +333,7 @@ def _create(form: dict) -> None:
         species=primary_name, secondary_species=secondary_name or None,
         known_forms=forms,
         control_cost=None if form["uncontrollable"] else form["control_cost"],
+        puppet_difficulty=form["puppet_difficulty"],
         background=form["background"].strip(),
         appearance=form["appearance"].strip(),
         health=form["health"], strength=form["strength"], defense=form["defense"],
