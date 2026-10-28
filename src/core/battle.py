@@ -967,7 +967,7 @@ class Battle:
             character.increase_stat("technique", 1)
 
     def _maybe_apply_ailment(self, user: DemonCharacter, action: Action, hit_index: int, d100: int, target: DemonCharacter) -> str | None:
-        for ailment, chance, hits in action.ailments:
+        for ailment, chance, hits in action.inflict_ailments:
             applies_to_hit = hits == "ALL" or hit_index in hits
             if applies_to_hit and d100 <= chance:
                 # No duration is specified for action-inflicted ailments (unlike items,

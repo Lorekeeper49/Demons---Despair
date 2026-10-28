@@ -422,7 +422,8 @@ Actions are the special moves beyond a plain weapon attack:
 | `targets` | Number of targets you may choose. |
 | `range` | Tiles the action can reach, checked the same way an `AttackForm`'s is. |
 | `available_elements` | Elements this action can be imbued with. |
-| `ailments` | Optional list of `(ailment, chance, hits)` — `hits` is either a list of which of the action's hits can apply the ailment, or `ALL`. |
+| `inflict_ailments` | Optional list of `(ailment, chance, hits)` — `hits` is either a list of which of the action's hits can apply the ailment, or `ALL`. |
+| `cure_ailments` | Optional list of ailment names the action cures. **Stored and filterable, but not applied in battle yet.** |
 | `self_move` | Optional `(distance, direction)` forcing the user to move as part of using the action. |
 | `target_move` | Optional `(distance, direction)` forcing each hit target to move. |
 | `can_equip` | Optional list of species that can equip the action; empty means every species can. |
@@ -460,7 +461,7 @@ attacks. An action's own `cost` is its full action-point price already — choos
 its `available_elements` doesn't add another 3 on top.
 
 **Assumption — action-ailment duration:** an item's `inflicts` entries carry an explicit
-turn count, but an action's `ailments` entries don't (`(ailment, chance, hits)` has no
+turn count, but an action's `inflict_ailments` entries don't (`(ailment, chance, hits)` has no
 duration field). Read literally, that means an ailment an action inflicts lasts until
 something cures it rather than expiring on its own — as opposed to an item-inflicted one,
 which always has a set duration.

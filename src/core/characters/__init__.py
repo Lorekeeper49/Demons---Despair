@@ -1,4 +1,5 @@
 """The character classes, one module each, and the pool of them. See DemonCharacter's docstring."""
+from core.characters.battle_copy import battle_copy
 from core.characters.cpu_ally import CPUAlly
 from core.characters.cpu_enemy import CPUEnemy
 from core.characters.demon_ally import DemonAlly

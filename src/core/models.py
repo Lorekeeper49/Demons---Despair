@@ -16,7 +16,7 @@ from core.attack_forms import (
     filter_origin_forms, form_from_dict, form_from_pool,
 )
 from core.characters import (
-    CHARACTER_TYPES, CPUAlly, CPUEnemy, DemonAlly, DemonCharacter, DemonEnemy, character_from_dict,
+    CHARACTER_TYPES, CPUAlly, CPUEnemy, DemonAlly, DemonCharacter, DemonEnemy, battle_copy, character_from_dict,
 )
 from core.items import ITEM_POOL, Item
 from core.soul_attachments import SOUL_ATTACHMENT_POOL, SoulAttachment
@@ -24,7 +24,7 @@ from core.soul_attachments import SOUL_ATTACHMENT_POOL, SoulAttachment
 __all__ = [
     "ACTION_POOL", "ATTACK_FORM_POOL", "CHARACTER_TYPES", "ITEM_POOL", "ORIGIN_FORM_POOL", "SOUL_ATTACHMENT_POOL",
     "Action", "AttackForm", "CPUAlly", "CPUEnemy", "DemonAlly", "DemonCharacter", "DemonEnemy",
-    "Item", "OriginForm", "SoulAttachment", "available_forms", "character_from_dict", "filter_attack_forms",
+    "Item", "OriginForm", "SoulAttachment", "available_forms", "battle_copy", "character_from_dict", "filter_attack_forms",
     "filter_origin_forms", "form_from_dict", "form_from_pool",
     "animate_roulette", "prompt_roll", "roulette_values",
 ]

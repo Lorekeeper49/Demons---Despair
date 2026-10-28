@@ -7,6 +7,7 @@ from core.battle import Battle
 selected_character: DemonCharacter | None = None
 page_subroute: str = ""
 current_battle: Battle | None = None
+current_battle_is_test: bool = False  # the battle in progress is a test battle (on copies — see battle_copy)
 
 
 @dataclass

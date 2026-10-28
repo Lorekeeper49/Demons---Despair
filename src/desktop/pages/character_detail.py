@@ -334,7 +334,8 @@ def _render_actions(character: DemonCharacter) -> None:
                     f"{a.hits} hit(s)", f"dmg ×{a.damage_multiplier}", f"heal ×{a.heal_multiplier}",
                     f"{a.cost} AP", f"{a.attacks} attack(s)", f"{a.targets} target(s)", f"range {a.range}",
                     *([f"elements: {', '.join(a.available_elements)}"] if a.available_elements else []),
-                    *([f"ailments: {', '.join(x[0] for x in a.ailments)}"] if a.ailments else []),
+                    *([f"inflicts: {', '.join(x[0] for x in a.inflict_ailments)}"] if a.inflict_ailments else []),
+                    *([f"cures: {', '.join(a.cure_ailments)}"] if a.cure_ailments else []),
                     *([f"pushes self {a.self_move[0]} {a.self_move[1]}"] if a.self_move else []),
                     *([f"pushes target {a.target_move[0]} {a.target_move[1]}"] if a.target_move else []),
                 ]:

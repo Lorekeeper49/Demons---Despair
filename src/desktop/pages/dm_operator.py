@@ -188,9 +188,15 @@ def _voice_panel(client, *, grid_style: str) -> None:
 
 def _roster_panel(*, grid_style: str) -> None:
     with _panel("Party & Enemies", grid_style=grid_style):
-        ui.button("Start Battle…", on_click=lambda: ui.navigate.to("/battle")).classes(
-            "dnd-btn"
-        ).style("font-size: 12px; padding: 4px 10px; flex-shrink: 0; align-self: flex-start;")
+        with ui.row().style("gap: 6px; flex-shrink: 0; flex-wrap: wrap;"):
+            ui.button("Start Battle…", on_click=lambda: ui.navigate.to("/battle")).classes(
+                "dnd-btn"
+            ).style("font-size: 12px; padding: 4px 10px;")
+            ui.button("Test Battle…", on_click=lambda: ui.navigate.to("/test_battle")).classes(
+                "dnd-btn-ghost"
+            ).style("font-size: 12px; padding: 4px 10px;").tooltip(
+                "Pick any characters for either team. Runs on copies, so nothing is saved."
+            )
 
         with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; width: 100%; gap: 10px;"):
             allies = [c for c in characters if c.ally]

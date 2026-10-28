@@ -55,6 +55,9 @@ for the multiplayer chat/session features. See **Running it** below.
 - **Two battle modes**: **Tactics**, a full grid-based battle with positioning, movement,
   and facing; and **Strategy**, the same ruleset with the grid stripped out — no
   positioning, everything's always in range — for faster, more abstract fights.
+- **Test battles** — from the DM Operator's "Test Battle…" button: pick any characters for
+  either team (even the same one on both) and fight it out on temporary copies, so nothing
+  that happens is saved to your real characters.
 - **Battle setup screen** — pick the mode, pick who's fighting on each side from your
   roster, and (for Tactics) the grid size, then start.
 - **In-battle screen** — turn/round tracker, HP and status-effect chips for every

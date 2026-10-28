@@ -16,8 +16,15 @@ is called after every turn-ending action so CPU-controlled combatants
 (core.battle.Battle.take_ai_turn()) play themselves out automatically without waiting on a
 human. Which side a character fights on is fixed by its class (see core.models), so the setup
 screen just lists the party-side characters as allies and the rest as enemies.
+
+A **test battle** (/test_battle, `battle_view(test=True)`) is the same screen with two differences:
+any character can be put on either team, and everyone in it is a temporary copy
+(core.models.battle_copy) — nothing that happens to them is saved to the real characters. A
+character put on the other side than its own fights there as that side's equivalent (see
+core/characters/battle_copy.py), and the same character may be on both teams.
 """
 import asyncio
+from collections import Counter
 
 from nicegui import ui
 
@@ -26,6 +33,7 @@ from core.battle import Battle, BattleType
 from core.constants import ALL_ELEMENTS
 from core.grid import Grid, SquareType
 from core.i18n import options
+from core.models import battle_copy
 from core.store import characters, load_characters
 
 _TERRAIN_COLORS = {
@@ -75,7 +83,12 @@ async def _run_ai_turns(battle: Battle) -> None:
         await asyncio.sleep(0)  # give the UI's event loop a chance to run
 
 
-def battle_view() -> None:
+def test_battle_view() -> None:
+    """/test_battle — the battle screen in test mode (see the module docstring)."""
+    battle_view(test=True)
+
+
+def battle_view(test: bool = False) -> None:
     ui.query("body").style("margin: 0; overflow: hidden;")
     ui.query(".q-page").style("display: flex; flex-direction: column; height: 100vh;")
 
@@ -88,16 +101,22 @@ def battle_view() -> None:
         ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/dm_operator")).props(
             "flat round"
         ).style("color: white;")
-        ui.label("BATTLE").classes("cinzel").style(
-            "font-size: 22px; font-weight: bold; color: #cc2222;"
+        # A battle already in progress decides what this is, whichever URL got here.
+        is_test = state.current_battle_is_test if state.current_battle is not None else test
+        ui.label("TEST BATTLE" if is_test else "BATTLE").classes("cinzel").style(
+            f"font-size: 22px; font-weight: bold; color: {'#d4a017' if is_test else '#cc2222'};"
         )
 
     with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; padding: 16px; gap: 12px; width: 100%;"):
         @ui.refreshable
         def screen() -> None:
             if state.current_battle is None:
-                _setup_screen(screen.refresh)
+                _setup_screen(screen.refresh, test=test)
             else:
+                if state.current_battle_is_test:
+                    ui.label(
+                        "Test battle — everyone here is a temporary copy; nothing that happens is saved to your characters."
+                    ).style("color: #d4a017; font-size: 12px; font-style: italic;")
                 _battle_screen(screen.refresh)
 
         screen()
@@ -105,7 +124,7 @@ def battle_view() -> None:
 
 # ── Setup ─────────────────────────────────────────────────────────────────────────
 
-def _setup_screen(refresh_screen) -> None:
+def _setup_screen(refresh_screen, test: bool = False) -> None:
     picks = {"type": "TACTICS", "allies": set(), "enemies": set(), "rows": 6, "cols": 6}
 
     def toggle(group: str, character, checked: bool) -> None:
@@ -114,7 +133,16 @@ def _setup_screen(refresh_screen) -> None:
         else:
             picks[group].discard(character)
 
-    ui.label("New Battle").classes("cinzel text-red-accent").style("font-size: 18px; font-weight: bold;")
+    ui.label("New Test Battle" if test else "New Battle").classes("cinzel text-red-accent").style(
+        "font-size: 18px; font-weight: bold;"
+    )
+    if test:
+        ui.label(
+            "Pick any characters for either team — a character can even be on both. Everyone is a "
+            "temporary copy, so nothing that happens in this battle is saved. A character on the "
+            "other side than its own plays as that side's version of itself (a player character "
+            "becomes a DM-controlled enemy, for example; CPU characters stay CPU)."
+        ).style("color: #888; font-size: 12px; max-width: 640px;")
 
     @ui.refreshable
     def form() -> None:
@@ -146,11 +174,13 @@ def _setup_screen(refresh_screen) -> None:
             for group, title, side in (("allies", "ALLIES", True), ("enemies", "ENEMIES", False)):
                 with ui.column().style("gap: 2px; flex: 1;"):
                     ui.label(title).style("color: #555; font-size: 10px; font-weight: bold;")
-                    on_side = [c for c in characters if c.ally is side]
+                    # A real battle's teams are fixed by each character's class; a test battle's aren't.
+                    on_side = list(characters) if test else [c for c in characters if c.ally is side]
                     if not on_side:
-                        ui.label(f"No saved {'party-side' if side else 'enemy'} characters.").style(
-                            "color: #444; font-style: italic; font-size: 12px;"
-                        )
+                        ui.label(
+                            "No saved characters." if test
+                            else f"No saved {'party-side' if side else 'enemy'} characters."
+                        ).style("color: #444; font-style: italic; font-size: 12px;")
                     for c in on_side:
                         label = _char_name(c) if c.controller == "player" else f"{_char_name(c)} ({c.role})"
                         ui.checkbox(
@@ -161,18 +191,33 @@ def _setup_screen(refresh_screen) -> None:
     form()
 
     ui.element("div").style("height: 8px;")
-    ui.button("Start Battle", on_click=lambda: _start_battle(picks, refresh_screen)).classes(
-        "dnd-btn"
-    ).style("padding: 8px 24px;")
+    ui.button(
+        "Start Test Battle" if test else "Start Battle", on_click=lambda: _start_battle(picks, refresh_screen, test)
+    ).classes("dnd-btn").style("padding: 8px 24px;")
 
 
-async def _start_battle(picks: dict, refresh_screen) -> None:
-    allies = list(picks["allies"])
-    enemies = list(picks["enemies"])
+async def _start_battle(picks: dict, refresh_screen, test: bool = False) -> None:
+    # In the roster's order, so who starts where doesn't depend on the order boxes were ticked.
+    allies = [c for c in characters if c in picks["allies"]]
+    enemies = [c for c in characters if c in picks["enemies"]]
 
     if not allies or not enemies:
         ui.notify("Pick at least one ally and one enemy.", type="negative")
         return
+
+    if test:
+        # Copies, so nothing that happens is saved. A name used more than once (the same character
+        # on both teams) gets a number so the copies can be told apart.
+        total = Counter(_char_name(c) for c in (*allies, *enemies))
+        seen: Counter = Counter()
+
+        def suffix(character) -> str:
+            name = _char_name(character)
+            seen[name] += 1
+            return f" ({seen[name]})" if total[name] > 1 else ""
+
+        allies = [battle_copy(c, ally=True, name_suffix=suffix(c)) for c in allies]
+        enemies = [battle_copy(c, ally=False, name_suffix=suffix(c)) for c in enemies]
 
     battle_type = BattleType.TACTICS if picks["type"] == "TACTICS" else BattleType.STRATEGY
     grid = Grid(rows=picks["rows"], cols=picks["cols"], default=SquareType.DEFAULT) if battle_type is BattleType.TACTICS else None
@@ -192,6 +237,7 @@ async def _start_battle(picks: dict, refresh_screen) -> None:
         return
 
     state.current_battle = battle
+    state.current_battle_is_test = test
     await _run_ai_turns(battle)
     refresh_screen()
 
@@ -616,6 +662,7 @@ async def _end_turn(battle: Battle, refresh_screen) -> None:
 
 def _end_battle(refresh_screen) -> None:
     state.current_battle = None
+    state.current_battle_is_test = False
     refresh_screen()
 
 
