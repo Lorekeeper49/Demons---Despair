@@ -22,7 +22,7 @@ and nothing else: **which side the character fights for**, and **who makes its d
 | `DemonCharacter` | party | the player — rolls their own dice in a dialog |
 | `DemonAlly` | party | the DM — the DM rolls through the same dialog |
 | `DemonEnemy` | enemy | the DM |
-| `CPUEnemy` (a `DemonEnemy`) | enemy | the CPU — `Battle.take_ai_turn()`, at difficulty `CPU_diff` |
+| `CPUEnemy` (a `DemonEnemy`) | enemy | the CPU — `Battle.take_ai_turn()`, at level `CPU_diff` |
 | `CPUAlly` (a `CPUEnemy`) | party | the CPU, same AI, fighting for the party |
 
 Ask a character its side with `.ally` and its control with `.controller` / `.is_cpu`, never with
@@ -125,14 +125,14 @@ There are two kinds:
 - **BATTLE** forms are used like any attack form (range, bonus, multipliers, element imbuing), except
   that every use costs exactly **one** attack.
 - **TRAVERSAL** forms are for getting around the map, never for attacking: `Battle.attack` refuses
-  one (`traversal_form`), the AI never picks one, and they're left out of the attack list. In battle
+  one (`traversal_form`), the CPU never attacks with one, and they're left out of the attack list. In battle
   an Origin may change which traversal form it is in **once per turn** (`Battle.switch_traversal_form`;
   `None` means leaving its traversal form), for free — no attack, no action points, and it doesn't
   end the turn. A refused switch doesn't use up the turn's switch. The form the character is in is
   its saved `traversal_form`; unlike a battle-transient field it carries on after the battle.
 - **Not built:** what being in a traversal form actually *does* in battle (flying over terrain,
-  say). The engine has no terrain effects on movement yet, so for now it only tracks which form is
-  active.
+  say). Terrain has rules now (see "Movement & speed"), but a traversal form doesn't change them, so
+  for now it only tracks which form is active.
 
 **Puppeteers** can take over an opponent's turn with `await Battle.take_control(user, target)`. It is a
 **full action**: like any Action it needs an attack left and isn't allowed while PRONE or
@@ -158,7 +158,9 @@ dice and makes its choices, even if it's CPU-controlled. Then control ends. Also
 - Control lasts exactly that one turn. It's lost if the Puppeteer is downed first, or if the
   target's turn is skipped (a stun).
 - It only changes sides during the controlled turn itself; until then the target is a plain enemy.
-- CPU-controlled Puppeteers never use it (the v1 AI doesn't use Actions).
+- A CPU Puppeteer takes control too, at random at level 1 and on purpose from level 4 (weighing the
+  roll's odds and the AP against how dangerous the target is), and plays the turn itself — see the
+  "AI (CPU-controlled combatants)" section.
 - Not built: several Puppeteers pooling effort, or controlling things that aren't combatants.
 
 **Skinwalkers** gain a shapeshift form from what they kill: when a Skinwalker's attack (or counter)
@@ -225,14 +227,30 @@ results. `-1` (disadvantage) does the same but keeps the lower result.
 ## Movement & speed (Tactics only)
 
 Every combatant has a `speed` stat, in meters — each grid tile is 1 meter. On your turn
-you can move from your turn's starting position to anywhere within `speed` meters, at any
-point during the turn, not just once at the start.
+you can spend that speed on moving, at any point during the turn, not just once at the start
+and in as many goes as you like. Movement remaining is `speed − what you've spent so far this
+turn`, so walking back doesn't refund anything. Speed fully resets at the start of your next
+turn.
 
-Attacking or using an item spends some of that movement: your remaining range for the rest
-of the turn becomes `speed − (distance from your position back to where you started this
-turn)`. In other words, once you've committed to an action, you're paying for the ground
-you've already covered before you can move any further. Speed fully resets at the start of
-your next turn.
+A move takes the cheapest route to the tile (`Battle.routes`): a step in any of the 8 directions
+costs whatever the tile being entered costs, and routes go around void and occupied tiles. When two
+routes cost the same, the one over fewer Dangerous tiles wins. A move is refused as `too_far` if the
+route costs more than you have left, and as `no_path` if there's no route at all.
+
+### Terrain
+
+Tiles are painted on the setup screen. The numbers are placeholders, in one spot in `core/grid.py`:
+
+| `SquareType` | Cost to enter | Effect |
+|---|---|---|
+| `DEFAULT` | 1 | — |
+| `DIFFICULT` | 2 | — |
+| `DANGEROUS` | 1 | Deals 10% of the victim's max health as BASIC damage on every entry, through affinities and Defense like any other damage. Each one walked across counts, and a walk that kills stops there and ends the turn. Standing on one does nothing further. |
+| `EMPTY` (void) | can't be entered | Not part of the map. |
+
+Being pushed onto a Dangerous tile hurts the same as walking onto one, and a kill that way counts as
+the pusher's. Starting positions skip void and occupied tiles, going down the side's edge column and
+then the next one in. Starting on a Dangerous tile does nothing, since nothing entered it.
 
 ## Attacks
 
@@ -423,7 +441,7 @@ Actions are the special moves beyond a plain weapon attack:
 | `range` | Tiles the action can reach, checked the same way an `AttackForm`'s is. |
 | `available_elements` | Elements this action can be imbued with. |
 | `inflict_ailments` | Optional list of `(ailment, chance, hits)` — `hits` is either a list of which of the action's hits can apply the ailment, or `ALL`. |
-| `cure_ailments` | Optional list of ailment names the action cures. **Stored and filterable, but not applied in battle yet.** |
+| `cure_ailments` | Optional list of ailment names the action cures: every copy of them comes off a target if at least one of the action's hits lands on that target, whichever side it's on. A complete miss cures nothing. |
 | `self_move` | Optional `(distance, direction)` forcing the user to move as part of using the action. |
 | `target_move` | Optional `(distance, direction)` forcing each hit target to move. |
 | `can_equip` | Optional list of species that can equip the action; empty means every species can. |
@@ -449,7 +467,8 @@ A combatant's facing starts as whatever direction they're set up facing at the s
 battle, and turns to match the direction of their most recent voluntary move — being
 forced to move doesn't turn you. Forced movement pushes tile-by-tile up to the requested
 distance, stopping early if the next tile is out of bounds, off-map, or already occupied,
-rather than failing outright if the exact full distance isn't clear.
+rather than failing outright if the exact full distance isn't clear. Being pushed onto a Dangerous
+tile hurts (see "Terrain").
 
 `target_move` applies to a target once, after all of that target's hits are resolved, only
 if at least one of them landed. `self_move` applies once per use of the action regardless
@@ -487,38 +506,60 @@ you're allowed to do before guarding is move.
 
 ## AI (CPU-controlled combatants)
 
-A `CPUEnemy` (or its party-side twin, `CPUAlly`) is a `DemonCharacter` with one extra stat,
-`CPU_diff` — a small positive integer (default 1), roughly 1 (near-random) to 5+ (plays well) —
-and its turns are played automatically by `Battle.take_ai_turn()` instead of waiting on a
-human. Everything below applies identically to both; "opponents" means whoever's on the other
-side from it, whichever side that is.
+A `CPUEnemy` (or its party-side twin, `CPUAlly`) has one extra stat, `CPU_diff`, its **level**: a
+positive integer, default 1. Its turns are played by `Battle.take_ai_turn()`, which hands over to
+`core/cpu/` (`levels.py` is the table, `knowledge.py` what it may know, `decide.py` how it chooses).
+"Opponents" means whoever's on the other side from it, whichever side that is. A level above 10 is
+allowed and plays as 10 (the character sheet and creator ask first; the constructor and JSON import
+don't).
 
-**Assumption — this whole section:** none of this behavior was spec'd; it's a first pass at
-"the AI turn-based RPGs have had for decades," built to be functional and difficulty-scaled
-rather than to match a specific design. Revisit freely if it plays wrong.
+Each level is defined by what it's allowed to know, and builds on the levels below it:
 
-- **v1 only ever attacks or guards.** It doesn't use Actions or Items yet — those need
-  their own selection heuristics and aren't built out. It will move toward a target in
-  Tactics if none of its known forms are currently in range.
-- **Guarding:** at the very start of its turn only (nothing attacked or used an item yet),
-  if its health is at or below 25% of max, it guards instead of attacking with a chance of
-  `min(1.0, 0.2 × CPU_diff)` — so it's more likely to play defensively when hurt the higher
-  its difficulty is, and almost never bothers to at `CPU_diff` 1.
-- **Targeting, at `CPU_diff` 1:** a uniformly random living opponent.
-- **Targeting, above `CPU_diff` 1:** prefers an opponent it has both discovered a weakness
-  on *and* can currently exploit (an element it knows that it's seen deal double damage to
-  them this battle); if none qualifies, it goes for the opponent with the least health
-  instead, to finish them off.
-- **Form and element choice:** always picks whichever usable, in-range known form has the
-  highest `damage_multiplier`. Above `CPU_diff` 1, if it has 3+ action points and knows an
-  element that's a discovered weakness on its target, it imbues with that element; at
-  `CPU_diff` 1 it never imbues.
-- **Movement (Tactics only):** if no known form is in range of its chosen target, it moves
-  to whichever reachable tile (within this turn's remaining speed) minimizes distance to
-  that target — a brute-force scan of the grid, not real pathfinding, so it doesn't route
-  around obstacles cleverly.
-- If it ends up with nothing left it can legally do, its turn is simply ended rather than
-  leaving the battle stuck.
+| Level | Name | Newly knows | What it does with that |
+|---|---|---|---|
+| 1 | Random | The map | Any kind of legal thing at random, then any one of that kind. Only filters out the pointless (healing someone at full health). Passes only if nothing else is legal. |
+| 2 | Environment Exploiter | Uses the map on purpose | Avoids Dangerous tiles, takes cheap routes, pushes targets onto hazards, holds chokepoints, keeps ranged forms at range, uses its best form. Ignores the party itself. No edge in Strategy. |
+| 3 | Affinity Reader | Affinities it has seen its own hits (or an ailment tick or hazard) reveal | Prefers known weaknesses, avoids known resist/immune/absorb/reflect, spends AP testing elements it hasn't tried on someone. |
+| 4 | Ability Scout | Species powers from the start; Actions and forms once seen used; what its teammates have learned | Ranks threats, guards ahead of a known burst when hurt, stays out of range of seen multi-target Actions. **Teamwork starts:** focuses who a teammate just hit, heals teammates, takes control deliberately. |
+| 5 | Ailment Analyst | Which ailments each opponent has been seen inflicting | Goes for inflicters first, stays out of their range, cures teammates, uses stat-buff items. Aims its ailments at those who haven't shown any cure. |
+| 6 | Cure Tracker | Exactly which ailments each opponent has been seen curing | Picks ailments nobody can remove. If all are curable, baits with a cheap one, then re-applies it right after the cure. |
+| 7 | Stat Estimator | Approximate stats, including max health | Scores by expected damage per cost (its estimates of Defense and evasion included). Commits to a one-shot it's about 80% sure of, which sometimes backfires. |
+| 8 | Health Estimator | Approximate current health | Secures kills, avoids overkill, times burst to estimated health, hunts seen healers, punishes right after a heal. |
+| 9 | Full Analyst | Refines its estimates from what it watches | One combined threat score, team kills, sets up and pays off ailment combos. |
+| 10 | Adaptive Oracle | Refines faster | Spots setups and pre-empts them, keeps AP in reserve, holds its guard, cures and biggest Action until the party commits, then punishes whoever did. |
+
+**What it can and can't see.** Everything is learned by watching, one record shared by all CPUs,
+each reading only what its level unlocks. A CPU fully knows itself and its teammates. **Items in
+opponents' hands are never recorded**, since they could be gone immediately: not what they do, and
+not what they do to a stat. A CPU does use its own items.
+
+**Estimates are never exact.** An estimate is the true value times a bias fixed per side, per target
+and per stat, so a CPU misjudges someone the same way all fight long and its mistakes are readable.
+The error starts at up to ±25%. Levels 7 and 8 stay there; level 9 narrows by 3 points per relevant
+thing it watches, down to ±10%; level 10 by 5 points, down to ±5%. Taking damage shows Defense and
+health, dealing it shows Strength, healing shows Support, any attack roll shows Dexterity.
+
+**How a turn goes.** Each step it lists everything legal (through `Battle`'s own `*_refusal` checks,
+so it can't do anything a person couldn't), scores it, and does the best one through the normal
+`Battle` methods. At most 12 steps and 2 moves a turn, then it passes. `take_ai_turn` awaits an
+optional `on_step` after each step; the battle screen uses it to redraw and wait 1 second, and hides
+the player's controls meanwhile. A person's counter-attack dice still come up. Leaving the screen
+pauses the CPUs at the next step, and they carry on when it's back. After 20 CPU turns in a row with
+nobody's health changing, control is handed back.
+
+**A CPU Puppeteer** plays the turn it took over itself, at its own level, for its own side. A person's
+Puppeteer who takes over a CPU plays that turn by hand as before.
+
+**Assumption, this whole section:** the levels' names and knowledge are specified; every number
+(weights in `decide.py`, the error figures and the 1-second delay) is a placeholder to tune by
+playtesting. Terms the engine has no direct equivalent for are read as: **AoE** = an Action with
+`targets > 1`, avoided by staying out of its range; **combo** = an ailment plus the element that makes
+it technical; **spotting a setup** = an opponent has put an ailment on a teammate with an Action, which
+it answers by curing it, guarding or going after the setter; **holding a counter** = keeping AP and a
+cure or guard back, not the automatic counter-attack on a miss; **pre-buff** = a stat-buff Item it
+carries. Fire fields, cover and destructibles don't exist, so level 2 doesn't use them. Levels 9 and
+10 are layered heuristics, not a solver. From level 5 "no cure shown" only means the target has used
+some curing Action at all; level 6 is where it knows which.
 
 `veins_shown` (a `DemonEnemy` field — so also on `CPUEnemy`, but meaningless on a party-side
 `CPUAlly` — defaults `True`) says whether this enemy should have a

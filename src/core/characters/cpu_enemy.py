@@ -3,10 +3,10 @@ from core.characters.demon_enemy import DemonEnemy
 
 
 class CPUEnemy(DemonEnemy):
-    """A DemonEnemy whose turns are played automatically by core.battle's AI (and whose dice
-    are rolled off the RNG). `CPU_diff` is its difficulty: a positive integer, roughly 1
-    (near-random) to 5+ (targets weaknesses, finishes off low-health targets, guards when
-    hurt) — see BATTLE_RULES.md's "AI (CPU-controlled combatants)" section."""
+    """A DemonEnemy whose turns are played automatically by core/cpu (and whose dice are rolled
+    off the RNG). `CPU_diff` is its level: a positive integer, from 1 (Random) to 10 (Adaptive
+    Oracle) — see core/cpu/levels.py and BATTLE_RULES.md's "AI (CPU-controlled combatants)" section.
+    Anything above 10 is allowed and plays as 10; only the UI asks first."""
     _CONTROLLER = "cpu"
     _ROLE = "CPU enemy"
     _STATE_DEFAULTS = {"CPU_diff": 1}

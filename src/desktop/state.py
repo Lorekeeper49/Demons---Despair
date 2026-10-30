@@ -1,5 +1,6 @@
 """Single-user desktop app state shared between pages."""
 from __future__ import annotations
+import asyncio
 from dataclasses import dataclass, field
 from core.models import DemonCharacter
 from core.battle import Battle
@@ -8,6 +9,10 @@ selected_character: DemonCharacter | None = None
 page_subroute: str = ""
 current_battle: Battle | None = None
 current_battle_is_test: bool = False  # the battle in progress is a test battle (on copies — see battle_copy)
+battle_screen: tuple | None = None    # the battle screen on show: (an element that dies with it, its refresh)
+cpu_loop: asyncio.Task | None = None  # the one loop playing CPU turns (desktop/pages/battle.py), if running
+cpu_loop_client = None                # the client that loop rolls any dice dialogs on
+cpu_stalled: bool = False             # the CPUs couldn't hurt each other, so control was handed back
 
 
 @dataclass

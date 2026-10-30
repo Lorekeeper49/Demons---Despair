@@ -2,8 +2,8 @@
 Battle screen — DM-run TACTICS or STRATEGY combat. See BATTLE_RULES.md for the ruleset;
 core/battle.py is where it's actually implemented — this file is just the UI over it.
 
-Setup screen (no battle in progress): pick battle type, allies, enemies, grid size
-(TACTICS only), then Start. Attacks-per-turn is no longer a battle-wide setting — it's
+Setup screen (no battle in progress): pick battle type, allies, enemies, grid size and paint
+its terrain (TACTICS only), then Start. Attacks-per-turn is no longer a battle-wide setting — it's
 each character's own `attack_limit` (see BATTLE_RULES.md), edited on their character sheet.
 
 In-battle screen: turn/round header, HP + status strip, grid (TACTICS only — click a tile
@@ -11,10 +11,10 @@ to move within the active combatant's remaining speed), Attack / Action / Item /
 panels, battle log. Both modes share this exact UI; only core.battle.Battle's range checks
 differ between them. Dice rolls pop a prompt_roll() dialog (see core/models.py) on top of
 whichever of these panels triggered them — except for a CPU-controlled combatant's own rolls
-(CPUEnemy/CPUAlly), which prompt_roll resolves straight off the RNG instead. `_run_ai_turns()`
-is called after every turn-ending action so CPU-controlled combatants
-(core.battle.Battle.take_ai_turn()) play themselves out automatically without waiting on a
-human. Which side a character fights on is fixed by its class (see core.models), so the setup
+(CPUEnemy/CPUAlly), which prompt_roll resolves straight off the RNG instead. Whenever the
+screen draws a turn the CPU plays (core.battle.Battle.take_ai_turn()), `_ensure_cpu_loop()` starts
+the one loop that plays those out, one visible step at a time, while the player's controls stay
+hidden; it pauses if the screen goes away and picks up when it's back. Which side a character fights on is fixed by its class (see core.models), so the setup
 screen just lists the party-side characters as allies and the rest as enemies.
 
 A **test battle** (/test_battle, `battle_view(test=True)`) is the same screen with two differences:
@@ -31,7 +31,8 @@ from nicegui import ui
 import desktop.state as state
 from core.battle import Battle, BattleType
 from core.constants import ALL_ELEMENTS
-from core.grid import Grid, SquareType
+from core.cpu.levels import level_for
+from core.grid import DANGEROUS_DAMAGE_FRACTION, TERRAIN_MOVE_COST, Grid, SquareType
 from core.i18n import options
 from core.models import battle_copy
 from core.store import characters, load_characters
@@ -39,9 +40,16 @@ from core.store import characters, load_characters
 _TERRAIN_COLORS = {
     SquareType.EMPTY:     "#000000",
     SquareType.DEFAULT:   "#1a1a1a",
-    SquareType.DIFFICULT: "#3a2a10",
-    SquareType.DANGEROUS: "#3a1010",
+    SquareType.DIFFICULT: "#6e5216",
+    SquareType.DANGEROUS: "#8a1c1c",
 }
+_TERRAIN_LABELS = {
+    SquareType.DEFAULT:   "Default",
+    SquareType.DIFFICULT: f"Difficult ({TERRAIN_MOVE_COST[SquareType.DIFFICULT]} movement to enter)",
+    SquareType.DANGEROUS: f"Dangerous ({DANGEROUS_DAMAGE_FRACTION:.0%} of max health on entry)",
+    SquareType.EMPTY:     "Void (can't be entered)",
+}
+_MIN_GRID_SIZE, _MAX_GRID_SIZE = 2, 20
 _SELECT_STYLE = "background: #1e1e1e; color: white; min-width: 130px;"
 _NO_ELEMENT = "— BASIC —"
 
@@ -60,27 +68,73 @@ def _char_name(character) -> str:
     return character.names.get(lang, character.names[keys[0]] if keys else "—")
 
 
+_CPU_STEP_DELAY = 1.0  # seconds to wait after each thing a CPU does (a move, an attack, an action...)
+
 # If every living combatant is CPU-controlled but none of them can actually hurt the others (no
-# attack forms, or Defense soaking up every hit), the AI turns would loop forever and freeze the
-# whole app — so cap how many may run back to back.
-_MAX_CONSECUTIVE_AI_TURNS = 200
+# attack forms, or Defense soaking up every hit), the CPU turns would go on forever — so after this
+# many in a row with nobody's health changing, control is handed back.
+_MAX_QUIET_CPU_TURNS = 20
 
 
-async def _run_ai_turns(battle: Battle) -> None:
-    """Play out however many CPU-controlled turns come up in a row (their own AI turn can
-    itself land on another AI-controlled combatant) before handing control back to a human."""
-    turns = 0
-    while battle.current_is_ai:
-        if turns >= _MAX_CONSECUTIVE_AI_TURNS:
-            ui.notify(
-                "The CPU combatants have stalled — they can't hurt each other (check attack forms "
-                "and Defense). Use End Turn to step through, or end the battle.",
-                type="warning",
-            )
-            return
-        await battle.take_ai_turn()
-        turns += 1
-        await asyncio.sleep(0)  # give the UI's event loop a chance to run
+class _ScreenGone(Exception):
+    """The battle screen went away, or it's a different battle now: the CPU loop stops at this step."""
+
+
+def _ensure_cpu_loop(battle: Battle) -> None:
+    """Start the one CPU loop if it isn't running, on this client. Called whenever the screen draws
+    a CPU's turn, so a loop paused by leaving the screen picks up on coming back."""
+    client = ui.context.client
+    running = state.cpu_loop is not None and not state.cpu_loop.done()
+    if running and not state.cpu_loop_client.is_deleted:
+        return
+    if running:
+        state.cpu_loop.cancel()  # stuck on a dice dialog for a client that's never coming back
+    state.cpu_loop_client = client
+    state.cpu_loop = asyncio.create_task(_run_cpu_turns(battle, client))
+
+
+def _redraw_battle_screen(battle: Battle) -> None:
+    """Redraw whichever battle screen is showing — it may not be the one the loop started on."""
+    screen = state.battle_screen
+    if state.current_battle is not battle or screen is None or screen[0].is_deleted:
+        raise _ScreenGone
+    screen[1]()
+
+
+async def _run_cpu_turns(battle: Battle, client) -> None:
+    """Play out however many CPU turns come up in a row, redrawing and waiting after each thing they
+    do, until it's a person's turn. Under client.content so that the dice dialog for a person's
+    counter-attack survives leaving the battle screen."""
+    with client.content:
+        def total_health() -> int:
+            return sum(c.character.health for c in battle.combatants)
+
+        async def after_step() -> None:
+            _redraw_battle_screen(battle)
+            await asyncio.sleep(_CPU_STEP_DELAY)
+            _redraw_battle_screen(battle)
+
+        try:
+            quiet_turns, health = 0, total_health()
+            while battle.current_is_ai:
+                await battle.take_ai_turn(after_step)
+                quiet_turns = 0 if total_health() != health else quiet_turns + 1
+                health = total_health()
+                if quiet_turns >= _MAX_QUIET_CPU_TURNS and battle.current_is_ai:
+                    state.cpu_stalled = True
+                    ui.notify(
+                        "The CPU combatants have stalled — they can't hurt each other (check attack "
+                        "forms and Defense). Use End Turn to step through, or end the battle.",
+                        type="warning",
+                    )
+                    break
+            state.cpu_loop = None
+            _redraw_battle_screen(battle)
+        except _ScreenGone:
+            pass
+        finally:
+            if state.cpu_loop is asyncio.current_task():
+                state.cpu_loop = None
 
 
 def test_battle_view() -> None:
@@ -107,7 +161,7 @@ def battle_view(test: bool = False) -> None:
             f"font-size: 22px; font-weight: bold; color: {'#d4a017' if is_test else '#cc2222'};"
         )
 
-    with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; padding: 16px; gap: 12px; width: 100%;"):
+    with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; padding: 16px; gap: 12px; width: 100%;") as body:
         @ui.refreshable
         def screen() -> None:
             if state.current_battle is None:
@@ -119,13 +173,17 @@ def battle_view(test: bool = False) -> None:
                     ).style("color: #d4a017; font-size: 12px; font-style: italic;")
                 _battle_screen(screen.refresh)
 
+        state.battle_screen = (body, screen.refresh)
         screen()
 
 
 # ── Setup ─────────────────────────────────────────────────────────────────────────
 
 def _setup_screen(refresh_screen, test: bool = False) -> None:
-    picks = {"type": "TACTICS", "allies": set(), "enemies": set(), "rows": 6, "cols": 6}
+    picks = {
+        "type": "TACTICS", "allies": set(), "enemies": set(), "rows": 6, "cols": 6,
+        "terrain": {}, "brush": SquareType.DIFFICULT,  # the painted tiles (the rest are Default)
+    }
 
     def toggle(group: str, character, checked: bool) -> None:
         if checked:
@@ -144,6 +202,14 @@ def _setup_screen(refresh_screen, test: bool = False) -> None:
             "becomes a DM-controlled enemy, for example; CPU characters stay CPU)."
         ).style("color: #888; font-size: 12px; max-width: 640px;")
 
+    def resize(axis: str, value) -> None:
+        picks[axis] = max(_MIN_GRID_SIZE, min(int(value or 6), _MAX_GRID_SIZE))
+        map_painter.refresh()
+
+    @ui.refreshable
+    def map_painter() -> None:
+        _map_painter(picks, map_painter.refresh)
+
     @ui.refreshable
     def form() -> None:
         with ui.row().style("gap: 8px;"):
@@ -159,14 +225,17 @@ def _setup_screen(refresh_screen, test: bool = False) -> None:
                 with ui.row().classes("items-center").style("gap: 8px;"):
                     ui.label("Grid size:").style("color: #888; font-size: 12px;")
                     ui.number(
-                        value=picks["rows"], min=2, max=20,
-                        on_change=lambda e: picks.__setitem__("rows", int(e.value or 6)),
+                        value=picks["rows"], min=_MIN_GRID_SIZE, max=_MAX_GRID_SIZE,
+                        on_change=lambda e: resize("rows", e.value),
                     ).style("width: 70px;").props("dense outlined")
                     ui.label("×").style("color: #888;")
                     ui.number(
-                        value=picks["cols"], min=2, max=20,
-                        on_change=lambda e: picks.__setitem__("cols", int(e.value or 6)),
+                        value=picks["cols"], min=_MIN_GRID_SIZE, max=_MAX_GRID_SIZE,
+                        on_change=lambda e: resize("cols", e.value),
                     ).style("width: 70px;").props("dense outlined")
+
+        if picks["type"] == "TACTICS":
+            map_painter()
 
         ui.element("div").style("height: 8px;")
 
@@ -220,17 +289,23 @@ async def _start_battle(picks: dict, refresh_screen, test: bool = False) -> None
         enemies = [battle_copy(c, ally=False, name_suffix=suffix(c)) for c in enemies]
 
     battle_type = BattleType.TACTICS if picks["type"] == "TACTICS" else BattleType.STRATEGY
-    grid = Grid(rows=picks["rows"], cols=picks["cols"], default=SquareType.DEFAULT) if battle_type is BattleType.TACTICS else None
+    grid = _painted_grid(picks) if battle_type is BattleType.TACTICS else None
 
     try:
         battle = Battle(battle_type, allies, enemies, grid=grid)
         if battle_type is BattleType.TACTICS:
             # Allies start on the left edge facing the enemy line (right); enemies
             # start on the right edge facing back at them (left).
-            for i, c in enumerate(allies):
-                battle.place(c, (min(i, grid.rows - 1), 0), facing="right")
-            for i, c in enumerate(enemies):
-                battle.place(c, (min(i, grid.rows - 1), grid.cols - 1), facing="left")
+            taken: set = set()
+            for side, columns, facing in (
+                (allies, range(grid.cols), "right"), (enemies, range(grid.cols - 1, -1, -1), "left"),
+            ):
+                for c in side:
+                    tile = next(_starting_tiles(grid, columns, taken), None)
+                    if tile is None:
+                        raise ValueError("The map doesn't have enough open tiles for everyone.")
+                    battle.place(c, tile, facing=facing)
+                    taken.add(tile)
         await battle.start()
     except ValueError as exc:
         ui.notify(str(exc), type="negative")
@@ -238,8 +313,66 @@ async def _start_battle(picks: dict, refresh_screen, test: bool = False) -> None
 
     state.current_battle = battle
     state.current_battle_is_test = test
-    await _run_ai_turns(battle)
+    state.cpu_stalled = False
     refresh_screen()
+
+
+def _painted_grid(picks: dict) -> Grid:
+    grid = Grid(rows=picks["rows"], cols=picks["cols"], default=SquareType.DEFAULT)
+    for (r, c), terrain in picks["terrain"].items():
+        if r < grid.rows and c < grid.cols:  # the grid may have been made smaller since it was painted
+            grid.set(r, c, terrain)
+    return grid
+
+
+def _starting_tiles(grid: Grid, columns, taken: set):
+    """The tiles someone could start on, going through `columns` in order: void and occupied ones
+    are skipped, so painting over a corner just moves people along."""
+    for col in columns:
+        for row in range(grid.rows):
+            if grid.get(row, col) != SquareType.EMPTY and (row, col) not in taken:
+                yield row, col
+
+
+def _map_painter(picks: dict, refresh_painter) -> None:
+    """The map: pick a brush, click tiles to paint them with it."""
+    ui.label("MAP").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
+    with ui.row().classes("items-center").style("gap: 6px; flex-wrap: wrap;"):
+        for terrain, label in _TERRAIN_LABELS.items():
+            chosen = picks["brush"] == terrain
+            with ui.button(on_click=lambda t=terrain: (picks.__setitem__("brush", t), refresh_painter())).classes(
+                "dnd-btn" if chosen else "dnd-btn-ghost"
+            ).style(f"padding: 3px 10px; font-size: 11px; {'outline: 2px solid white;' if chosen else ''}"):
+                ui.element("span").style(
+                    f"display: inline-block; width: 11px; height: 11px; margin-right: 6px;"
+                    f"background: {_TERRAIN_COLORS[terrain]}; border: 1px solid #555;"
+                )
+                ui.label(label)
+        ui.button(
+            "Clear", on_click=lambda: (picks["terrain"].clear(), refresh_painter())
+        ).classes("dnd-btn-ghost").style("padding: 3px 10px; font-size: 11px; color: #666;")
+
+    with ui.element("div").style(
+        f"display: grid; grid-template-columns: repeat({picks['cols']}, 24px);"
+        f"grid-template-rows: repeat({picks['rows']}, 24px); gap: 2px; width: fit-content;"
+    ):
+        for r in range(picks["rows"]):
+            for col in range(picks["cols"]):
+                _painter_tile(picks, (r, col))
+
+
+def _painter_tile(picks: dict, position: tuple) -> None:
+    def color_of(terrain) -> str:
+        return f"background: {_TERRAIN_COLORS[terrain]};"
+
+    def paint() -> None:
+        picks["terrain"][position] = picks["brush"]
+        tile.style(color_of(picks["brush"]))
+
+    tile = ui.element("div").style(
+        f"width: 24px; height: 24px; border: 1px solid #333; border-radius: 3px; cursor: pointer;"
+        f"{color_of(picks['terrain'].get(position, SquareType.DEFAULT))}"
+    ).on("click", paint)
 
 
 # ── In battle ─────────────────────────────────────────────────────────────────────
@@ -259,6 +392,11 @@ def _battle_screen(refresh_screen) -> None:
         return
 
     current = battle.current.character
+    if not battle.current_is_ai:
+        state.cpu_stalled = False
+    cpu_acting = battle.current_is_ai and not state.cpu_stalled
+    if cpu_acting:
+        _ensure_cpu_loop(battle)
 
     with ui.row().classes("items-center").style("gap: 12px; width: 100%; flex-wrap: wrap;"):
         ui.label(f"Round {battle.round}").style("color: #888; font-size: 12px; font-weight: bold;")
@@ -273,16 +411,31 @@ def _battle_screen(refresh_screen) -> None:
         ui.label(f"Attacks: {current.attacks_remaining}").style("color: #aaa; font-size: 12px;")
         ui.label(f"AP: {current.action_points}").style("color: #aaa; font-size: 12px;")
         ui.label(f"Meter: {current.action_meter:.0f}%").style("color: #666; font-size: 11px;")
-        ui.button(
-            "End Turn", on_click=lambda: _end_turn(battle, refresh_screen)
-        ).classes("dnd-btn").style("padding: 4px 14px; font-size: 12px; margin-left: auto;")
+        if cpu_acting:
+            level = level_for((puppeteer or current).CPU_diff)
+            ui.label(f"CPU acting — level {level.number}, {level.name}…").style(
+                "color: #cc8844; font-size: 12px; font-weight: bold; margin-left: auto;"
+            )
+        else:
+            with ui.row().style("gap: 8px; margin-left: auto;"):
+                if state.cpu_stalled:
+                    ui.button(
+                        "End Battle", on_click=lambda: _end_battle(refresh_screen)
+                    ).classes("dnd-btn-ghost").style("padding: 4px 14px; font-size: 12px;")
+                ui.button(
+                    "End Turn", on_click=lambda: _end_turn(battle, refresh_screen)
+                ).classes("dnd-btn").style("padding: 4px 14px; font-size: 12px;")
 
     with ui.row().style("flex-wrap: wrap; gap: 8px; width: 100%;"):
         for combatant in battle.combatants:
             _combatant_chip(battle, combatant, is_current=combatant.character is current)
 
     if battle.battle_type is BattleType.TACTICS:
-        _grid_panel(battle, refresh_screen)
+        _grid_panel(battle, refresh_screen, can_move=not cpu_acting)
+
+    if cpu_acting:
+        _log_panel(battle)  # the player's controls come back when it's a person's turn
+        return
 
     others = [c.character for c in battle.combatants if c.character is not current and c.character.health > 0]
     if not others:
@@ -335,7 +488,7 @@ def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
             ui.label(", ".join(a[0] for a in c.ailments)).style("color: #cc8844; font-size: 10px;")
 
 
-def _grid_panel(battle: Battle, refresh_screen) -> None:
+def _grid_panel(battle: Battle, refresh_screen, *, can_move: bool) -> None:
     grid = battle.grid
     mode = {"moving": False}
 
@@ -344,12 +497,13 @@ def _grid_panel(battle: Battle, refresh_screen) -> None:
         current = battle.current.character
         with ui.row().classes("items-center").style("gap: 8px; margin: 4px 0 6px;"):
             ui.label("GRID").style("color: #555; font-size: 10px; font-weight: bold;")
-            ui.button(
-                "Cancel move" if mode["moving"] else "Move",
-                on_click=lambda: (mode.__setitem__("moving", not mode["moving"]), grid_ui.refresh()),
-            ).classes("dnd-btn" if mode["moving"] else "dnd-btn-ghost").style(
-                "font-size: 12px; padding: 4px 12px;"
-            )
+            if can_move:
+                ui.button(
+                    "Cancel move" if mode["moving"] else "Move",
+                    on_click=lambda: (mode.__setitem__("moving", not mode["moving"]), grid_ui.refresh()),
+                ).classes("dnd-btn" if mode["moving"] else "dnd-btn-ghost").style(
+                    "font-size: 12px; padding: 4px 12px;"
+                )
             ui.label(f"{battle.movement_remaining(current):.1f}m left this turn").style(
                 "color: #888; font-size: 11px;"
             )
@@ -386,7 +540,9 @@ def _grid_cell(battle: Battle, position, occupant, mode: dict, grid_ui, refresh_
         f"width: 34px; height: 34px; background: {bg}; border: 1px solid #222;"
         "display: flex; align-items: center; justify-content: center; cursor: pointer;"
         "border-radius: 3px; position: relative;"
-    ).on("click", on_click):
+    ).on("click", on_click) as cell:
+        if terrain != SquareType.DEFAULT:
+            cell.tooltip(_TERRAIN_LABELS[terrain])
         if occupant:
             is_current = occupant.character is battle.current.character
             token_color = "#3c9d3c" if occupant.character.ally else "#cc2222"
@@ -435,7 +591,6 @@ async def _do_attack(battle: Battle, user, picked: dict, refresh_screen) -> None
     element = None if picked["element"] == _NO_ELEMENT else picked["element"]
     result = await battle.attack(user, picked["target"], picked["form"], element=element)
     _notify_hit_result("Attack", result)
-    await _run_ai_turns(battle)
     refresh_screen()
 
 
@@ -507,7 +662,6 @@ async def _do_action(battle: Battle, user, picked: dict, refresh_screen) -> None
             total = sum(h.health_delta for h in hits)
             ui.notify(f"{picked['action'].name} on {_char_name(target)}: {landed}/{len(hits)} hits, {total:+.1f} HP",
                        type="negative" if total < 0 else "positive" if total > 0 else "info")
-    await _run_ai_turns(battle)
     refresh_screen()
 
 
@@ -536,7 +690,6 @@ async def _do_item(battle: Battle, user, picked: dict, refresh_screen) -> None:
         ui.notify(f"Used {picked['item'].name}.", type="positive")
     else:
         ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
-    await _run_ai_turns(battle)
     refresh_screen()
 
 
@@ -612,7 +765,6 @@ async def _do_control(battle: Battle, user, picked: dict, refresh_screen) -> Non
         )
     else:
         ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
-    await _run_ai_turns(battle)
     refresh_screen()
 
 
@@ -628,7 +780,6 @@ async def _do_guard(battle: Battle, current, refresh_screen) -> None:
         ui.notify(f"{_char_name(current)} guards.", type="info")
     else:
         ui.notify(f"Can't guard ({outcome.reason.replace('_', ' ')}).", type="negative")
-    await _run_ai_turns(battle)
     refresh_screen()
 
 
@@ -656,13 +807,14 @@ def _notify_hit_result(label: str, result) -> None:
 
 async def _end_turn(battle: Battle, refresh_screen) -> None:
     battle.pass_turn(battle.current.character)
-    await _run_ai_turns(battle)
+    state.cpu_stalled = False
     refresh_screen()
 
 
 def _end_battle(refresh_screen) -> None:
     state.current_battle = None
     state.current_battle_is_test = False
+    state.cpu_stalled = False
     refresh_screen()
 
 

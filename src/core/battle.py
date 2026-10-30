@@ -17,13 +17,16 @@ normal attribute assignment on purpose, so those changes do get saved.
 """
 from __future__ import annotations
 
+import heapq
 import random
 from dataclasses import dataclass, field
 from enum import Enum, auto
 
 from core.ailments import AILMENT_RULES, AilmentRule
 from core.constants import ALL_ELEMENTS
-from core.grid import Grid, SquareType
+from core.cpu.decide import play_turn
+from core.cpu.knowledge import BattleKnowledge
+from core.grid import DANGEROUS_DAMAGE_ELEMENT, DANGEROUS_DAMAGE_FRACTION, TERRAIN_MOVE_COST, Grid, SquareType
 from core.models import Action, AttackForm, DemonCharacter, Item, prompt_roll
 from core.species import canonical_shapeshift
 
@@ -61,11 +64,21 @@ class Combatant:
     """Per-battle state that doesn't belong directly on the character — see module docstring."""
     character: DemonCharacter
     position: Position | None = None
-    turn_start_position: Position | None = None
+    movement_used: int = 0   # movement spent so far this turn (terrain costs — see Battle.move)
     initiative: int = 0
     used_item_this_turn: bool = False
     switched_form_this_turn: bool = False  # Origins: one traversal-form switch per turn
     facing: str = "down"  # one of _FACING_VECTORS' keys — TACTICS only, meaningless in STRATEGY
+    cpu_steps: int = 0    # things the CPU has done this turn (core.cpu.decide caps them)
+    cpu_moves: int = 0    # how many of those were moves
+
+
+@dataclass
+class Route:
+    """The cheapest walk to a tile — see Battle.routes."""
+    cost: int
+    hazards: int                  # Dangerous tiles entered along the way
+    path: tuple[Position, ...]    # every tile entered, in order, ending on the destination
 
 
 @dataclass
@@ -151,6 +164,8 @@ class Battle:
         self.turn_index: int = 0
         self.round: int = 0
         self.log: list[str] = []
+        self.knowledge = BattleKnowledge()  # what the CPUs have seen so far — see core/cpu/knowledge.py
+        self.turns_taken: int = 0           # goes up every time a turn ends
         self._started = False
 
     # ── Setup (before start()) ───────────────────────────────────────────────────
@@ -235,11 +250,13 @@ class Battle:
 
     @property
     def current_is_ai(self) -> bool:
-        """Whether the combatant whose turn it is right now is CPU-controlled —
-        lets callers (the UI) know to call take_ai_turn() instead of waiting on input. A CPU
-        combatant a Puppeteer has taken over is not: a person plays that turn."""
-        return (self._started and not self.is_over() and self.current.character.is_cpu
-                and self.controller_of(self.current.character) is None)
+        """Whether the CPU is playing the current turn — lets callers (the UI) know to call
+        take_ai_turn() instead of waiting on input. A taken-over turn belongs to whoever took it
+        over: a person's Puppeteer plays a CPU combatant's turn, and a CPU Puppeteer plays anyone's."""
+        if not self._started or self.is_over():
+            return False
+        character = self.current.character
+        return (self.controller_of(character) or character).is_cpu
 
     # ── Turn flow ─────────────────────────────────────────────────────────────
 
@@ -257,6 +274,7 @@ class Battle:
         self._apply_overtime(self.current.character)
         self._apply_anyone_overtime()
         self._release_control(self.current.character)  # a taken-over turn is over once it ends
+        self.turns_taken += 1
 
         start_index = self.turn_index
         while True:
@@ -301,7 +319,9 @@ class Battle:
         character = combatant.character
         object.__setattr__(character, "attacks_remaining", character.attack_limit)
         object.__setattr__(character, "guarding", False)
-        combatant.turn_start_position = combatant.position
+        combatant.movement_used = 0
+        combatant.cpu_steps = 0
+        combatant.cpu_moves = 0
         combatant.used_item_this_turn = False
         combatant.switched_form_this_turn = False
         self._tick_durations(character)
@@ -383,25 +403,9 @@ class Battle:
         normal. Whatever a taken-over turn does to a non-opponent, it does as the Puppeteer's side
         would. See BATTLE_RULES.md.
         """
-        if user is not self.current.character:
-            return ControlOutcome(False, reason="not_your_turn")
-        species = user.species_data
-        if not (species and species.can_puppeteer):
-            return ControlOutcome(False, reason="not_a_puppeteer")
-        if self._blocks(user, "use_action"):  # it's a full action, like any Action
-            return ControlOutcome(False, reason="prone" if user.has_ailment("PRONE") else "forgetful")
-        if target is user or target.health <= 0:
-            return ControlOutcome(False, reason="invalid_target")
-        if self._is_friendly(user, target):
-            return ControlOutcome(False, reason="not_an_opponent")
-        if target.control_cost is None:
-            return ControlOutcome(False, reason="uncontrollable")
-        if target.controlled_by is not None:
-            return ControlOutcome(False, reason="already_controlled")
-        if user.action_points < target.control_cost:
-            return ControlOutcome(False, reason="no_action_points")
-        if user.attacks_remaining < 1:
-            return ControlOutcome(False, reason="not_enough_attacks")
+        refusal = self.control_refusal(user, target)
+        if refusal:
+            return ControlOutcome(False, reason=refusal)
 
         # The attempt is made: the full action is spent whether or not the roll succeeds.
         user.action_points -= target.control_cost
@@ -409,7 +413,7 @@ class Battle:
 
         difficulty = target.puppet_difficulty
         bonus = user.get_stat_bonus("charisma")
-        [roll] = await prompt_roll(20, bonus, user)
+        [roll] = await prompt_roll(20, bonus, self._roller(user))
         controlled = roll >= difficulty
         if controlled:
             object.__setattr__(target, "controlled_by", user)
@@ -424,6 +428,29 @@ class Battle:
             )
         self.next_turn()  # using a full action always ends the turn
         return ControlOutcome(True, controlled=controlled, roll=roll, difficulty=difficulty)
+
+    def control_refusal(self, user: DemonCharacter, target: DemonCharacter) -> str | None:
+        """Why take_control() would refuse this right now (None = it wouldn't)."""
+        if user is not self.current.character:
+            return "not_your_turn"
+        species = user.species_data
+        if not (species and species.can_puppeteer):
+            return "not_a_puppeteer"
+        if self._blocks(user, "use_action"):  # it's a full action, like any Action
+            return "prone" if user.has_ailment("PRONE") else "forgetful"
+        if target is user or target.health <= 0:
+            return "invalid_target"
+        if self._is_friendly(user, target):
+            return "not_an_opponent"
+        if target.control_cost is None:
+            return "uncontrollable"
+        if target.controlled_by is not None:
+            return "already_controlled"
+        if user.action_points < target.control_cost:
+            return "no_action_points"
+        if user.attacks_remaining < 1:
+            return "not_enough_attacks"
+        return None
 
     # ── Origin traversal forms (see BATTLE_RULES.md's "Species" section) ───────────
 
@@ -595,42 +622,101 @@ class Battle:
         dist = self.distance(user, target)
         return dist is not None and dist <= 1
 
-    def move(self, character: DemonCharacter, position: Position) -> ActionOutcome:
+    def routes(self, start: Position) -> dict[Position, Route]:
+        """The cheapest walk from `start` to every tile that can be reached at all — around void
+        and occupied tiles, a step in any of the 8 directions costing whatever the tile entered
+        costs (TERRAIN_MOVE_COST). When two walks cost the same, the one crossing fewer Dangerous
+        tiles wins. `start` itself isn't in the result."""
+        best: dict[Position, Route] = {}
+        queue: list[tuple[int, int, Position, tuple[Position, ...]]] = [(0, 0, start, ())]
+        settled = set()
+        while queue:
+            cost, hazards, position, path = heapq.heappop(queue)
+            if position in settled:
+                continue
+            settled.add(position)
+            if position != start:
+                best[position] = Route(cost, hazards, path)
+            for dr in (-1, 0, 1):
+                for dc in (-1, 0, 1):
+                    step = (position[0] + dr, position[1] + dc)
+                    if step in settled or not self._tile_is_free(step):
+                        continue
+                    terrain = self.grid.get(*step)
+                    heapq.heappush(queue, (
+                        cost + TERRAIN_MOVE_COST[terrain], hazards + (terrain == SquareType.DANGEROUS),
+                        step, (*path, step),
+                    ))
+        return best
+
+    def reachable_routes(self, character: DemonCharacter) -> dict[Position, Route]:
+        """routes() from where `character` stands, limited to what it has left to spend this turn."""
+        position = self._combatant_for(character).position
+        remaining = self.movement_remaining(character)
+        return {tile: route for tile, route in self.routes(position).items() if route.cost <= remaining}
+
+    def move_refusal(self, character: DemonCharacter, position: Position) -> str | None:
+        """Why move() would refuse this right now (None = it wouldn't)."""
         if self.battle_type is not BattleType.TACTICS:
-            return ActionOutcome(False, reason="not_a_tactics_battle")
+            return "not_a_tactics_battle"
         if character is not self.current.character:
-            return ActionOutcome(False, reason="not_your_turn")
+            return "not_your_turn"
         if self._blocks(character, "move"):
-            return ActionOutcome(False, reason="locked")
+            return "locked"
         r, c = position
         if not (0 <= r < self.grid.rows and 0 <= c < self.grid.cols):
-            return ActionOutcome(False, reason="out_of_bounds")
+            return "out_of_bounds"
         if self.grid.get(r, c) == SquareType.EMPTY:
-            return ActionOutcome(False, reason="invalid_tile")
+            return "invalid_tile"
         if any(combatant.position == position for combatant in self.combatants):
-            return ActionOutcome(False, reason="occupied")
+            return "occupied"
+        route = self.routes(self._combatant_for(character).position).get(position)
+        if route is None:
+            return "no_path"
+        if route.cost > self.movement_remaining(character):
+            return "too_far"
+        return None
+
+    def move(self, character: DemonCharacter, position: Position) -> ActionOutcome:
+        refusal = self.move_refusal(character, position)
+        if refusal:
+            return ActionOutcome(False, reason=refusal)
 
         combatant = self._combatant_for(character)
-        start = combatant.turn_start_position or combatant.position
-        if start is not None and _chebyshev(start, position) > character.speed:
-            return ActionOutcome(False, reason="too_far")
-
+        route = self.routes(combatant.position)[position]
         previous_position = combatant.position
-        combatant.position = position
-        if previous_position is not None and previous_position != position:
-            # Voluntary movement turns you to face the way you walked; being forced to
-            # move (see _apply_forced_move) does not.
-            combatant.facing = self._facing_from_delta(previous_position, position)
+        combatant.movement_used += route.cost
         self.log.append(f"{self._name(character)} moves to {position}.")
+        for tile in route.path:
+            combatant.position = tile
+            self._enter_tile(character)
+            if character.health <= 0:
+                break
+        # Voluntary movement turns you to face the way you walked; being forced to
+        # move (see _apply_forced_move) does not.
+        combatant.facing = self._facing_from_delta(previous_position, combatant.position)
+        if character.health <= 0:
+            self.next_turn()  # the ground finished them off
         return ActionOutcome(True)
 
     def movement_remaining(self, character: DemonCharacter) -> float:
-        """How much further this character could move right now this turn."""
-        combatant = self._combatant_for(character)
-        start = combatant.turn_start_position or combatant.position
-        if start is None or combatant.position is None:
-            return character.speed
-        return max(0.0, character.speed - _chebyshev(start, combatant.position))
+        """How much further this character could move right now this turn: speed minus what the
+        tiles it has walked onto this turn cost."""
+        return max(0.0, character.speed - self._combatant_for(character).movement_used)
+
+    def _enter_tile(self, character: DemonCharacter, *, by: DemonCharacter | None = None) -> None:
+        """What the tile `character` just stepped onto does to them, walking or pushed (`by` =
+        who pushed them): a Dangerous tile deals damage. See BATTLE_RULES.md's "Terrain" section."""
+        position = self._combatant_for(character).position
+        if self.grid.get(*position) != SquareType.DANGEROUS:
+            return
+        was_standing = character.health > 0
+        delta, _reflected = self._apply_damage(
+            character, 1.0, character.max_health * DANGEROUS_DAMAGE_FRACTION, 100, DANGEROUS_DAMAGE_ELEMENT,
+        )
+        self.log.append(f"Dangerous ground at {position}: {self._name(character)} {delta:+.0f} HP.")
+        if by is not None and by is not character and was_standing and character.health <= 0:
+            self._note_kill(by, character)
 
     @staticmethod
     def _facing_from_delta(start: Position, end: Position) -> str:
@@ -647,56 +733,82 @@ class Battle:
             return False
         return not any(combatant.position == position for combatant in self.combatants)
 
-    def _apply_forced_move(self, character: DemonCharacter, mover_facing: str, spec: tuple) -> None:
-        """
-        spec = (distance, direction), direction relative to mover_facing — see
-        BATTLE_RULES.md. A no-op outside TACTICS. Moves tile-by-tile up to distance,
-        stopping early (rather than failing outright) if the next tile isn't free, and
-        does not turn the character to face the direction they were pushed.
-        """
-        if self.battle_type is not BattleType.TACTICS:
-            return
+    def forced_path(self, character: DemonCharacter, mover_facing: str, spec: tuple) -> list[Position]:
+        """The tiles a push of `spec` = (distance, direction) would take `character` through, up to
+        distance, stopping early if the next tile isn't free. The direction is relative to
+        mover_facing — see BATTLE_RULES.md."""
         distance, direction = spec
         if direction not in ("forward", "back", "left", "right"):
             raise ValueError(f"invalid forced-movement direction: {direction!r}")
         dr, dc = _FACING_VECTORS[_RELATIVE_TURNS[mover_facing][direction]]
-
-        combatant = self._combatant_for(character)
-        moved = 0
-        while moved < distance:
-            next_position = (combatant.position[0] + dr, combatant.position[1] + dc)
-            if not self._tile_is_free(next_position):
+        position = self._combatant_for(character).position
+        path = []
+        while len(path) < distance:
+            position = (position[0] + dr, position[1] + dc)
+            if not self._tile_is_free(position):
                 break
-            combatant.position = next_position
+            path.append(position)
+        return path
+
+    def _apply_forced_move(
+        self, character: DemonCharacter, mover_facing: str, spec: tuple, *, by: DemonCharacter | None = None,
+    ) -> None:
+        """
+        Push `character` along forced_path() — a no-op outside TACTICS. Being pushed onto a
+        Dangerous tile hurts like walking onto one; a push doesn't turn the character to face the
+        direction they were pushed. `by` = who's doing the pushing.
+        """
+        if self.battle_type is not BattleType.TACTICS:
+            return
+        combatant = self._combatant_for(character)
+        path = self.forced_path(character, mover_facing, spec)
+        moved = 0
+        for tile in path:
+            combatant.position = tile
             moved += 1
+            self._enter_tile(character, by=by)
+            if character.health <= 0:
+                break
         if moved:
-            self.log.append(f"{self._name(character)} is forced {moved} tile(s) {direction}.")
+            self.log.append(f"{self._name(character)} is forced {moved} tile(s) {spec[1]}.")
 
     # ── Attacks ───────────────────────────────────────────────────────────────
+
+    def attack_refusal(
+        self, user: DemonCharacter, target: DemonCharacter, form: AttackForm, element: str | None = None,
+        *, ignore_range: bool = False,
+    ) -> str | None:
+        """Why attack() would refuse this right now (None = it wouldn't). `ignore_range` asks
+        whether it would work from somewhere else on the map."""
+        if user is not self.current.character:
+            return "not_your_turn"
+        if self._blocks(user, "attack"):
+            return "prone"
+        if form.is_traversal:
+            return "traversal_form"  # for getting around the map, not for attacking
+        if user.taunted_by is not None and user.taunted_by.health > 0 and target is not user.taunted_by:
+            return "taunted"
+        if user.attacks_remaining < form.cost:
+            return "not_enough_attacks"
+        if not ignore_range and not self._in_range_form(user, target, form):
+            return "out_of_range"
+        if element is not None:
+            if self._blocks(user, "imbue"):
+                return "forgetful"
+            if element not in user.known_elements:
+                return "unknown_element"
+            if user.action_points < 3:
+                return "no_action_points"
+        return None
 
     async def attack(
         self, user: DemonCharacter, target: DemonCharacter, form: AttackForm, *, element: str | None = None
     ) -> HitResult:
-        if user is not self.current.character:
-            return HitResult(False, reason="not_your_turn")
-        if self._blocks(user, "attack"):
-            return HitResult(False, reason="prone")
-        if form.is_traversal:
-            return HitResult(False, reason="traversal_form")  # for getting around the map, not for attacking
-        if user.taunted_by is not None and user.taunted_by.health > 0 and target is not user.taunted_by:
-            return HitResult(False, reason="taunted")
-        if user.attacks_remaining < form.cost:
-            return HitResult(False, reason="not_enough_attacks")
-        if not self._in_range_form(user, target, form):
-            return HitResult(False, reason="out_of_range")
-        if element is not None:
-            if self._blocks(user, "imbue"):
-                return HitResult(False, reason="forgetful")
-            if element not in user.known_elements:
-                return HitResult(False, reason="unknown_element")
-            if user.action_points < 3:
-                return HitResult(False, reason="no_action_points")
+        refusal = self.attack_refusal(user, target, form, element)
+        if refusal:
+            return HitResult(False, reason=refusal)
 
+        self.knowledge.saw_form(user, form)
         object.__setattr__(user, "attacks_remaining", user.attacks_remaining - form.cost)
         if element is not None:
             user.action_points -= 3
@@ -722,28 +834,40 @@ class Battle:
         self._maybe_end_turn(user)
         return result
 
+    def action_refusal(
+        self, user: DemonCharacter, targets: list[DemonCharacter], action: Action, element: str | None = None,
+        *, ignore_range: bool = False,
+    ) -> str | None:
+        """Why use_action() would refuse this right now (None = it wouldn't). `ignore_range` asks
+        whether it would work from somewhere else on the map."""
+        if user is not self.current.character:
+            return "not_your_turn"
+        if self._blocks(user, "use_action"):
+            return "prone" if user.has_ailment("PRONE") else "forgetful"
+        if action.self_move and self._blocks(user, "move"):
+            return "locked"
+        if user.taunted_by is not None and user.taunted_by.health > 0 and any(t is not user.taunted_by for t in targets):
+            return "taunted"
+        if user.action_points < action.cost:
+            return "no_action_points"
+        if user.attacks_remaining < action.attacks:
+            return "not_enough_attacks"
+        if not targets or len(targets) > action.targets:
+            return "invalid_target_count"
+        if not ignore_range and not self._in_range_action(user, targets, action):
+            return "out_of_range"
+        if element is not None and element not in action.available_elements:
+            return "unavailable_element"
+        return None
+
     async def use_action(
         self, user: DemonCharacter, targets: list[DemonCharacter], action: Action, *, element: str | None = None
     ) -> MultiHitOutcome:
-        if user is not self.current.character:
-            return MultiHitOutcome(False, reason="not_your_turn")
-        if self._blocks(user, "use_action"):
-            return MultiHitOutcome(False, reason="prone" if user.has_ailment("PRONE") else "forgetful")
-        if action.self_move and self._blocks(user, "move"):
-            return MultiHitOutcome(False, reason="locked")
-        if user.taunted_by is not None and user.taunted_by.health > 0 and any(t is not user.taunted_by for t in targets):
-            return MultiHitOutcome(False, reason="taunted")
-        if user.action_points < action.cost:
-            return MultiHitOutcome(False, reason="no_action_points")
-        if user.attacks_remaining < action.attacks:
-            return MultiHitOutcome(False, reason="not_enough_attacks")
-        if not targets or len(targets) > action.targets:
-            return MultiHitOutcome(False, reason="invalid_target_count")
-        if not self._in_range_action(user, targets, action):
-            return MultiHitOutcome(False, reason="out_of_range")
-        if element is not None and element not in action.available_elements:
-            return MultiHitOutcome(False, reason="unavailable_element")
+        refusal = self.action_refusal(user, targets, action, element)
+        if refusal:
+            return MultiHitOutcome(False, reason=refusal)
 
+        self.knowledge.saw_action(user, action, self.round)
         user.action_points -= action.cost
         object.__setattr__(user, "attacks_remaining", user.attacks_remaining - action.attacks)
         if element is not None:
@@ -770,14 +894,27 @@ class Battle:
                 self._log_hit(user, target, f"{action.name} (hit {hit_index + 1}/{action.hits})", result)
             results[target] = target_results
 
-            if action.target_move and any(r.hit for r in target_results):
-                self._apply_forced_move(target, user_facing, action.target_move)
+            if any(r.hit for r in target_results):
+                self._cure_on_hit(target, action)
+                if action.target_move:
+                    self._apply_forced_move(target, user_facing, action.target_move, by=user)
 
         if action.self_move:
             self._apply_forced_move(user, user_facing, action.self_move)
 
         self.next_turn()  # using an action always ends the turn
         return MultiHitOutcome(True, results=results)
+
+    def _cure_on_hit(self, target: DemonCharacter, action: Action) -> None:
+        """An Action's cure_ailments come off a target it landed at least one hit on — see
+        BATTLE_RULES.md's "Actions" section."""
+        for name in action.cure_ailments:
+            cured = False
+            while self._remove_ailment(target, name):
+                cured = True
+            if cured:
+                self.knowledge.saw_cure(target, name, self.round)
+                self.log.append(f"{self._name(target)} is cured of {name}.")
 
     async def _roll_d100(self, user: DemonCharacter) -> int:
         [d100] = await prompt_roll(100, 0, self._roller(user))
@@ -795,6 +932,7 @@ class Battle:
         effective_evasion = 0 if target.guarding else target.evasion_class
         unmissable = self._unmissable(target)  # PARALYSIS — see BATTLE_RULES.md
         hit = not natural_one and (critical or unmissable or d20 > effective_evasion)
+        self.knowledge.saw_roll(target)
 
         if not hit:
             counter = None
@@ -816,6 +954,7 @@ class Battle:
 
         if friendly:
             delta = self._apply_heal(user, target, heal_mult * self._heal_amplify(target), used_d100)
+            self.knowledge.saw_heal(user, target, self.round)
             reflected = 0.0
         else:
             was_standing = target.health > 0
@@ -823,6 +962,7 @@ class Battle:
                 target, damage_mult * self._damage_amplify(user), user.battle_stat("strength"), used_d100, element,
                 technical=technical_ailment is not None, reflect_to=user,
             )
+            self.knowledge.saw_damage(user, target, self._side(user), self.round)
             if was_standing and target.health <= 0:
                 self._note_kill(user, target)
             if technical_ailment:
@@ -860,6 +1000,7 @@ class Battle:
 
         if friendly:
             delta = self._apply_heal(defender, attacker, 1.0 * self._heal_amplify(attacker), used_d100)
+            self.knowledge.saw_heal(defender, attacker, self.round)
             reflected = 0.0
         else:
             was_standing = attacker.health > 0
@@ -867,6 +1008,7 @@ class Battle:
                 attacker, 1.0 * self._damage_amplify(defender), defender.battle_stat("strength"), used_d100, "BASIC",
                 technical=technical_ailment is not None, reflect_to=defender,
             )
+            self.knowledge.saw_damage(defender, attacker, self._side(defender), self.round)
             if was_standing and attacker.health <= 0:
                 self._note_kill(defender, attacker)
             if technical_ailment:
@@ -891,6 +1033,7 @@ class Battle:
         if element == "BASIC" and affinity == "weak":
             affinity = "normal"  # BASIC can have any other affinity, but is never a weakness
         object.__setattr__(target, "discovered_elements", target.discovered_elements | {element})
+        self.knowledge.saw_element(target, element, by=reflect_to)
 
         if target.guarding and affinity in ("normal", "weak"):
             # Guarding treats every element as at least a resist -- including your own
@@ -973,24 +1116,32 @@ class Battle:
                 # No duration is specified for action-inflicted ailments (unlike items,
                 # which always give one) — treated as lasting until cured. See BATTLE_RULES.md.
                 self._add_ailment(target, ailment, None, source=user)
+                self.knowledge.saw_inflict(user, target, ailment, self.round)
                 return ailment
         return None
 
     # ── Items ─────────────────────────────────────────────────────────────────
 
-    def use_item(self, user: DemonCharacter, target: DemonCharacter, item: Item) -> ActionOutcome:
+    def item_refusal(self, user: DemonCharacter, target: DemonCharacter) -> str | None:
+        """Why use_item() would refuse this right now (None = it wouldn't)."""
         if user is not self.current.character:
-            return ActionOutcome(False, reason="not_your_turn")
+            return "not_your_turn"
         if self._blocks(user, "use_item"):
-            return ActionOutcome(False, reason="enraged")
-        combatant = self._combatant_for(user)
-        if combatant.used_item_this_turn:
-            return ActionOutcome(False, reason="already_used_item")
+            return "enraged"
+        if self._combatant_for(user).used_item_this_turn:
+            return "already_used_item"
         if user.attacks_remaining < 1:
-            return ActionOutcome(False, reason="not_enough_attacks")
+            return "not_enough_attacks"
         if not self._in_melee_range(user, target):
-            return ActionOutcome(False, reason="out_of_range")
+            return "out_of_range"
+        return None
 
+    def use_item(self, user: DemonCharacter, target: DemonCharacter, item: Item) -> ActionOutcome:
+        refusal = self.item_refusal(user, target)
+        if refusal:
+            return ActionOutcome(False, reason=refusal)
+
+        combatant = self._combatant_for(user)
         combatant.used_item_this_turn = True
         object.__setattr__(user, "attacks_remaining", user.attacks_remaining - 1)
 
@@ -1008,132 +1159,42 @@ class Battle:
 
     # ── Guard ─────────────────────────────────────────────────────────────────
 
-    def guard(self, character: DemonCharacter) -> ActionOutcome:
+    def guard_refusal(self, character: DemonCharacter) -> str | None:
+        """Why guard() would refuse this right now (None = it wouldn't)."""
         if character is not self.current.character:
-            return ActionOutcome(False, reason="not_your_turn")
+            return "not_your_turn"
         if self._blocks(character, "guard"):
-            return ActionOutcome(False, reason="prone" if character.has_ailment("PRONE") else "enraged")
-        combatant = self._combatant_for(character)
-        if character.attacks_remaining < character.attack_limit or combatant.used_item_this_turn:
-            return ActionOutcome(False, reason="already_acted")
+            return "prone" if character.has_ailment("PRONE") else "enraged"
+        if character.attacks_remaining < character.attack_limit or self._combatant_for(character).used_item_this_turn:
+            return "already_acted"
+        return None
+
+    def guard(self, character: DemonCharacter) -> ActionOutcome:
+        refusal = self.guard_refusal(character)
+        if refusal:
+            return ActionOutcome(False, reason=refusal)
 
         object.__setattr__(character, "guarding", True)
+        self.knowledge.saw_guard(character, self.round)
         self.log.append(f"{self._name(character)} guards.")
         self.next_turn()
         return ActionOutcome(True)
 
     # ── AI (CPU-controlled combatants) ───────────────────────────────────────────
-    # v1 heuristic, not a spec'd system — see BATTLE_RULES.md's "AI (CPU-controlled
-    # combatants)" section for what CPU_diff does and what this doesn't do yet (no Actions,
-    # no Items; plain attacks and guarding only).
 
-    async def take_ai_turn(self) -> None:
+    async def take_ai_turn(self, on_step=None) -> None:
         """
-        Play out the current combatant's turn automatically if it's CPU-controlled
-        (a no-op otherwise, or once the battle is over). An AI turn can end on another
+        Play the current turn automatically if the CPU is the one playing it (a no-op otherwise, or
+        once the battle is over) — the decisions are core/cpu/decide.py's, at the level in
+        BATTLE_RULES.md's "AI (CPU-controlled combatants)" section. An AI turn can end on another
         AI-controlled combatant, so callers should call this in a loop, not just once.
+
+        `on_step`, an optional coroutine function, is awaited after every single thing the CPU does
+        (a move, an attack, an action...), which is how the UI paces and redraws a turn; it may
+        raise to stop there, and calling this again carries on with the same turn.
         """
-        character = self.current.character
-        if not character.is_cpu or self.is_over():
-            return
-
-        diff = character.CPU_diff
-        opponents = [c.character for c in self.combatants
-                     if c.character.ally != character.ally and c.character.health > 0]
-        if not opponents:
-            self.next_turn()
-            return
-
-        if self._blocks(character, "attack"):
-            self.next_turn()  # e.g. PRONE -- v1 AI doesn't use items, nothing else to do
-            return
-
-        combatant = self._combatant_for(character)
-        first_move = character.attacks_remaining == character.attack_limit and not combatant.used_item_this_turn
-        badly_hurt = character.health <= character.max_health * 0.25
-        if first_move and badly_hurt and not self._blocks(character, "guard") \
-                and random.random() < min(1.0, 0.2 * diff):
-            self.guard(character)
-            return
-
-        while (not self.is_over() and self.current.character is character
-               and character.attacks_remaining > 0):
-            opponents = [o for o in opponents if o.health > 0]
-            target = self._ai_pick_target(character, opponents, diff)
-            if target is None:
-                break
-
-            form = self._ai_pick_form(character, target)
-            if form is None and self.battle_type is BattleType.TACTICS:
-                self._ai_move_toward(character, target)
-                form = self._ai_pick_form(character, target)
-            if form is None:
-                break
-
-            element = self._ai_pick_element(character, target, diff)
-            await self.attack(character, target, form, element=element)
-
-        if not self.is_over() and self.current.character is character:
-            self.next_turn()  # nothing left it could do -- don't leave the battle stuck
-
-    def _ai_pick_target(self, character: DemonCharacter, opponents: list[DemonCharacter], diff: int) -> DemonCharacter | None:
-        if character.taunted_by is not None and character.taunted_by.health > 0:
-            return character.taunted_by  # TAUNTED -- no choice in the matter, see BATTLE_RULES.md
-        if not opponents:
-            return None
-        if diff <= 1:
-            return random.choice(opponents)
-        # Higher difficulty: prefer a target it already knows a weakness on (via elements
-        # it's both discovered on them AND knows itself); otherwise go for the kill,
-        # picking whoever has the least health.
-        known = set(character.known_elements)
-        weak_targets = [
-            o for o in opponents
-            if any(o.affinity_to(e) == "weak" for e in o.discovered_elements & known)
-        ]
-        return min(weak_targets or opponents, key=lambda o: o.health)
-
-    def _ai_pick_form(self, character: DemonCharacter, target: DemonCharacter) -> AttackForm | None:
-        usable = [f for f in character.attack_forms
-                  if character.attacks_remaining >= f.cost and self._in_range_form(character, target, f)]
-        if not usable:
-            return None
-        return max(usable, key=lambda f: f.damage_multiplier)
-
-    def _ai_pick_element(self, character: DemonCharacter, target: DemonCharacter, diff: int) -> str | None:
-        if diff <= 1 or character.action_points < 3 or not character.known_elements:
-            return None
-        if self._blocks(character, "imbue"):
-            return None
-        for element in target.discovered_elements & set(character.known_elements):
-            if target.affinity_to(element) == "weak":
-                return element
-        return None
-
-    def _ai_move_toward(self, character: DemonCharacter, target: DemonCharacter) -> None:
-        """Best-effort single move toward target, within this turn's remaining speed —
-        a brute-force scan of the grid, fine at the grid sizes this game uses. TACTICS only."""
-        if self.battle_type is not BattleType.TACTICS:
-            return
-        combatant = self._combatant_for(character)
-        start = combatant.turn_start_position or combatant.position
-        target_pos = self.position_of(target)
-        if start is None or combatant.position is None or target_pos is None:
-            return
-
-        best, best_dist = combatant.position, _chebyshev(combatant.position, target_pos)
-        for r in range(self.grid.rows):
-            for c in range(self.grid.cols):
-                pos = (r, c)
-                if _chebyshev(start, pos) > character.speed:
-                    continue
-                if pos != combatant.position and not self._tile_is_free(pos):
-                    continue
-                dist = _chebyshev(pos, target_pos)
-                if dist < best_dist:
-                    best, best_dist = pos, dist
-        if best != combatant.position:
-            self.move(character, best)
+        if self.current_is_ai:
+            await play_turn(self, on_step)
 
     # ── Elements (for UI) ─────────────────────────────────────────────────────
 

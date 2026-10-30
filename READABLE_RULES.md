@@ -64,6 +64,19 @@ On your turn, you can move up to your speed in any direction. You can split this
 
 Your speed resets completely at the start of your next turn.
 
+### Terrain
+
+The map can have different kinds of tile, painted when the battle is set up:
+
+| Tile | What it does |
+| --- | --- |
+| **Default** | Costs 1 movement to enter. |
+| **Difficult** | Costs **2 movement** to enter. |
+| **Dangerous** | Costs 1 movement to enter, and deals **10% of your max health** as BASIC damage (reduced by Defense, like any damage) every time you enter one. |
+| **Void** | Not part of the map. Nothing can enter it. |
+
+You can walk around void tiles and other characters, but not through them. Your route is the cheapest one available; when two cost the same, it takes the one over fewer Dangerous tiles. To pick a different route, move in shorter steps.
+
 ---
 
 ## 4. Attacking
@@ -181,6 +194,7 @@ Actions are powerful techniques beyond a basic attack. Each Action has:
 | **Range**                    | How far it reaches.                                                              |
 | **Available Elements**       | Which elements you can imbue this Action with (no extra AP cost—it's baked in). |
 | **Ailments**                 | Optional status effects (chance to apply, per hit).                              |
+| **Cures**                    | Optional ailments it removes. They come off a target if at least one hit lands on that target; a complete miss cures nothing. |
 | **Forced Movement**          | May push the user or target in a direction (see below).                          |
 
 ### Multi-Hit Actions
@@ -204,6 +218,7 @@ Some Actions force the user or target to move.
 - **Direction** is always relative to the **user's facing**, not the target's.
 - If an Action says `"forward, 2"`, it pushes the target 2 tiles in the direction the user is currently looking.
 - Forced movement stops early if the next tile is out of bounds, off the map, or occupied.
+- Being forced onto a **Dangerous** tile hurts just like walking onto one.
 
 **Facing:** Your character starts facing a direction you choose at battle start. Moving voluntarily turns you to face the direction you moved. Forced movement does **not** change your facing.
 

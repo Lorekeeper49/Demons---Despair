@@ -1,0 +1,117 @@
+"""Whole CPU-vs-CPU battles at every pairing of levels, on a map and off it, with kits that give every
+level something to do: they must all finish without an exception or a stuck turn, and a higher level
+has to actually play better. CPU_BATTLES_FULL=1 in the environment plays many more of them."""
+import asyncio
+import os
+import random
+import unittest
+
+from tests.support import make, slash
+import core.store as store
+from core.battle import Battle, BattleType
+from core.grid import Grid, SquareType
+from core.models import Action, CPUAlly, CPUEnemy, Item
+
+FULL = bool(os.environ.get("CPU_BATTLES_FULL"))
+MAX_TURNS = 1500
+
+
+def team(cls, level: int, prefix: str) -> list:
+    """Four characters between them with a bit of everything."""
+    common = dict(level=level, health=70, strength=14, technique=12, support=12, speed=4)
+    affinities = {"FIRE": "weak", "ICE": "resist", "WIND": "immune", "DARK": "reflect", "LIGHT": "absorb"}
+    return [
+        make(cls, prefix + " Fighter", **common, known_elements=["FIRE", "ICE"], element_affinities=affinities,
+             known_forms=[slash(), slash(name="Great Axe", damage_multiplier=1.6, cost=2)], attack_limit=2,
+             actions=[Action("Flurry", "d", 3, hits=3, damage_multiplier=0.8),
+                      Action("Shove", "d", 2, target_move=(2, "forward"))],
+             locker=[Item("Tonic", "d", 1, stat_modifiers=[("strength", 3, 3)])]),
+        make(cls, prefix + " Witch", **common, known_elements=["WIND"], defense=1,
+             known_forms=[slash(name="Bolt", range=4, damage_multiplier=0.9)],
+             actions=[Action("Ignite", "d", 2, range=3, damage_multiplier=0.5, inflict_ailments=[("BURN", 90, "ALL")]),
+                      Action("Hex", "d", 3, range=3, damage_multiplier=0.3, inflict_ailments=[("PARALYSIS", 80, "ALL")]),
+                      Action("Sweep", "d", 4, targets=3, range=3, damage_multiplier=0.8)]),
+        make(cls, prefix + " Medic", **common, known_forms=[slash()],
+             actions=[Action("Cleanse", "d", 2, range=3, heal_multiplier=1.0, damage_multiplier=0.2,
+                             cure_ailments=["BURN", "PARALYSIS", "POISON"])],
+             locker=[Item("Antidote", "d", 1, cures=["BURN", "POISON", "PARALYSIS"]),
+                     Item("Vial", "d", 1, inflicts=[("POISON", 3)])]),
+        make(cls, prefix + " Pup", **common, species="Puppeteer", control_cost=4, puppet_difficulty=12,
+             known_forms=[slash()], element_affinities={"ICE": "weak"}),
+    ]
+
+
+def a_map() -> Grid:
+    grid = Grid(rows=7, cols=8, default=SquareType.DEFAULT)
+    for row, col in ((0, 3), (1, 3), (5, 4), (6, 4)):
+        grid.set(row, col, SquareType.EMPTY)
+    for row, col in ((2, 2), (3, 3), (4, 4), (3, 5)):
+        grid.set(row, col, SquareType.DANGEROUS)
+    for row, col in ((2, 4), (2, 5), (4, 2), (4, 3)):
+        grid.set(row, col, SquareType.DIFFICULT)
+    return grid
+
+
+async def play(level_a: int, level_b: int, tactics: bool, seed: int) -> Battle:
+    random.seed(seed)
+    store.characters.clear()  # every character made registers itself in the roster
+    allies, enemies = team(CPUAlly, level_a, "A"), team(CPUEnemy, level_b, "B")
+    if tactics:
+        battle = Battle(BattleType.TACTICS, allies, enemies, grid=a_map())
+        for row, character in enumerate(allies):
+            battle.place(character, (row + 1, 0), facing="right")
+        for row, character in enumerate(enemies):
+            battle.place(character, (row + 1, 7), facing="left")
+    else:
+        battle = Battle(BattleType.STRATEGY, allies, enemies)
+    await battle.start()
+    for _ in range(MAX_TURNS):
+        if battle.is_over():
+            break
+        turn = battle.turns_taken
+        await battle.take_ai_turn()
+        assert battle.turns_taken > turn or battle.is_over(), "a turn got stuck"
+    return battle
+
+
+def win_rate(level_a: int, level_b: int, tactics: bool, games: int) -> float:
+    wins = sum(asyncio.run(play(level_a, level_b, tactics, seed)).winner() == "allies" for seed in range(games))
+    return wins / games
+
+
+class EveryPairing(unittest.TestCase):
+    def test_every_pairing_finishes(self):
+        games = 5 if FULL else 1
+        for tactics in (True, False):
+            for a in range(1, 11):
+                for b in range(1, 11):
+                    for seed in range(games):
+                        with self.subTest(a=a, b=b, tactics=tactics, seed=seed):
+                            battle = asyncio.run(play(a, b, tactics, seed))
+                            self.assertTrue(battle.is_over(), f"not over after {MAX_TURNS} turns")
+
+    def test_above_the_top_level_plays_without_trouble(self):
+        self.assertTrue(asyncio.run(play(9999, 11, True, 1)).is_over())
+
+
+class BetterLevelsWin(unittest.TestCase):
+    games = 200 if FULL else 60
+
+    def test_the_top_level_beats_the_bottom_one(self):
+        for tactics in (True, False):
+            self.assertGreaterEqual(win_rate(10, 1, tactics, self.games), 0.85, f"tactics={tactics}")
+
+    def test_the_bottom_level_is_no_better_than_itself(self):
+        rate = win_rate(1, 1, False, self.games)
+        self.assertTrue(0.2 <= rate <= 0.8, rate)
+
+    def test_climbing_the_ladder_keeps_paying_off(self):
+        # Each band of levels beats the one below it. Single steps can be close, so it's bands.
+        for tactics in (True, False):
+            for high, low in ((4, 1), (7, 4), (10, 7)):
+                with self.subTest(high=high, low=low, tactics=tactics):
+                    self.assertGreater(win_rate(high, low, tactics, self.games), 0.5)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -6,6 +6,7 @@ from core.i18n import options, t
 from core.models import DemonCharacter, Action, AttackForm, Item
 from core.attack_forms import available_forms
 from core.species import DEFAULT_CONTROL_COST, KNOWABLE_ELEMENTS, SHAPESHIFTS
+from desktop.cpu_level_picker import cpu_level_picker
 from desktop.species_ui import chip, form_tooltip, hint, lore_block, small_heading
 
 
@@ -169,10 +170,10 @@ def _render_overview(character: DemonCharacter) -> None:
             "color: #4488cc; font-size: 11px; font-weight: bold;"
         )
         if character.is_cpu:
-            ui.number(
-                "CPU difficulty", value=character.CPU_diff, min=1, step=1,
-                on_change=lambda e: setattr(character, "CPU_diff", max(1, int(e.value or 1))),
-            ).style("width: 140px; background: #1e1e1e; color: white; margin-top: 6px;").props("dense outlined")
+            cpu_level_picker(
+                character.CPU_diff, lambda level: setattr(character, "CPU_diff", level),
+                style="background: #1e1e1e; color: white; margin-top: 6px;",
+            )
         if not character.ally:
             ui.checkbox(
                 "Health bar visible in battle", value=character.veins_shown,

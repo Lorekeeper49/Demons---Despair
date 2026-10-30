@@ -16,7 +16,18 @@ class SquareType(IntEnum):
     EMPTY     = 0   # void / off-map — cell exists in the array but isn't part of the map
     DEFAULT   = 1   # standard traversable terrain
     DIFFICULT = 2   # costs extra movement to enter
-    DANGEROUS = 3   # deals damage or a penalty on entry
+    DANGEROUS = 3   # deals damage on entry
+
+
+# What terrain does in battle (core.battle reads these). The numbers are placeholders: this is the
+# one spot to change them. A type with no entry in TERRAIN_MOVE_COST can't be walked on (EMPTY).
+TERRAIN_MOVE_COST: dict[SquareType, int] = {
+    SquareType.DEFAULT: 1,
+    SquareType.DIFFICULT: 2,
+    SquareType.DANGEROUS: 1,
+}
+DANGEROUS_DAMAGE_FRACTION = 0.1      # of the victim's max health, per Dangerous tile entered
+DANGEROUS_DAMAGE_ELEMENT = "BASIC"   # goes through affinities and Defense like any other damage
 
 
 class Grid:

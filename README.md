@@ -30,7 +30,7 @@ for the multiplayer chat/session features. See **Running it** below.
   skills, battle settings (initiative bonus, attacks per turn, proficiency bonus, starting
   credits), which elements they start knowing, and — the interesting part — what **kind**
   of character this is: a **player character**, a **DM ally**, an **enemy**, a **CPU
-  enemy**, or a **CPU ally** (the CPU kinds get a difficulty dial; enemies get a toggle for
+  enemy**, or a **CPU ally** (the CPU kinds get a level from 1 to 10; enemies get a toggle for
   whether their health bar should be visible in battle).
 - **Character sheet** — a tabbed detail view per character:
   - *Overview* — portrait, species/background/appearance, what kind of character it is,
@@ -77,10 +77,14 @@ for the multiplayer chat/session features. See **Running it** below.
   immune, or absorbent to any of nine elements, discovered in real time as you hit (or get
   hit by) each one.
 - **Defense** — whatever damage a character takes is reduced by their Defense stat.
+- **Terrain** — paint Difficult, Dangerous and void tiles onto the map when setting up a Tactics
+  battle. Difficult tiles cost extra movement, Dangerous ones hurt to enter, and characters route
+  around void and each other.
 - **CPU-controlled combatants** — a `CPUEnemy` (or a `CPUAlly` fighting for the party)
-  plays its own turns automatically: it picks targets and attacks intelligently based on a configurable difficulty (higher means
-  it goes after known weaknesses and finishes off low-health targets instead of acting
-  randomly), and knows when to guard instead of swinging.
+  plays its own turns automatically, at a level from 1 (Random) to 10 (Adaptive Oracle). Each level
+  is defined by what it's allowed to know about the party: it learns by watching, from affinities
+  and Actions up to approximate stats and health, never exactly, and never the party's items. From
+  level 4 they work as a team. Every step a CPU takes is paced so you can follow it.
 
 ### Run the table (DM tools)
 
@@ -109,11 +113,6 @@ for the multiplayer chat/session features. See **Running it** below.
 
 - **Mobile app** — a Kivy-based mobile client is planned but hasn't been started, will start after desktop playtesting has been completed
   (`src/mobile/` is an empty stub).
-- **Difficult/dangerous terrain** — the grid supports marking tiles as difficult or
-  dangerous, but nothing currently paints a battle grid with them or enforces their
-  effects in combat — flat, ordinary tiles only, for now.
-- **Actions and Items for CPU enemies** — the battle AI currently only attacks or guards;
-  it doesn't use special Actions or Items yet.
 - See [`CLAUDE.md`](CLAUDE.md)'s "Pending tasks" for the full up-to-date list.
 
 ## Downloading a release

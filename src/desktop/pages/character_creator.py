@@ -4,7 +4,7 @@ core.models.DemonCharacter's docstring: player character, DM ally, DM-controlled
 enemy, CPU ally) and drops it straight into the saved roster, then hands off to its detail
 page. v1: identity, primary (required) and secondary (optional) species, the six ability
 scores and six battle stats, skill ranks, the handful of battle-config fields (initiative bonus,
-attacks/turn, CPU difficulty, puppeteer control cost), and — within what the primary species
+attacks/turn, CPU level, puppeteer control cost), and — within what the primary species
 allows (core/species.py) — known elements and, for species with a form table, forms. It does NOT
 build actions/locker/attachments yet — those still only come in via JSON import or by
 hand-editing a save; add builders for them here later.
@@ -17,6 +17,7 @@ from core.i18n import t
 from core.models import CHARACTER_TYPES
 from core.attack_forms import available_forms
 from core.species import DEFAULT_CONTROL_COST, DEFAULT_PUPPET_DIFFICULTY, KNOWABLE_ELEMENTS, find_species
+from desktop.cpu_level_picker import cpu_level_picker
 from desktop.species_ui import OTHER, chip, form_tooltip, hint, lore_block, primary_options, secondary_options
 
 # (field, label) — health is the max-health stat; the rest are the other five battle stats.
@@ -265,8 +266,8 @@ def character_creator_view() -> None:
         ui.label(
             "Player characters and DM allies fight for the party; enemies fight against it. A "
             "player character's dice are rolled by the player in a dialog; the DM rolls for a DM "
-            "ally or enemy; a CPU ally/enemy plays itself using the AI in "
-            "core.battle.Battle.take_ai_turn() — see BATTLE_RULES.md."
+            "ally or enemy; a CPU ally/enemy plays itself at the level you give it "
+            "(hover over the level's name to see what it does) — see BATTLE_RULES.md."
         ).style("color: #666; font-size: 11px; font-style: italic; margin-bottom: 6px;")
 
         @ui.refreshable
@@ -281,13 +282,9 @@ def character_creator_view() -> None:
             chosen = CHARACTER_TYPES[form["role"]]
             with ui.row().style("gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px;"):
                 if chosen._CONTROLLER == "cpu":
-                    ui.number(
-                        "CPU difficulty", value=form["cpu_diff"], min=1,
-                        on_change=set_field("cpu_diff", int),
-                    ).style(_FIELD_STYLE + "width: 140px;").tooltip(
-                        "1 = mostly random. Higher = smarter targeting, exploits known "
-                        "weaknesses, finishes off low-health targets, guards when hurt."
-                    ).props("dense outlined")
+                    cpu_level_picker(
+                        form["cpu_diff"], lambda level: form.__setitem__("cpu_diff", level), style=_FIELD_STYLE,
+                    )
                 if not chosen._IS_ALLY:
                     ui.checkbox(
                         "Health bar visible", value=form["veins_shown"],
