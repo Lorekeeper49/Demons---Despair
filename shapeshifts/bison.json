@@ -1,0 +1,28 @@
+{
+    "name": "Bison",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Buffalo"
+    ],
+    "attacks": [
+        {
+            "name": "Gore",
+            "description": "The bison's gore.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Trample",
+            "description": "The bison's trample.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

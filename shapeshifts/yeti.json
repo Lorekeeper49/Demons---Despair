@@ -1,0 +1,32 @@
+{
+    "name": "Yeti",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "ICE": "absorb",
+        "FIRE": "weak"
+    },
+    "aliases": [
+        "Abominable Snowman"
+    ],
+    "attacks": [
+        {
+            "name": "Punch",
+            "description": "The yeti's punch.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Frost Roar",
+            "description": "The yeti's frost roar.",
+            "range": 3,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "ICE"
+        }
+    ]
+}

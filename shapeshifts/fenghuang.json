@@ -1,0 +1,31 @@
+{
+    "name": "Fenghuang",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 2,
+    "movement": "fly",
+    "affinities": {
+        "LIGHT": "resist"
+    },
+    "aliases": [
+        "Chinese Phoenix"
+    ],
+    "attacks": [
+        {
+            "name": "Talons",
+            "description": "The fenghuang's talons.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Radiant Wings",
+            "description": "The fenghuang's radiant wings.",
+            "range": 3,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "LIGHT"
+        }
+    ]
+}

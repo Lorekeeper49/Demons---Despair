@@ -1,0 +1,24 @@
+{
+    "name": "Tortoise",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": -3,
+    "movement": "walk",
+    "affinities": {
+        "ICE": "weak",
+        "BASIC": "resist"
+    },
+    "aliases": [
+        "Turtle"
+    ],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The tortoise's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

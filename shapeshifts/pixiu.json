@@ -1,0 +1,30 @@
+{
+    "name": "Pixiu",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {
+        "LIGHT": "resist"
+    },
+    "aliases": [
+        "Pi Xiu"
+    ],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The pixiu's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Claws",
+            "description": "The pixiu's claws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

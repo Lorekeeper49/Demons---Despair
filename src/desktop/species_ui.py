@@ -45,6 +45,19 @@ def form_tooltip(form) -> str:
     return summary
 
 
+def shapeshift_summary(shape) -> str:
+    """A shapeshift in a line: size, speed, movement and attacks."""
+    bits = [f"{shape.kind}", f"{shape.size}x{shape.size}"]
+    if shape.speed_bonus:
+        bits.append(f"{shape.speed_bonus:+d} speed")
+    if shape.movement == "fly":
+        bits.append("flies")
+    elif shape.movement == "burrow":
+        bits.append("burrows")
+    bits.append("attacks: " + ", ".join(a.name + (f" ({a.element})" if a.element else "") for a in shape.attacks))
+    return "; ".join(bits)
+
+
 def traversal_effects(form) -> str:
     """What a traversal form does, in a few words: "+3 speed", "flies"..."""
     effects = []

@@ -1,0 +1,29 @@
+{
+    "name": "Nue",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {
+        "DARK": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Claws",
+            "description": "The nue's claws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Dark Cloud",
+            "description": "The nue's dark cloud.",
+            "range": 2,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "DARK"
+        }
+    ]
+}

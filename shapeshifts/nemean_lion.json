@@ -1,0 +1,28 @@
+{
+    "name": "Nemean Lion",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {
+        "BASIC": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Claws",
+            "description": "The nemean lion's claws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Bite",
+            "description": "The nemean lion's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

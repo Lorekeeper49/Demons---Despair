@@ -1,0 +1,30 @@
+{
+    "name": "Camel",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {
+        "FIRE": "resist"
+    },
+    "aliases": [
+        "Dromedary"
+    ],
+    "attacks": [
+        {
+            "name": "Kick",
+            "description": "The camel's kick.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Spit",
+            "description": "The camel's spit.",
+            "range": 3,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

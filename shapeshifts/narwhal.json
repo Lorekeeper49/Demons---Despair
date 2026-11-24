@@ -1,0 +1,23 @@
+{
+    "name": "Narwhal",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 3,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "ELECTRIC": "weak",
+        "WATER": "resist",
+        "ICE": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Tusk Thrust",
+            "description": "The narwhal's tusk thrust.",
+            "range": 2,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

@@ -1,0 +1,26 @@
+{
+    "name": "Raccoon",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Claws",
+            "description": "The raccoon's claws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Bite",
+            "description": "The raccoon's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

@@ -1,0 +1,23 @@
+{
+    "name": "Firefly",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "fly",
+    "affinities": {
+        "FIRE": "weak",
+        "LIGHT": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Glow Flash",
+            "description": "The firefly's glow flash.",
+            "range": 2,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "LIGHT"
+        }
+    ]
+}

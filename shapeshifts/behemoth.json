@@ -1,0 +1,36 @@
+{
+    "name": "Behemoth",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 4,
+    "speed_bonus": -1,
+    "movement": "walk",
+    "affinities": {
+        "GROUND": "absorb"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Gore",
+            "description": "The behemoth's gore.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Trample",
+            "description": "The behemoth's trample.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Quake",
+            "description": "The behemoth's quake.",
+            "range": 3,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "GROUND"
+        }
+    ]
+}

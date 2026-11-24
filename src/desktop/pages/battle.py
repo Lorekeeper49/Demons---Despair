@@ -35,7 +35,8 @@ from core.cpu.levels import level_for
 from core.grid import DANGEROUS_DAMAGE_FRACTION, TERRAIN_MOVE_COST, Grid, SquareType
 from core.i18n import options
 from core.models import battle_copy
-from desktop.species_ui import traversal_effects
+from core.shapeshifts import SHAPESHIFT_POOL, with_article
+from desktop.species_ui import shapeshift_summary, traversal_effects
 from core.store import characters, load_characters
 
 _TERRAIN_COLORS = {
@@ -297,16 +298,14 @@ async def _start_battle(picks: dict, refresh_screen, test: bool = False) -> None
         if battle_type is BattleType.TACTICS:
             # Allies start on the left edge facing the enemy line (right); enemies
             # start on the right edge facing back at them (left).
-            taken: set = set()
             for side, columns, facing in (
                 (allies, range(grid.cols), "right"), (enemies, range(grid.cols - 1, -1, -1), "left"),
             ):
                 for c in side:
-                    tile = next(_starting_tiles(grid, columns, taken), None)
-                    if tile is None:
-                        raise ValueError("The map doesn't have enough open tiles for everyone.")
-                    battle.place(c, tile, facing=facing)
-                    taken.add(tile)
+                    spot = next(_starting_spots(battle, c, columns), None)
+                    if spot is None:
+                        raise ValueError("The map doesn't have enough open space for everyone.")
+                    battle.place(c, spot, facing=facing)
         await battle.start()
     except ValueError as exc:
         ui.notify(str(exc), type="negative")
@@ -326,12 +325,13 @@ def _painted_grid(picks: dict) -> Grid:
     return grid
 
 
-def _starting_tiles(grid: Grid, columns, taken: set):
-    """The tiles someone could start on, going through `columns` in order: void and occupied ones
-    are skipped, so painting over a corner just moves people along."""
+def _starting_spots(battle: Battle, character, columns):
+    """Where `character` could start (its top-left tile), going through `columns` in order: anywhere
+    its whole body fits — no void, nobody already placed — so painting over a corner, or a big
+    shapeshift, just moves people along."""
     for col in columns:
-        for row in range(grid.rows):
-            if grid.get(row, col) != SquareType.EMPTY and (row, col) not in taken:
+        for row in range(battle.grid.rows):
+            if battle._body_refusal(character, (row, col)) is None:
                 yield row, col
 
 
@@ -450,6 +450,8 @@ def _battle_screen(refresh_screen) -> None:
             _item_panel(battle, current, others, refresh_screen)
     if current.traversal_forms:
         _traversal_panel(battle, current, refresh_screen)
+    if current.species_data and current.species_data.collects_shapeshifts and current.shapeshift_forms:
+        _shapeshift_panel(battle, current, refresh_screen)
     if current.species_data and current.species_data.can_puppeteer:
         _control_panel(battle, current, refresh_screen)
     _guard_button(battle, current, refresh_screen)
@@ -485,6 +487,8 @@ def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
             pct = (max(0, c.health) / c.max_health * 100) if c.max_health else 0
             ui.element("div").classes("stat-bar-fill").style(f"width: {pct:.0f}%;")
         ui.label(f"{max(0, c.health):.0f}/{c.max_health} HP").style("color: #888; font-size: 10px;")
+        if c.current_shapeshift is not None:
+            ui.label(f"as {with_article(c.shapeshift)}").style("color: #aa8844; font-size: 10px;")
         if c.ailments:
             ui.label(", ".join(a[0] for a in c.ailments)).style("color: #cc8844; font-size: 10px;")
 
@@ -509,7 +513,7 @@ def _grid_panel(battle: Battle, refresh_screen, *, can_move: bool) -> None:
                 "color: #888; font-size: 11px;"
             )
 
-        occupant_at = {c.position: c for c in battle.combatants if c.position is not None}
+        occupant_at = {c.position: c for c in battle.combatants if c.position is not None}  # by top-left tile
         with ui.element("div").style(
             f"display: grid; grid-template-columns: repeat({grid.cols}, 34px);"
             f"grid-template-rows: repeat({grid.rows}, 34px); gap: 2px; width: fit-content;"
@@ -548,11 +552,23 @@ def _grid_cell(battle: Battle, position, occupant, mode: dict, grid_ui, refresh_
             is_current = occupant.character is battle.current.character
             token_color = "#3c9d3c" if occupant.character.ally else "#cc2222"
             ring = "2px solid white" if is_current else "1px solid #000"
-            ui.label(_char_name(occupant.character)[:1].upper()).style(
-                f"width: 24px; height: 24px; border-radius: 50%; background: {token_color};"
-                f"color: white; font-size: 12px; font-weight: bold; display: flex;"
-                f"align-items: center; justify-content: center; border: {ring};"
-            )
+            size = battle.size_of(occupant.character)
+            if size == 1:
+                ui.label(_char_name(occupant.character)[:1].upper()).style(
+                    f"width: 24px; height: 24px; border-radius: 50%; background: {token_color};"
+                    f"color: white; font-size: 12px; font-weight: bold; display: flex;"
+                    f"align-items: center; justify-content: center; border: {ring};"
+                )
+            else:
+                # A big body: one token laid over every tile it covers (34px tiles, 2px gaps), letting
+                # clicks through to the tiles underneath.
+                span = size * 34 + (size - 1) * 2 - 10
+                ui.label(_char_name(occupant.character)[:1].upper()).style(
+                    f"position: absolute; top: 4px; left: 4px; width: {span}px; height: {span}px; z-index: 1;"
+                    f"border-radius: 12px; background: {token_color}cc; border: {ring}; pointer-events: none;"
+                    f"color: white; font-size: {10 + 4 * size}px; font-weight: bold; display: flex;"
+                    f"align-items: center; justify-content: center;"
+                ).tooltip(occupant.character.shapeshift or "")
             ui.label(_FACING_ARROWS[occupant.facing]).style(
                 f"position: absolute; font-size: 9px; color: #ccc; pointer-events: none;"
                 f"{_FACING_OFFSET[occupant.facing]}"
@@ -720,6 +736,41 @@ def _traversal_panel(battle: Battle, current, refresh_screen) -> None:
              + "You take on the affinities of the form you're in when your turn ends.").style(
         "color: #666; font-size: 11px;"
     )
+
+
+def _shapeshift_panel(battle: Battle, current, refresh_screen) -> None:
+    """Skinwalkers: turn into one of the shapeshifts they've collected, or back into their own body —
+    once per turn, free, doesn't end the turn. See BATTLE_RULES.md's "Species" section."""
+    ui.label("SHAPESHIFT").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
+    available = battle.can_switch_shapeshift(current)
+    own = "— own body —"
+    picked = {"name": current.shapeshift or own}
+    options = {own: own, **{name: f"{name} ({shapeshift_summary(SHAPESHIFT_POOL[name])})"
+                            for name in current.shapeshift_forms if name in SHAPESHIFT_POOL}}
+    with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
+        ui.select(options, value=picked["name"], with_input=True,
+                  on_change=lambda e: picked.__setitem__("name", e.value)).style(
+            _SELECT_STYLE + "min-width: 320px;"
+        ).props("dense outlined")
+        button = ui.button(
+            "Shapeshift", on_click=lambda: _do_shapeshift(battle, current, None if picked["name"] == own else picked["name"],
+                                                          refresh_screen),
+        ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
+        if not available:
+            button.disable()
+    ui.label(("Once per turn; costs nothing and doesn't end your turn. A bigger body needs room around you. "
+              if available else "Already switched this turn. ")
+             + "You take on the shape's affinities when your turn ends.").style("color: #666; font-size: 11px;")
+
+
+async def _do_shapeshift(battle: Battle, user, name, refresh_screen) -> None:
+    outcome = battle.switch_shapeshift(user, name)
+    if outcome.success:
+        ui.notify(f"{_char_name(user)} turns into {with_article(name)}." if name else f"{_char_name(user)} returns to their own body.",
+                  type="info")
+    else:
+        ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
+    refresh_screen()
 
 
 async def _do_switch(battle: Battle, user, name, refresh_screen) -> None:

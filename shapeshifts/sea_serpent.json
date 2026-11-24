@@ -1,0 +1,29 @@
+{
+    "name": "Sea Serpent",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 3,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {
+        "WATER": "resist",
+        "ELECTRIC": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The sea serpent's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Constrict",
+            "description": "The sea serpent's constrict.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

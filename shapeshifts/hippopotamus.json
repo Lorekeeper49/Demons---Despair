@@ -1,0 +1,30 @@
+{
+    "name": "Hippopotamus",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 3,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "WATER": "resist"
+    },
+    "aliases": [
+        "Hippo"
+    ],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The hippopotamus's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Trample",
+            "description": "The hippopotamus's trample.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

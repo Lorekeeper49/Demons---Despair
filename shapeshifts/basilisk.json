@@ -1,0 +1,29 @@
+{
+    "name": "Basilisk",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "PSYCHIC": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Venom Bite",
+            "description": "The basilisk's venom bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Petrifying Gaze",
+            "description": "The basilisk's petrifying gaze.",
+            "range": 4,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "PSYCHIC"
+        }
+    ]
+}

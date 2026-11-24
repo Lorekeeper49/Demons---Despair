@@ -1,0 +1,23 @@
+{
+    "name": "Mantis",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {
+        "FIRE": "weak"
+    },
+    "aliases": [
+        "Praying Mantis"
+    ],
+    "attacks": [
+        {
+            "name": "Raptor Claws",
+            "description": "The mantis's raptor claws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

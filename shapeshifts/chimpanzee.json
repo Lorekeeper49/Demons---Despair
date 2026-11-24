@@ -1,0 +1,29 @@
+{
+    "name": "Chimpanzee",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Chimp",
+        "Bonobo"
+    ],
+    "attacks": [
+        {
+            "name": "Punch",
+            "description": "The chimpanzee's punch.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Bite",
+            "description": "The chimpanzee's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

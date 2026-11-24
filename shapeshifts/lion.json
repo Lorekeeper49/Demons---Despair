@@ -1,0 +1,28 @@
+{
+    "name": "Lion",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Lioness"
+    ],
+    "attacks": [
+        {
+            "name": "Claws",
+            "description": "The lion's claws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Bite",
+            "description": "The lion's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

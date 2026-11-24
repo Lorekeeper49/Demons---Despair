@@ -23,6 +23,7 @@ from core.ailments import AILMENT_RULES
 from core.cpu.knowledge import KnowledgeView
 from core.cpu.levels import level_for
 from core.grid import SquareType
+from core.shapeshifts import SHAPESHIFT_POOL
 from core.species import ELEMENT_CHART
 
 if TYPE_CHECKING:
@@ -79,6 +80,7 @@ class Option:
     position: tuple | None = None
     route: object = None
     traversal: str | None = None
+    shapeshift: str | None = None
     score: float = 0.0
 
 
@@ -117,6 +119,8 @@ async def _carry_out(battle: Battle, actor, option: Option) -> bool:
         return battle.move(actor, option.position).success
     if option.kind == "control":
         return (await battle.take_control(actor, option.target)).success
+    if option.kind == "shift":
+        return battle.switch_shapeshift(actor, option.shapeshift).success
     if option.kind == "switch":
         return battle.switch_traversal_form(actor, option.traversal).success
     return battle.pass_turn(actor).success
@@ -188,6 +192,9 @@ class Mind:
         if battle.can_switch_traversal_form(me):
             names = [None, *(form.name for form in me.traversal_forms)]
             options.extend(Option("switch", traversal=name) for name in names if name != me.traversal_form)
+        if battle.can_switch_shapeshift(me):
+            options.extend(Option("shift", shapeshift=name) for name in (None, *me.shapeshift_forms)
+                           if battle.shapeshift_refusal(me, name) is None)
         return options
 
     def _attack_choices(self):
@@ -239,9 +246,9 @@ class Mind:
             if option.score > 0:
                 option.score *= 1 + random.uniform(-self.level.noise, self.level.noise)
         worthwhile = [option for option in options if option.score > 0 or option.kind == "pass"]
-        # Switching traversal form is free and doesn't end the turn, so one worth doing goes first,
-        # before whatever the turn is then spent on.
-        free_first = lambda option: option.kind == "switch" and option.score > _WORTH_MOVING
+        # Switching traversal form or shape is free and doesn't end the turn, so one worth doing goes
+        # first, before whatever the turn is then spent on.
+        free_first = lambda option: option.kind in ("switch", "shift") and option.score > _WORTH_MOVING
         return sorted(worthwhile, key=lambda option: (option.kind != "pass", free_first(option), option.score),
                       reverse=True)
 
@@ -269,6 +276,7 @@ class Mind:
             "move": self._score_move,
             "control": self._score_control,
             "switch": self._score_switch,
+            "shift": self._score_shift,
         }[option.kind](option)
 
     # ── Attacks ──────────────────────────────────────────────────────────────────
@@ -652,7 +660,7 @@ class Mind:
 
     def _best_plan_from(self, position: tuple) -> float:
         for score, reach, targets in self._attack_plans_anywhere():
-            if all(_distance(position, self.battle.position_of(t)) <= reach for t in targets):
+            if all(self.battle.distance_from(position, self.battle.size_of(self.me), t) <= reach for t in targets):
                 return score
         return 0.0
 
@@ -661,14 +669,15 @@ class Mind:
         if not self.foes:
             return 0.0
         reach = max((f.range for f in self.me.attack_forms), default=1)
-        nearest = min(_distance(position, self.battle.position_of(foe)) for foe in self.foes)
+        size = self.battle.size_of(self.me)
+        nearest = min(self.battle.distance_from(position, size, foe) for foe in self.foes)
         value = -_APPROACH_WEIGHT * max(0, nearest - reach)
         if self._is_chokepoint(position):
             value += _CHOKEPOINT_WEIGHT
         if reach > 1 and nearest <= 1:
             value -= _ADJACENT_WHEN_RANGED_WEIGHT
         for foe in self.foes:
-            distance = _distance(position, self.battle.position_of(foe))
+            distance = self.battle.distance_from(position, size, foe)
             for action in self.view.actions(foe):
                 dangerous = action.targets > 1 or (self.knows("inflicts") and action.inflict_ailments)
                 if dangerous and distance <= action.range:
@@ -677,7 +686,9 @@ class Mind:
 
     def _is_chokepoint(self, position: tuple) -> bool:
         """A tile that's the only way between its neighbours: the open tiles around it fall into
-        separate groups, as they do in a corridor or a gap in a wall."""
+        separate groups, as they do in a corridor or a gap in a wall. Only for a 1x1 body."""
+        if self.battle.size_of(self.me) > 1:
+            return False
         grid = self.battle.grid
         around = {
             (position[0] + dr, position[1] + dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1)
@@ -710,11 +721,32 @@ class Mind:
                 score += self._reach_value() - now
         species = self.me.species_data
         if self.knows("abilities") and species and species.takes_traversal_affinities:
-            score += _FORM_AFFINITY_WEIGHT * (self._incoming(self.me.traversal_form) - self._incoming(option.traversal))
+            score += _FORM_AFFINITY_WEIGHT * (self._incoming(self._traversal_affinities(self.me.traversal_form))
+                                              - self._incoming(self._traversal_affinities(option.traversal)))
+        return score
+
+    def _score_shift(self, option: Option) -> float:
+        """A Skinwalker's shapeshift, from level 2: worth how much better it could do this turn in that
+        body (its attacks, speed, way of moving and size together). From level 4 also how the shape's
+        affinities, which it takes on as the turn ends, would take what opponents have been hitting with."""
+        if not self.knows("terrain"):
+            return 0.0
+        score = 0.0
+        if self.me.attacks_remaining > 0:
+            now = self._reach_value()
+            with self._in_shape(option.shapeshift):
+                score += self._reach_value() - now
+        if self.knows("abilities"):
+            score += _FORM_AFFINITY_WEIGHT * (self._incoming(self._shape_affinities(self.me.shapeshift))
+                                              - self._incoming(self._shape_affinities(option.shapeshift)))
         return score
 
     def _reach_value(self) -> float:
-        """The best it could do from wherever it can get to this turn, standing still included."""
+        """The best it could do from wherever it can get to this turn, standing still included. With
+        no map, just the best thing it could do."""
+        if not self.tactics:
+            plans = self._attack_plans_anywhere()
+            return plans[0][0] if plans else 0.0
         best = self._best_plan_from(self.battle.position_of(self.me))
         for tile, route in self.battle.reachable_routes(self.me).items():
             best = max(best, _MOVE_DISCOUNT * self._best_plan_from(tile) - _HAZARD_WEIGHT * route.hazards)
@@ -730,14 +762,34 @@ class Mind:
         finally:
             object.__setattr__(self.me, "traversal_form", was)
 
-    def _incoming(self, form_name: str | None) -> float:
-        """How hard the elements opponents have been seen using would hit it in that traversal form
+    @contextmanager
+    def _in_shape(self, name: str | None):
+        """Look at the battle as if it had turned into that shapeshift (where it would end up standing,
+        and with that body's attacks), without saving or switching."""
+        combatant = self.battle._combatant_for(self.me)
+        was = (self.me.shapeshift, combatant.position, self._attack_plans)
+        spot = self.battle._room_for(self.me, name) if self.tactics else None
+        object.__setattr__(self.me, "shapeshift", name)
+        combatant.position, self._attack_plans = spot, None
+        try:
+            yield
+        finally:
+            object.__setattr__(self.me, "shapeshift", was[0])
+            combatant.position, self._attack_plans = was[1], was[2]
+
+    def _traversal_affinities(self, name: str | None) -> dict:
+        form = next((f for f in self.me.traversal_forms if f.name == name), None)
+        return form.affinities if form is not None else self.me.element_affinities
+
+    def _shape_affinities(self, name: str | None) -> dict:
+        return SHAPESHIFT_POOL[name].affinities if name in SHAPESHIFT_POOL else self.me.element_affinities
+
+    def _incoming(self, affinities: dict) -> float:
+        """How hard the elements opponents have been seen using would hit it with these affinities
         (1.0 = normal), on average. 1.0 too if none have been seen."""
         used = {e for foe in self.foes for e in self.battle.knowledge.elements_used.get(foe, ())}
         if not used:
             return 1.0
-        form = next((f for f in self.me.traversal_forms if f.name == form_name), None)
-        affinities = form.affinities if form is not None else self.me.element_affinities
         return sum(_AFFINITY_FACTOR[affinities.get(e, "normal")] for e in used) / len(used)
 
     def _score_control(self, option: Option) -> float:

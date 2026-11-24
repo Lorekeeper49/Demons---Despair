@@ -1,0 +1,31 @@
+{
+    "name": "Kelpie",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {
+        "WATER": "absorb"
+    },
+    "aliases": [
+        "Each-uisge"
+    ],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The kelpie's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Drowning Grip",
+            "description": "The kelpie's drowning grip.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "WATER"
+        }
+    ]
+}

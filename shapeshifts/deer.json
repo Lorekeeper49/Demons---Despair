@@ -1,0 +1,29 @@
+{
+    "name": "Deer",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Stag",
+        "Doe"
+    ],
+    "attacks": [
+        {
+            "name": "Gore",
+            "description": "The deer's gore.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Kick",
+            "description": "The deer's kick.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

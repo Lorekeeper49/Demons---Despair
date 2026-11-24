@@ -1,0 +1,30 @@
+{
+    "name": "Garuda",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 3,
+    "movement": "fly",
+    "affinities": {
+        "WIND": "resist",
+        "PSYCHIC": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Talons",
+            "description": "The garuda's talons.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Golden Wings",
+            "description": "The garuda's golden wings.",
+            "range": 3,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "WIND"
+        }
+    ]
+}

@@ -1,0 +1,22 @@
+{
+    "name": "Baku",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "PSYCHIC": "absorb"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Dream Eater",
+            "description": "The baku's dream eater.",
+            "range": 2,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "PSYCHIC"
+        }
+    ]
+}

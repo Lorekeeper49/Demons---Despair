@@ -1,0 +1,23 @@
+{
+    "name": "Salamander",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "FIRE": "resist"
+    },
+    "aliases": [
+        "Newt"
+    ],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The salamander's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

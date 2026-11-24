@@ -1,0 +1,28 @@
+{
+    "name": "Cat",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "House Cat"
+    ],
+    "attacks": [
+        {
+            "name": "Claws",
+            "description": "The cat's claws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Bite",
+            "description": "The cat's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

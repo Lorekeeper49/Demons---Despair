@@ -1,0 +1,28 @@
+{
+    "name": "Hippogriff",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 2,
+    "movement": "fly",
+    "affinities": {
+        "WIND": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Talons",
+            "description": "The hippogriff's talons.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Kick",
+            "description": "The hippogriff's kick.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

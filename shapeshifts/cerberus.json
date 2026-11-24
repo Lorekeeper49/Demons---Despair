@@ -1,0 +1,32 @@
+{
+    "name": "Cerberus",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {
+        "FIRE": "resist",
+        "LIGHT": "weak"
+    },
+    "aliases": [
+        "Kerberos"
+    ],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The cerberus's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Hellfire",
+            "description": "The cerberus's hellfire.",
+            "range": 2,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "FIRE"
+        }
+    ]
+}

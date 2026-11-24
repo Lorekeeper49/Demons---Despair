@@ -1,0 +1,23 @@
+{
+    "name": "Anglerfish",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": -1,
+    "movement": "walk",
+    "affinities": {
+        "ELECTRIC": "weak",
+        "WATER": "resist",
+        "DARK": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The anglerfish's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

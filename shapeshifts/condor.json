@@ -1,0 +1,29 @@
+{
+    "name": "Condor",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": 1,
+    "movement": "fly",
+    "affinities": {
+        "WIND": "resist",
+        "ELECTRIC": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Talons",
+            "description": "The condor's talons.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Peck",
+            "description": "The condor's peck.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

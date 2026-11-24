@@ -1,0 +1,31 @@
+{
+    "name": "Ammit",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "DARK": "resist"
+    },
+    "aliases": [
+        "Ammut"
+    ],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The ammit's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Devour Heart",
+            "description": "The ammit's devour heart.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "DARK"
+        }
+    ]
+}

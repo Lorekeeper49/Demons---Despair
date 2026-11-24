@@ -1,0 +1,28 @@
+{
+    "name": "Scorpion",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "FIRE": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Pincers",
+            "description": "The scorpion's pincers.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Sting",
+            "description": "The scorpion's sting.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

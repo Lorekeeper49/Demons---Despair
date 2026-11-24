@@ -1,0 +1,29 @@
+{
+    "name": "Bunyip",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "WATER": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The bunyip's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Swamp Drag",
+            "description": "The bunyip's swamp drag.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "WATER"
+        }
+    ]
+}

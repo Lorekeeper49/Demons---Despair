@@ -1,0 +1,33 @@
+{
+    "name": "Hellhound",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 1,
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {
+        "FIRE": "absorb",
+        "LIGHT": "weak"
+    },
+    "aliases": [
+        "Barghest",
+        "Black Shuck"
+    ],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The hellhound's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Hellfire",
+            "description": "The hellhound's hellfire.",
+            "range": 2,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "FIRE"
+        }
+    ]
+}

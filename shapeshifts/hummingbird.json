@@ -1,0 +1,22 @@
+{
+    "name": "Hummingbird",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 3,
+    "movement": "fly",
+    "affinities": {
+        "WIND": "resist",
+        "ELECTRIC": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Peck",
+            "description": "The hummingbird's peck.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

@@ -1,0 +1,29 @@
+{
+    "name": "Anaconda",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": -1,
+    "movement": "walk",
+    "affinities": {
+        "ICE": "weak",
+        "WATER": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Constrict",
+            "description": "The anaconda's constrict.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Bite",
+            "description": "The anaconda's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

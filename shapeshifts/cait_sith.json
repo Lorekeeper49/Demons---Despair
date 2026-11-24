@@ -1,0 +1,29 @@
+{
+    "name": "Cait Sith",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 1,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {
+        "DARK": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Claws",
+            "description": "The cait sith's claws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Spirit Steal",
+            "description": "The cait sith's spirit steal.",
+            "range": 2,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "DARK"
+        }
+    ]
+}

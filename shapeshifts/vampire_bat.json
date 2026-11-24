@@ -1,0 +1,22 @@
+{
+    "name": "Vampire Bat",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 1,
+    "movement": "fly",
+    "affinities": {
+        "DARK": "resist",
+        "LIGHT": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The vampire bat's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

@@ -1,0 +1,22 @@
+{
+    "name": "Stingray",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "ELECTRIC": "weak",
+        "WATER": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Sting",
+            "description": "The stingray's sting.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

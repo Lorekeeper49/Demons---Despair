@@ -1,0 +1,29 @@
+{
+    "name": "Mothman",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 1,
+    "movement": "fly",
+    "affinities": {
+        "DARK": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Talons",
+            "description": "The mothman's talons.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Red Gaze",
+            "description": "The mothman's red gaze.",
+            "range": 4,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "PSYCHIC"
+        }
+    ]
+}

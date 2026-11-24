@@ -1,0 +1,29 @@
+{
+    "name": "Bigfoot",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Sasquatch",
+        "Yowie"
+    ],
+    "attacks": [
+        {
+            "name": "Punch",
+            "description": "The bigfoot's punch.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Body Slam",
+            "description": "The bigfoot's body slam.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

@@ -1,0 +1,30 @@
+{
+    "name": "Bull",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Cow",
+        "Ox",
+        "Cattle"
+    ],
+    "attacks": [
+        {
+            "name": "Gore",
+            "description": "The bull's gore.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Trample",
+            "description": "The bull's trample.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

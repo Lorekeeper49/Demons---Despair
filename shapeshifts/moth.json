@@ -1,0 +1,21 @@
+{
+    "name": "Moth",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "fly",
+    "affinities": {
+        "FIRE": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Dust Wings",
+            "description": "The moth's dust wings.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

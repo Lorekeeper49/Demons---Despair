@@ -1,0 +1,28 @@
+{
+    "name": "Black Widow",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "FIRE": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Venom Bite",
+            "description": "The black widow's venom bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Web Shot",
+            "description": "The black widow's web shot.",
+            "range": 3,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

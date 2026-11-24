@@ -1,0 +1,30 @@
+{
+    "name": "Leviathan",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 5,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "WATER": "absorb",
+        "ELECTRIC": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The leviathan's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Tidal Crash",
+            "description": "The leviathan's tidal crash.",
+            "range": 4,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "WATER"
+        }
+    ]
+}

@@ -1,0 +1,21 @@
+{
+    "name": "Dragonfly",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 3,
+    "movement": "fly",
+    "affinities": {
+        "FIRE": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The dragonfly's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

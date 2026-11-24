@@ -1,0 +1,21 @@
+{
+    "name": "Toad",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "WATER": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Toxic Skin",
+            "description": "The toad's toxic skin.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

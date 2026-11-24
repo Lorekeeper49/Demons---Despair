@@ -1,0 +1,28 @@
+{
+    "name": "Hydra",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 3,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "WATER": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Many Heads",
+            "description": "The hydra's many heads.",
+            "range": 2,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Venom Bite",
+            "description": "The hydra's venom bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

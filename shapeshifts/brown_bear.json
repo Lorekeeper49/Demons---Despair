@@ -1,0 +1,30 @@
+{
+    "name": "Brown Bear",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Bear",
+        "Grizzly Bear",
+        "Grizzly"
+    ],
+    "attacks": [
+        {
+            "name": "Claws",
+            "description": "The brown bear's claws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Bite",
+            "description": "The brown bear's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

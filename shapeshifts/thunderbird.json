@@ -1,0 +1,30 @@
+{
+    "name": "Thunderbird",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 3,
+    "speed_bonus": 2,
+    "movement": "fly",
+    "affinities": {
+        "ELECTRIC": "absorb",
+        "GROUND": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Talons",
+            "description": "The thunderbird's talons.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Lightning Strike",
+            "description": "The thunderbird's lightning strike.",
+            "range": 5,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "ELECTRIC"
+        }
+    ]
+}

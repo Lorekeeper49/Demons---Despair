@@ -29,15 +29,24 @@ from core.cpu.knowledge import BattleKnowledge
 from core.grid import DANGEROUS_DAMAGE_ELEMENT, DANGEROUS_DAMAGE_FRACTION, TERRAIN_MOVE_COST, Grid, SquareType
 from core.attack_forms import BURROW, FLY, WALK, OriginForm
 from core.models import Action, AttackForm, DemonCharacter, Item, prompt_roll
-from core.species import canonical_shapeshift
+from core.shapeshifts import SHAPESHIFT_POOL, canonical_shapeshift, with_article
 
 _NO_RULE = AilmentRule()
 
 Position = tuple[int, int]
 
 
-def _chebyshev(a: Position, b: Position) -> int:
-    return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
+def footprint(anchor: Position, size: int) -> list[Position]:
+    """The tiles a body of `size` (1 = 1x1, 2 = 2x2...) covers with its top-left tile on `anchor`."""
+    return [(anchor[0] + dr, anchor[1] + dc) for dr in range(size) for dc in range(size)]
+
+
+def body_distance(a: Position, a_size: int, b: Position, b_size: int) -> int:
+    """Chebyshev distance between the nearest tiles of two bodies: 1 means touching (diagonals
+    count), 0 overlapping."""
+    rows = max(0, b[0] - (a[0] + a_size - 1), a[0] - (b[0] + b_size - 1))
+    cols = max(0, b[1] - (a[1] + a_size - 1), a[1] - (b[1] + b_size - 1))
+    return max(rows, cols)
 
 
 class BattleType(Enum):
@@ -159,10 +168,8 @@ class Battle:
             object.__setattr__(character, "action_meter", 0.0)
             object.__setattr__(character, "taunted_by", None)
             object.__setattr__(character, "active_element", None)
-            # An Origin starts out with the affinities of the traversal form it's already in.
-            species = character.species_data
-            object.__setattr__(character, "affinity_form",
-                               character.traversal_form if species and species.takes_traversal_affinities else None)
+            # An Origin or a Skinwalker starts out with the affinities of the form it's already in.
+            object.__setattr__(character, "affinity_form", self._form_for_affinities(character))
             object.__setattr__(character, "controlled_by", None)
 
         self.combatants: list[Combatant] = [Combatant(c) for c in (*allies, *enemies)]
@@ -180,12 +187,12 @@ class Battle:
         """Put a combatant on the grid, optionally facing a starting direction. TACTICS only, call before start()."""
         if self.battle_type is not BattleType.TACTICS:
             raise ValueError("place() only applies to TACTICS battles")
-        r, c = position
-        if not (0 <= r < self.grid.rows and 0 <= c < self.grid.cols):
-            raise ValueError(f"{position} is outside the grid")
-        if self.grid.get(r, c) == SquareType.EMPTY:
+        refusal = self._body_refusal(character, position)
+        if refusal == "out_of_bounds":
+            raise ValueError(f"{position} is outside the grid (or the body doesn't fit there)")
+        if refusal == "invalid_tile":
             raise ValueError(f"{position} is not a valid tile")
-        if any(combatant.position == position for combatant in self.combatants):
+        if refusal == "occupied":
             raise ValueError(f"{position} is already occupied")
         if facing not in _FACING_VECTORS:
             raise ValueError(f"invalid facing: {facing!r}")
@@ -344,8 +351,19 @@ class Battle:
         used = self._combatant_for(character).element_used
         if species.takes_active_element and used is not None:
             object.__setattr__(character, "active_element", used)
-        if species.takes_traversal_affinities:
-            object.__setattr__(character, "affinity_form", character.traversal_form)
+        if species.takes_traversal_affinities or species.collects_shapeshifts:
+            object.__setattr__(character, "affinity_form", self._form_for_affinities(character))
+
+    @staticmethod
+    def _form_for_affinities(character: DemonCharacter) -> str | None:
+        """The form whose affinities an Origin (its traversal form) or a Skinwalker (its shapeshift)
+        takes on; None for anyone else."""
+        species = character.species_data
+        if species and species.takes_traversal_affinities:
+            return character.traversal_form
+        if species and species.collects_shapeshifts:
+            return character.shapeshift
+        return None
 
     def _tick_durations(self, character: DemonCharacter) -> None:
         """
@@ -505,15 +523,81 @@ class Battle:
     def traversal_form_of(character: DemonCharacter) -> OriginForm | None:
         return next((f for f in character.traversal_forms if f.name == character.traversal_form), None)
 
+    def _body_form(self, character: DemonCharacter):
+        """What's shaping how it moves: a Skinwalker's shapeshift or an Origin's traversal form (both
+        have `speed_bonus` and `movement`), or None."""
+        return character.current_shapeshift or self.traversal_form_of(character)
+
     def speed_of(self, character: DemonCharacter) -> int:
-        """Speed, plus what the traversal form it's in adds."""
-        form = self.traversal_form_of(character)
+        """Speed, plus what the traversal form or shapeshift it's in adds."""
+        form = self._body_form(character)
         return character.speed + (form.speed_bonus if form else 0)
 
     def movement_mode(self, character: DemonCharacter) -> str:
-        """How it gets around: core.attack_forms.WALK, FLY or BURROW, from its traversal form."""
-        form = self.traversal_form_of(character)
+        """How it gets around: core.attack_forms.WALK, FLY or BURROW, from its traversal form or
+        shapeshift."""
+        form = self._body_form(character)
         return form.movement if form else WALK
+
+    @staticmethod
+    def size_of(character: DemonCharacter) -> int:
+        """How many tiles a side its body is: a shapeshift's size, otherwise 1."""
+        shape = character.current_shapeshift
+        return shape.size if shape else 1
+
+    # ── Skinwalker shapeshifts (see BATTLE_RULES.md's "Species" section) ─────────────
+
+    def can_switch_shapeshift(self, user: DemonCharacter) -> bool:
+        """Whether it's `user`'s turn, it's a Skinwalker with a shapeshift to change into, and it
+        hasn't switched yet this turn."""
+        species = user.species_data
+        return (self._started and user is self.current.character and bool(species and species.collects_shapeshifts)
+                and bool(user.shapeshift_forms) and not self._combatant_for(user).switched_form_this_turn)
+
+    def shapeshift_refusal(self, user: DemonCharacter, name: str | None) -> str | None:
+        """Why switch_shapeshift() would refuse this right now (None = it wouldn't)."""
+        if user is not self.current.character:
+            return "not_your_turn"
+        species = user.species_data
+        if not (species and species.collects_shapeshifts):
+            return "not_a_skinwalker"
+        if self._combatant_for(user).switched_form_this_turn:
+            return "already_switched"
+        key = canonical_shapeshift(name) if name is not None else None
+        if name is not None and (key not in user.shapeshift_forms or key not in SHAPESHIFT_POOL):
+            return "unknown_form"
+        if key == user.shapeshift:
+            return "already_in_that_form"
+        if self.battle_type is BattleType.TACTICS and self._room_for(user, key) is None:
+            return "no_room"
+        return None
+
+    def _room_for(self, user: DemonCharacter, name: str | None) -> Position | None:
+        """Where `user`'s top-left tile would be in that shape: where it is now if the body fits there,
+        otherwise the nearest spot whose body still covers the tile it's on. None if there's no room."""
+        size = SHAPESHIFT_POOL[name].size if name else 1
+        r, c = self.position_of(user)
+        spots = sorted(((r - dr, c - dc) for dr in range(size) for dc in range(size)), key=lambda p: (abs(p[0] - r) + abs(p[1] - c)))
+        return next((spot for spot in spots if self._body_refusal(user, spot, size=size) is None), None)
+
+    def switch_shapeshift(self, user: DemonCharacter, name: str | None) -> ActionOutcome:
+        """A Skinwalker turns into one of its shapeshifts (None = back into its own body) — once per
+        turn, shared with nothing else, and it costs nothing: no attack, no action points, and it
+        doesn't end the turn. Its attacks, speed, movement and size change straight away (a bigger
+        body needs room, see _room_for); its affinities follow when the turn ends."""
+        refusal = self.shapeshift_refusal(user, name)
+        if refusal:
+            return ActionOutcome(False, reason=refusal)
+        combatant = self._combatant_for(user)
+        key = canonical_shapeshift(name) if name is not None else None
+        if self.battle_type is BattleType.TACTICS:
+            combatant.position = self._room_for(user, key)
+        user.set_shapeshift(key)
+        combatant.switched_form_this_turn = True
+        self.log.append(
+            f"{self._name(user)} turns into {with_article(key)}." if key else f"{self._name(user)} returns to their own body."
+        )
+        return ActionOutcome(True)
 
     # ── Ailments (see BATTLE_RULES.md's "Ailments" and "Technical moves" sections) ──
 
@@ -633,11 +717,35 @@ class Battle:
         return self._combatant_for(character).position
 
     def distance(self, a: DemonCharacter, b: DemonCharacter) -> int | None:
-        """Chebyshev grid distance. None if either combatant has no position (STRATEGY)."""
-        pa, pb = self.position_of(a), self.position_of(b)
-        if pa is None or pb is None:
-            return None
-        return _chebyshev(pa, pb)
+        """Chebyshev grid distance between the nearest tiles of their bodies (see body_distance). None
+        if either combatant has no position (STRATEGY)."""
+        pa = self.position_of(a)
+        return None if pa is None else self.distance_from(pa, self.size_of(a), b)
+
+    def distance_from(self, anchor: Position, size: int, other: DemonCharacter) -> int | None:
+        """How far a body of `size` with its top-left tile on `anchor` would be from `other`."""
+        pb = self.position_of(other)
+        return None if pb is None else body_distance(anchor, size, pb, self.size_of(other))
+
+    def tiles_of(self, character: DemonCharacter) -> list[Position]:
+        """Every tile its body covers (none in STRATEGY)."""
+        position = self.position_of(character)
+        return [] if position is None else footprint(position, self.size_of(character))
+
+    def _tiles_of_everyone_but(self, character: DemonCharacter | None) -> set[Position]:
+        return {tile for c in self.combatants if c.character is not character for tile in self.tiles_of(c.character)}
+
+    def _body_refusal(self, character: DemonCharacter, anchor: Position, *, size: int | None = None) -> str | None:
+        """Why its body (of its own size, or `size`) couldn't stand with its top-left tile on `anchor`:
+        out_of_bounds, invalid_tile (void under it) or occupied. None if it could."""
+        tiles = footprint(anchor, self.size_of(character) if size is None else size)
+        if not all(0 <= r < self.grid.rows and 0 <= c < self.grid.cols for r, c in tiles):
+            return "out_of_bounds"
+        if any(self.grid.get(*tile) == SquareType.EMPTY for tile in tiles):
+            return "invalid_tile"
+        if self._tiles_of_everyone_but(character) & set(tiles):
+            return "occupied"
+        return None
 
     def _in_range_form(self, user: DemonCharacter, target: DemonCharacter, form: AttackForm) -> bool:
         if self.battle_type is BattleType.STRATEGY:
@@ -666,15 +774,20 @@ class Battle:
         return dist is not None and dist <= 1
 
     def routes(self, start: Position, mover: DemonCharacter | None = None) -> dict[Position, Route]:
-        """The cheapest way from `start` to every tile that can be reached and stopped on — a step in
-        any of the 8 directions costing whatever the tile entered costs (TERRAIN_MOVE_COST). Walking
-        goes around void and occupied tiles. How `mover` gets around (movement_mode) changes that: a
-        flyer pays 1 for every tile and can fly over void, a burrower passes under other characters,
-        and neither is hurt by Dangerous tiles — but nobody can stop on void or on someone else. When
-        two routes cost the same, the one hurting over fewer Dangerous tiles wins. `start` itself
-        isn't in the result."""
+        """The cheapest way for `mover`'s body (top-left tile on `start`) to every spot it can reach
+        and stop on, keyed by where its top-left tile would be — a step in any of the 8 directions
+        costing what the ground it steps onto costs (TERRAIN_MOVE_COST; for a big body, the dearest of
+        the tiles it newly covers). Walking goes around void and other characters, and a big body
+        only goes where all of it fits. How `mover` gets around (movement_mode) changes that: a flyer
+        pays 1 a step and can fly over void, a burrower passes under other characters, and neither is
+        hurt by Dangerous tiles — but nobody can stop on void or on someone else. When two routes cost
+        the same, the one hurting over fewer Dangerous tiles wins. `start` itself isn't in the result.
+        With no `mover`, a 1x1 walker standing on `start`."""
         mode = self.movement_mode(mover) if mover is not None else WALK
-        occupied = {c.position for c in self.combatants if c.position is not None}
+        size = self.size_of(mover) if mover is not None else 1
+        if mover is None:
+            mover = next((c.character for c in self.combatants if c.position == start), None)
+        others = self._tiles_of_everyone_but(mover)
         best: dict[Position, Route] = {}
         queue: list[tuple[int, int, Position, tuple[Position, ...]]] = [(0, 0, start, ())]
         settled = set()
@@ -683,23 +796,25 @@ class Battle:
             if position in settled:
                 continue
             settled.add(position)
-            if position != start and position not in occupied and self.grid.get(*position) != SquareType.EMPTY:
+            body = footprint(position, size)
+            if position != start and not others & set(body) and all(self.grid.get(*t) != SquareType.EMPTY for t in body):
                 best[position] = Route(cost, hazards, path)
             for dr in (-1, 0, 1):
                 for dc in (-1, 0, 1):
                     step = (position[0] + dr, position[1] + dc)
-                    if step in settled or not (0 <= step[0] < self.grid.rows and 0 <= step[1] < self.grid.cols):
+                    if step in settled:
                         continue
-                    terrain = self.grid.get(*step)
-                    if terrain == SquareType.EMPTY and mode != FLY:
+                    new_body = footprint(step, size)
+                    if not all(0 <= r < self.grid.rows and 0 <= c < self.grid.cols for r, c in new_body):
                         continue
-                    if step in occupied and mode != BURROW:
+                    if mode != FLY and any(self.grid.get(*t) == SquareType.EMPTY for t in new_body):
                         continue
-                    step_cost = 1 if mode == FLY else TERRAIN_MOVE_COST[terrain]
-                    heapq.heappush(queue, (
-                        cost + step_cost, hazards + (terrain == SquareType.DANGEROUS and mode == WALK),
-                        step, (*path, step),
-                    ))
+                    if mode != BURROW and others & set(new_body):
+                        continue
+                    entered = [self.grid.get(*t) for t in set(new_body) - set(body)]
+                    step_cost = 1 if mode == FLY else max(TERRAIN_MOVE_COST[t] for t in entered)
+                    hurts = mode == WALK and SquareType.DANGEROUS in entered
+                    heapq.heappush(queue, (cost + step_cost, hazards + hurts, step, (*path, step)))
         return best
 
     def reachable_routes(self, character: DemonCharacter) -> dict[Position, Route]:
@@ -716,13 +831,9 @@ class Battle:
             return "not_your_turn"
         if self._blocks(character, "move"):
             return "locked"
-        r, c = position
-        if not (0 <= r < self.grid.rows and 0 <= c < self.grid.cols):
-            return "out_of_bounds"
-        if self.grid.get(r, c) == SquareType.EMPTY:
-            return "invalid_tile"
-        if any(combatant.position == position for combatant in self.combatants):
-            return "occupied"
+        refusal = self._body_refusal(character, position)
+        if refusal:
+            return refusal
         route = self.routes(self._combatant_for(character).position, character).get(position)
         if route is None:
             return "no_path"
@@ -741,8 +852,8 @@ class Battle:
         combatant.movement_used += route.cost
         self.log.append(f"{self._name(character)} moves to {position}.")
         for tile in route.path:
-            combatant.position = tile
-            self._enter_tile(character)
+            previous, combatant.position = combatant.position, tile
+            self._enter_tile(character, previous)
             if character.health <= 0:
                 break
         # Voluntary movement turns you to face the way you walked; being forced to
@@ -757,12 +868,15 @@ class Battle:
         form included) minus what the tiles it has moved onto this turn cost."""
         return max(0.0, self.speed_of(character) - self._combatant_for(character).movement_used)
 
-    def _enter_tile(self, character: DemonCharacter, *, by: DemonCharacter | None = None) -> None:
-        """What the tile `character` just stepped onto does to them, walking or pushed (`by` =
-        who pushed them): a Dangerous tile deals damage, unless they're flying over it or burrowing
-        under it. See BATTLE_RULES.md's "Terrain" section."""
+    def _enter_tile(self, character: DemonCharacter, previous: Position, *, by: DemonCharacter | None = None) -> None:
+        """What the ground `character` just stepped onto from `previous` does to them, walking or pushed
+        (`by` = who pushed them): any Dangerous tile its body newly covers deals damage — once a step,
+        however many — unless they're flying over it or burrowing under it. See BATTLE_RULES.md's
+        "Terrain" section."""
         position = self._combatant_for(character).position
-        if self.grid.get(*position) != SquareType.DANGEROUS or self.movement_mode(character) != WALK:
+        size = self.size_of(character)
+        entered = set(footprint(position, size)) - set(footprint(previous, size))
+        if self.movement_mode(character) != WALK or not any(self.grid.get(*t) == SquareType.DANGEROUS for t in entered):
             return
         was_standing = character.health > 0
         delta, _reflected = self._apply_damage(
@@ -779,18 +893,10 @@ class Battle:
             return "down" if dr > 0 else "up"
         return "right" if dc > 0 else "left"
 
-    def _tile_is_free(self, position: Position) -> bool:
-        r, c = position
-        if not (0 <= r < self.grid.rows and 0 <= c < self.grid.cols):
-            return False
-        if self.grid.get(r, c) == SquareType.EMPTY:
-            return False
-        return not any(combatant.position == position for combatant in self.combatants)
-
     def forced_path(self, character: DemonCharacter, mover_facing: str, spec: tuple) -> list[Position]:
-        """The tiles a push of `spec` = (distance, direction) would take `character` through, up to
-        distance, stopping early if the next tile isn't free. The direction is relative to
-        mover_facing — see BATTLE_RULES.md."""
+        """Where a push of `spec` = (distance, direction) would take `character` (its top-left tile, a
+        step at a time), up to distance, stopping early once its whole body wouldn't fit. The
+        direction is relative to mover_facing — see BATTLE_RULES.md."""
         distance, direction = spec
         if direction not in ("forward", "back", "left", "right"):
             raise ValueError(f"invalid forced-movement direction: {direction!r}")
@@ -799,7 +905,7 @@ class Battle:
         path = []
         while len(path) < distance:
             position = (position[0] + dr, position[1] + dc)
-            if not self._tile_is_free(position):
+            if self._body_refusal(character, position) is not None:
                 break
             path.append(position)
         return path
@@ -818,9 +924,9 @@ class Battle:
         path = self.forced_path(character, mover_facing, spec)
         moved = 0
         for tile in path:
-            combatant.position = tile
+            previous, combatant.position = combatant.position, tile
             moved += 1
-            self._enter_tile(character, by=by)
+            self._enter_tile(character, previous, by=by)
             if character.health <= 0:
                 break
         if moved:
@@ -1133,7 +1239,7 @@ class Battle:
 
     def _note_kill(self, killer: DemonCharacter, victim: DemonCharacter) -> None:
         """A Skinwalker that kills something can take its shape: it gains the victim's species'
-        shapeshift form, if that species has one (core.species.SHAPESHIFTS) and the Skinwalker
+        shapeshift form, if that species has one (core.shapeshifts.SHAPESHIFT_POOL) and the Skinwalker
         doesn't already have a form of it — one form per species, the first stays. Nothing
         happens for anyone else."""
         species = killer.species_data
@@ -1143,9 +1249,9 @@ class Battle:
         if key is None:
             return
         if killer.learn_shapeshift(key):
-            self.log.append(f"{self._name(killer)} can now shapeshift into a {key}!")
+            self.log.append(f"{self._name(killer)} can now shapeshift into {with_article(key)}!")
         else:
-            self.log.append(f"{self._name(killer)} already has a {key} form — the first one stays.")
+            self.log.append(f"{self._name(killer)} already has {with_article(key)} form — the first one stays.")
 
     def _apply_heal(self, user: DemonCharacter, target: DemonCharacter, multiplier: float, used_d100: int) -> float:
         raw = multiplier * (user.battle_stat("support") * (used_d100 / 100.0))

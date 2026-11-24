@@ -1,0 +1,31 @@
+{
+    "name": "Crocodile",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "ICE": "weak",
+        "WATER": "resist"
+    },
+    "aliases": [
+        "Caiman"
+    ],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The crocodile's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Tail Lash",
+            "description": "The crocodile's tail lash.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

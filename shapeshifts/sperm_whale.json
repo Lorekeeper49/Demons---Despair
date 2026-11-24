@@ -1,0 +1,29 @@
+{
+    "name": "Sperm Whale",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 5,
+    "speed_bonus": -1,
+    "movement": "walk",
+    "affinities": {
+        "ELECTRIC": "weak",
+        "WATER": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The sperm whale's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Headbutt",
+            "description": "The sperm whale's headbutt.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

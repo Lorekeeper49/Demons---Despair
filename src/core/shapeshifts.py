@@ -114,6 +114,11 @@ def canonical_shapeshift(name: str | None) -> str | None:
     return None
 
 
+def with_article(name: str) -> str:
+    """"a Wolf", "an Eagle"."""
+    return f"{'an' if name[:1].lower() in 'aeiou' else 'a'} {name}"
+
+
 def filter_shapeshifts(*, kind: str = None, size: int = None, movement: str = None) -> dict[str, Shapeshift]:
     """The SHAPESHIFT_POOL entries matching every filter given (one left as None doesn't limit
     anything): `kind` "animal" or "mythical", an exact `size`, a `movement`."""

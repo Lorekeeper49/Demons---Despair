@@ -1,0 +1,22 @@
+{
+    "name": "Woodpecker",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 1,
+    "movement": "fly",
+    "affinities": {
+        "WIND": "resist",
+        "ELECTRIC": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Peck",
+            "description": "The woodpecker's peck.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

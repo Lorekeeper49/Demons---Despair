@@ -1,0 +1,19 @@
+{
+    "name": "Mapinguari",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Claws",
+            "description": "The mapinguari's claws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

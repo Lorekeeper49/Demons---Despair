@@ -1,0 +1,25 @@
+{
+    "name": "Manatee",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": -2,
+    "movement": "walk",
+    "affinities": {
+        "ELECTRIC": "weak",
+        "WATER": "resist"
+    },
+    "aliases": [
+        "Dugong",
+        "Sea Cow"
+    ],
+    "attacks": [
+        {
+            "name": "Body Slam",
+            "description": "The manatee's body slam.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

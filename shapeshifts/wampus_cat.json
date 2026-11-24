@@ -1,0 +1,29 @@
+{
+    "name": "Wampus Cat",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 1,
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {
+        "DARK": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Claws",
+            "description": "The wampus cat's claws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Haunting Stare",
+            "description": "The wampus cat's haunting stare.",
+            "range": 3,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "PSYCHIC"
+        }
+    ]
+}

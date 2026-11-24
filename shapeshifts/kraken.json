@@ -1,0 +1,30 @@
+{
+    "name": "Kraken",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 4,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "WATER": "absorb",
+        "ELECTRIC": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Crushing Tentacles",
+            "description": "The kraken's crushing tentacles.",
+            "range": 3,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Whirlpool",
+            "description": "The kraken's whirlpool.",
+            "range": 4,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "WATER"
+        }
+    ]
+}

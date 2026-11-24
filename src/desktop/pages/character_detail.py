@@ -5,9 +5,10 @@ from core.constants import ABILITY_SCORES, ALL_SKILLS, CHARACTER_SHEET_TABS, SKI
 from core.i18n import options, t
 from core.models import DemonCharacter, Action, AttackForm, Item
 from core.attack_forms import available_forms, is_innate_for
-from core.species import DEFAULT_CONTROL_COST, KNOWABLE_ELEMENTS, SHAPESHIFTS
+from core.shapeshifts import SHAPESHIFT_POOL
+from core.species import DEFAULT_CONTROL_COST, KNOWABLE_ELEMENTS
 from desktop.cpu_level_picker import cpu_level_picker
-from desktop.species_ui import chip, form_tooltip, hint, lore_block, small_heading, traversal_effects
+from desktop.species_ui import chip, form_tooltip, hint, lore_block, shapeshift_summary, small_heading, traversal_effects
 
 
 def character_detail_view() -> None:
@@ -428,27 +429,54 @@ def _traversal_picker(character: DemonCharacter, refresh_forms) -> None:
 
 def _shapeshift_picker(character: DemonCharacter) -> None:
     """Skinwalkers only: the shapeshift forms gained from kills (one per species — see
-    core.species.SHAPESHIFTS). Kills in a battle are recorded automatically; this is for one made
-    out of battle, or a correction."""
+    core.shapeshifts.SHAPESHIFT_POOL), and which one it's in. Kills in a battle are recorded
+    automatically; this is for one made out of battle, or a correction."""
     species = character.species_data
     if not (species and species.collects_shapeshifts):
         return
-    small_heading("SHAPESHIFT FORMS")
-    hint("Gained by killing something; one form per species — the first one stays. Tap to add or remove one.")
 
     @ui.refreshable
-    def chips() -> None:
+    def section() -> None:
+        small_heading("SHAPESHIFT FORMS")
+        hint("Gained by killing something; one form per species — the first one stays. Tap one to remove it.")
         with ui.row().style("gap: 8px; flex-wrap: wrap;"):
-            for name, description in SHAPESHIFTS.items():
-                has = name in character.shapeshift_forms
+            if not character.shapeshift_forms:
+                ui.label("None yet.").style("color: #555; font-style: italic; font-size: 12px;")
+            for name in character.shapeshift_forms:
+                shape = SHAPESHIFT_POOL.get(name)
 
-                def toggle(name=name, has=has) -> None:
-                    character.forget_shapeshift(name) if has else character.learn_shapeshift(name)
-                    chips.refresh()
+                def remove(name=name) -> None:
+                    character.forget_shapeshift(name)
+                    section.refresh()
 
-                chip(name, active=has, on_click=toggle, tooltip=description)
+                chip(name, active=True, on_click=remove,
+                     tooltip=shapeshift_summary(shape) if shape else "not in the shapeshift list any more")
 
-    chips()
+        missing = {name: f"{name} ({shape.kind}, {shape.size}x{shape.size})"
+                   for name, shape in SHAPESHIFT_POOL.items() if name not in character.shapeshift_forms}
+
+        def add(e) -> None:
+            if e.value:
+                character.learn_shapeshift(e.value)
+                section.refresh()
+
+        ui.select(missing, label="Add a shapeshift…", with_input=True, on_change=add).style(
+            "min-width: 280px; background: #1e1e1e; color: white; margin-top: 6px;"
+        ).props("dense outlined")
+
+        usable = [name for name in character.shapeshift_forms if name in SHAPESHIFT_POOL]
+        if usable:
+            small_heading("CURRENT SHAPE")
+            hint("The shape it's in. In a battle it can be changed once per turn.")
+            with ui.row().style("gap: 8px; flex-wrap: wrap;"):
+                for name in [None, *usable]:
+                    def pick(name=name) -> None:
+                        character.set_shapeshift(name)
+                        section.refresh()
+
+                    chip(name or "Own body", active=character.shapeshift == name, on_click=pick)
+
+    section()
 
 
 def _render_locker(character: DemonCharacter) -> None:

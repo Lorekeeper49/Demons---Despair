@@ -1,0 +1,21 @@
+{
+    "name": "Earthworm",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": -2,
+    "movement": "burrow",
+    "affinities": {},
+    "aliases": [
+        "Worm"
+    ],
+    "attacks": [
+        {
+            "name": "Squeeze",
+            "description": "The earthworm's squeeze.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

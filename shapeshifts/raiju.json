@@ -1,0 +1,31 @@
+{
+    "name": "Raiju",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 1,
+    "speed_bonus": 3,
+    "movement": "walk",
+    "affinities": {
+        "ELECTRIC": "absorb"
+    },
+    "aliases": [
+        "Raijuu"
+    ],
+    "attacks": [
+        {
+            "name": "Claws",
+            "description": "The raiju's claws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Thunder Claw",
+            "description": "The raiju's thunder claw.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "ELECTRIC"
+        }
+    ]
+}

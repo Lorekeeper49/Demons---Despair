@@ -1,0 +1,28 @@
+{
+    "name": "Rabbit",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Bunny"
+    ],
+    "attacks": [
+        {
+            "name": "Kick",
+            "description": "The rabbit's kick.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Bite",
+            "description": "The rabbit's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

@@ -1,0 +1,21 @@
+{
+    "name": "Yak",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "ICE": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Gore",
+            "description": "The yak's gore.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

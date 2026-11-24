@@ -1,0 +1,22 @@
+{
+    "name": "Manta Ray",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 3,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "ELECTRIC": "weak",
+        "WATER": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Body Slam",
+            "description": "The manta ray's body slam.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

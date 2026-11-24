@@ -1,0 +1,30 @@
+{
+    "name": "Horse",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": 3,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Pony",
+        "Stallion",
+        "Mare"
+    ],
+    "attacks": [
+        {
+            "name": "Kick",
+            "description": "The horse's kick.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Trample",
+            "description": "The horse's trample.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

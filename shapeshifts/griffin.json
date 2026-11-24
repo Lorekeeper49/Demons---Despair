@@ -1,0 +1,30 @@
+{
+    "name": "Griffin",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 2,
+    "movement": "fly",
+    "affinities": {
+        "WIND": "resist"
+    },
+    "aliases": [
+        "Gryphon"
+    ],
+    "attacks": [
+        {
+            "name": "Talons",
+            "description": "The griffin's talons.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Bite",
+            "description": "The griffin's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

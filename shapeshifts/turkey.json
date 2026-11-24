@@ -1,0 +1,19 @@
+{
+    "name": "Turkey",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Peck",
+            "description": "The turkey's peck.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

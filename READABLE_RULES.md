@@ -77,6 +77,8 @@ The map can have different kinds of tile, painted when the battle is set up:
 
 You can walk around void tiles and other characters, but not through them. Your route is the cheapest one available; when two cost the same, it takes the one over fewer Dangerous tiles. To pick a different route, move in shorter steps.
 
+**Big bodies.** Some shapeshifts take up more than one tile (2 is 2x2, 3 is 3x3, and so on). A big body only goes where all of it fits, so it can't squeeze through a gap narrower than itself; it's hurt once per step if it moves onto any dangerous ground; and you reach it from any side, measuring to its nearest tile.
+
 ---
 
 ## 4. Attacking
@@ -320,6 +322,6 @@ There are no classes — what a character can do comes from their **primary spec
 - **Necrowitch** — pulls weapons from their back. You can carry one weapon for every 25 Strength, up to 8 (bare hands count as one). Always cross-species: you must have a secondary species.
 - **Origin** — has one attack (range 10; it looks different with each element you imbue) that works in any traversal form. **Traversal** forms are for moving around the map, not for fighting: you're in at most one at a time and can change once per turn, for free. A **runner** moves faster; a **flyer** isn't slowed or hurt by difficult or dangerous ground and can fly over void; a **digger** passes under other characters and dangerous ground; a **swimmer** swims and breathes underwater; a **light** form is a constant source of light. When your turn ends, you take on the strengths and weaknesses of the traversal form you're in.
 - **Puppeteer** — fights with weapons or bare hands, but mainly: spend a **full action** (ends your turn) and action points (the cost depends on the target) to take over an opponent's next turn — but first you must succeed a **Charisma roll** (d20 + your Charisma bonus) of at least that target's **puppet difficulty**. The cost and your turn are spent even if you fail. You play that turn, rolling for them: they act for **your** side that turn. Some things can't be controlled.
-- **Skinwalker** — gains a shapeshift form from something they kill, one form per species.
+- **Skinwalker** — fights bare-handed in their own body. Killing an animal or mythical creature gives you its shapeshift form, one per species (some species, like the game's own peoples, never give one). In battle you can turn into any form you have, or back, once per turn, for free: you get that creature's attacks, speed, way of moving and size at once, and its strengths and weaknesses when your turn ends. A bigger body needs room around you.
 
 ---

@@ -1,0 +1,24 @@
+{
+    "name": "Peacock",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "fly",
+    "affinities": {
+        "WIND": "resist",
+        "ELECTRIC": "weak"
+    },
+    "aliases": [
+        "Peafowl"
+    ],
+    "attacks": [
+        {
+            "name": "Peck",
+            "description": "The peacock's peck.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

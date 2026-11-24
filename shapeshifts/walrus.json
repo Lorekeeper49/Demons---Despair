@@ -1,0 +1,21 @@
+{
+    "name": "Walrus",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 3,
+    "speed_bonus": -2,
+    "movement": "walk",
+    "affinities": {
+        "ICE": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Tusks",
+            "description": "The walrus's tusks.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

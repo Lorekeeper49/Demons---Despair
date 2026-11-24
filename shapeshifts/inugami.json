@@ -1,0 +1,21 @@
+{
+    "name": "Inugami",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 1,
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {
+        "DARK": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The inugami's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

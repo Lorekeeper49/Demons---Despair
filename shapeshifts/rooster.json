@@ -1,0 +1,29 @@
+{
+    "name": "Rooster",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Chicken",
+        "Hen"
+    ],
+    "attacks": [
+        {
+            "name": "Spurs",
+            "description": "The rooster's spurs.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Peck",
+            "description": "The rooster's peck.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

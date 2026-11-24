@@ -1,0 +1,26 @@
+{
+    "name": "Zebra",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": 3,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Kick",
+            "description": "The zebra's kick.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Bite",
+            "description": "The zebra's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

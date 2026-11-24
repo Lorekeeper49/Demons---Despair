@@ -1,0 +1,28 @@
+{
+    "name": "Wolverine",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "ICE": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Claws",
+            "description": "The wolverine's claws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Bite",
+            "description": "The wolverine's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

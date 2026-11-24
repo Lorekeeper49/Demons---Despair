@@ -1,0 +1,25 @@
+{
+    "name": "Beetle",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "FIRE": "weak",
+        "BASIC": "resist"
+    },
+    "aliases": [
+        "Stag Beetle",
+        "Rhinoceros Beetle"
+    ],
+    "attacks": [
+        {
+            "name": "Mandibles",
+            "description": "The beetle's mandibles.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

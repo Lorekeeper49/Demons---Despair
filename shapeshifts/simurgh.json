@@ -1,0 +1,29 @@
+{
+    "name": "Simurgh",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 3,
+    "speed_bonus": 2,
+    "movement": "fly",
+    "affinities": {
+        "WIND": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Talons",
+            "description": "The simurgh's talons.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Gale",
+            "description": "The simurgh's gale.",
+            "range": 3,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "WIND"
+        }
+    ]
+}

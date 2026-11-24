@@ -1,0 +1,33 @@
+{
+    "name": "Elephant",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 3,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Tusks",
+            "description": "The elephant's tusks.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Trample",
+            "description": "The elephant's trample.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Trunk Slam",
+            "description": "The elephant's trunk slam.",
+            "range": 2,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

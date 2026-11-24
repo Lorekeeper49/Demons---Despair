@@ -1,0 +1,30 @@
+{
+    "name": "Wendigo",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {
+        "ICE": "absorb",
+        "FIRE": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Claws",
+            "description": "The wendigo's claws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Hunger Frost",
+            "description": "The wendigo's hunger frost.",
+            "range": 2,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "ICE"
+        }
+    ]
+}

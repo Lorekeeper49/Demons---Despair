@@ -1,0 +1,30 @@
+{
+    "name": "Monitor Lizard",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "ICE": "weak"
+    },
+    "aliases": [
+        "Komodo Dragon"
+    ],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The monitor lizard's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Tail Lash",
+            "description": "The monitor lizard's tail lash.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

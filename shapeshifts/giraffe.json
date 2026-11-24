@@ -1,0 +1,26 @@
+{
+    "name": "Giraffe",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 3,
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Kick",
+            "description": "The giraffe's kick.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Neck Slam",
+            "description": "The giraffe's neck slam.",
+            "range": 2,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

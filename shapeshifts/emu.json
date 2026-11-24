@@ -1,0 +1,21 @@
+{
+    "name": "Emu",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Rhea"
+    ],
+    "attacks": [
+        {
+            "name": "Kick",
+            "description": "The emu's kick.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

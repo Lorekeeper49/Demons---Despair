@@ -1,0 +1,24 @@
+{
+    "name": "Ant",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "FIRE": "weak"
+    },
+    "aliases": [
+        "Bullet Ant",
+        "Fire Ant"
+    ],
+    "attacks": [
+        {
+            "name": "Mandibles",
+            "description": "The ant's mandibles.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

@@ -1,0 +1,24 @@
+{
+    "name": "Falcon",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 3,
+    "movement": "fly",
+    "affinities": {
+        "WIND": "resist",
+        "ELECTRIC": "weak"
+    },
+    "aliases": [
+        "Peregrine Falcon"
+    ],
+    "attacks": [
+        {
+            "name": "Talons",
+            "description": "The falcon's talons.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

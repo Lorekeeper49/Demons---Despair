@@ -1,0 +1,21 @@
+{
+    "name": "Tsuchinoko",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 1,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "ICE": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Venom Bite",
+            "description": "The tsuchinoko's venom bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

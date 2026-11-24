@@ -1,0 +1,32 @@
+{
+    "name": "Qilin",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {
+        "LIGHT": "resist",
+        "DARK": "weak"
+    },
+    "aliases": [
+        "Kirin"
+    ],
+    "attacks": [
+        {
+            "name": "Gore",
+            "description": "The qilin's gore.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Holy Flame",
+            "description": "The qilin's holy flame.",
+            "range": 3,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "LIGHT"
+        }
+    ]
+}

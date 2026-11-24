@@ -1,0 +1,30 @@
+{
+    "name": "Unicorn",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {
+        "LIGHT": "absorb",
+        "DARK": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Horn Thrust",
+            "description": "The unicorn's horn thrust.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Radiant Horn",
+            "description": "The unicorn's radiant horn.",
+            "range": 3,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "LIGHT"
+        }
+    ]
+}

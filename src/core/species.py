@@ -28,17 +28,16 @@ KNOWABLE_ELEMENTS: tuple[str, ...] = tuple(e for e in ALL_ELEMENTS if e != "BASI
 # (Attack forms and origin forms aren't tables here: they're JSON files in the project's forms/
 # folder, loaded by core/attack_forms.py into ATTACK_FORM_POOL and ORIGIN_FORM_POOL.)
 
-# Shapeshifts a Skinwalker can collect, keyed by the species of the thing killed (a Skinwalker holds
-# at most one form per species). PLACEHOLDER list — the entries and what a shapeshift does in battle
-# are still being worked out; for now a Skinwalker only *records* which forms it has.
-SHAPESHIFTS: dict[str, dict] = {
-    "Wolf":    "PLACEHOLDER — to be defined.",
-    "Bear":    "PLACEHOLDER — to be defined.",
-    "Eagle":   "PLACEHOLDER — to be defined.",
-    "Serpent": "PLACEHOLDER — to be defined.",
-    "Boar":    "PLACEHOLDER — to be defined.",
-    "Stag":    "PLACEHOLDER — to be defined.",
-}
+# (Skinwalker shapeshifts aren't a table here either: they're JSON files in the project's
+# shapeshifts/ folder, loaded by core/shapeshifts.py into SHAPESHIFT_POOL.)
+
+# Species a Skinwalker can never take the form of, however it kills one (any case; checked by
+# core.shapeshifts.canonical_shapeshift before the pool is). Starts with the game's own species — only
+# animals and mythical creatures are shapeshifts — and is the place to add any in-universe species
+# that should never give one.
+UNSHAPESHIFTABLE_SPECIES: tuple[str, ...] = (
+    "Human", "Dragonborn", "Necrowitch", "Origin", "Puppeteer", "Skinwalker",
+)
 
 # Dragonborn take the strengths and weaknesses of whichever element they're currently using: while
 # `element` is their active element, a hit of element X against them uses ELEMENT_CHART[element][X]
@@ -171,9 +170,3 @@ def can_equip_matches(can_equip: list[str], species: list[str]) -> bool:
         return True
     allowed = {canonical_species_name(s).lower() for s in can_equip}
     return any(canonical_species_name(s).lower() in allowed for s in species)
-
-
-def canonical_shapeshift(name: str) -> str | None:
-    """The SHAPESHIFTS key that `name` matches (any case), or None."""
-    wanted = (name or "").strip().lower()
-    return next((key for key in SHAPESHIFTS if key.lower() == wanted), None)

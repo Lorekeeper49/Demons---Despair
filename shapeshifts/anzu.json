@@ -1,0 +1,29 @@
+{
+    "name": "Anzu",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 2,
+    "movement": "fly",
+    "affinities": {
+        "ELECTRIC": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Talons",
+            "description": "The anzu's talons.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Storm Roar",
+            "description": "The anzu's storm roar.",
+            "range": 4,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "ELECTRIC"
+        }
+    ]
+}

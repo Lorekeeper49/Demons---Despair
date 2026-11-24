@@ -1,0 +1,28 @@
+{
+    "name": "Satyr",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 1,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Faun"
+    ],
+    "attacks": [
+        {
+            "name": "Headbutt",
+            "description": "The satyr's headbutt.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Kick",
+            "description": "The satyr's kick.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

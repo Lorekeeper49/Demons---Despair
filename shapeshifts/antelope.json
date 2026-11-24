@@ -1,0 +1,29 @@
+{
+    "name": "Antelope",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 3,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Oryx",
+        "Impala"
+    ],
+    "attacks": [
+        {
+            "name": "Gore",
+            "description": "The antelope's gore.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Kick",
+            "description": "The antelope's kick.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

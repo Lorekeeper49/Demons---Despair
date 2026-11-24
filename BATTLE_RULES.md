@@ -84,9 +84,10 @@ tidiness; every file under `forms/` is read). A file with a `type` (`TRAVERSAL` 
 origin form and goes in `ORIGIN_FORM_POOL`; any other is an attack form and goes in
 `ATTACK_FORM_POOL`. A form's optional `can_equip` is the list of species that can equip it (empty =
 every species); a species learns from the pool named by its `form_pool` (`"weapons"` = attack forms,
-`"origin"` = origin forms), only the forms its species can equip. A form with `"innate": true` isn't
-learned: every character of a species named in its `can_equip` always has it, can't forget it, and an
-old save gets it on load (`innate_forms`). Optional fields: `element` (the form always hits with
+`"origin"` = origin forms), only the forms its species can equip. A form's `innate_for` lists species
+that don't learn it at all: every character of those species always has it, can't forget it, and an
+old save gets it on load (`innate_forms`) — others may still learn it if `can_equip` allows (Bare Hands
+is innate for Skinwalkers and learnable by every weapon user). Optional fields: `element` (the form always hits with
 that element: no imbuing, no AP), `melee_damage_multiplier` (extra damage when used within 1 tile;
 Tactics only, since nobody has a position in Strategy), and on traversal forms `speed_bonus`,
 `movement` (`walk`, `fly` or `burrow`) and `affinities`. `filter_attack_forms(species=, ranged=,
@@ -108,7 +109,7 @@ them is never rejected.
 | **Necrowitch** | up to 3 (placeholder) | Weapons only; 1 per 25 Strength, at most 8. |
 | **Origin** | up to 3 (placeholder) | The Origin attack, always (innate), plus any of the traversal forms. |
 | **Puppeteer** | up to 3 (placeholder) | Any weapons; any number. |
-| **Skinwalker** | up to 3 (placeholder) | None yet: what shapeshifting does is still to be worked out. |
+| **Skinwalker** | up to 3 (placeholder) | Bare Hands, always (innate); in a shapeshift, that creature's attacks instead. |
 
 **Weapons** (`forms/weapons/`) are medieval weapon types, nothing with gunpowder, and whips are
 chain. `Bare Hands` is one of them, so it's for Humans, Necrowitches and Puppeteers like any other
@@ -191,12 +192,31 @@ dice and makes its choices, even if it's CPU-controlled. Then control ends. Also
   "AI (CPU-controlled combatants)" section.
 - Not built: several Puppeteers pooling effort, or controlling things that aren't combatants.
 
-**Skinwalkers** gain a shapeshift form from what they kill: when a Skinwalker's attack (or counter)
-brings something to 0 HP and that thing's species has an entry in `SHAPESHIFTS`, the Skinwalker
-gains that form. It can hold only one form per species — a repeat does nothing and the first one
-stays. Forms can also be added or removed by hand on the character sheet, for a kill made outside a
-battle. **What a shapeshift actually does in battle is not built yet** — for now a Skinwalker only
-records its forms. The list of shapeshifts is a **placeholder**.
+**Skinwalkers** gain a shapeshift form from what they kill: when a Skinwalker's attack, counter or
+push brings something to 0 HP and that thing's species is a creature in `SHAPESHIFT_POOL` (by name or
+alias, any case: "Grizzly" counts as "Brown Bear"), the Skinwalker gains that form. It can hold only
+one form per species — a repeat does nothing and the first one stays. The species in
+`core.species.UNSHAPESHIFTABLE_SPECIES` never give a form (it starts with the game's own six species;
+add any in-universe species that shouldn't). Forms can also be added or removed by hand on the
+character sheet, for a kill made outside a battle.
+
+The pool (`core/shapeshifts.py`, one JSON file per creature in the project's `shapeshifts/` folder) is
+every real animal and mythical creature we could gather, minus dragons, dinosaurs and other extinct
+animals: about 250. Each `Shapeshift` is a whole body: `kind` (animal or mythical), `size` (tiles a
+side: 1 = 1x1, 2 = 2x2...), `speed_bonus` (can be negative), `movement` (`walk`, `fly`, `burrow`, as
+for Origin traversal forms), `affinities` and its own `attacks` (ordinary attack forms; a mythical
+one's may have an `element`, as a Dragonborn's do). **All the numbers are placeholders**; sizes,
+speeds and movements are rough guesses. A water creature walks, since there's no water terrain.
+
+In its own body a Skinwalker fights with Bare Hands. In battle it may turn into any shapeshift it has,
+or back into its own body (`Battle.switch_shapeshift`; `None` = own body), **once per turn**, for free
+— no attack, no action points, and it doesn't end the turn. A refused switch doesn't use up the
+turn's switch. Straight away it attacks with that creature's attacks (instead of its own), moves at
+its speed and in its way, and takes up its size; **its affinities follow when its turn ends**, as an
+Origin's do, and it starts a battle with those of the shape it's in. A bigger body needs room: it
+grows from where it stands, onto the nearest spot where its whole body still covers the tile it was
+on, and if there's nowhere, the switch is refused (`no_room`; Strategy has no map, so no check). The
+shape it's in is its saved `shapeshift`, carried on after the battle like an Origin's traversal form.
 
 ## Initiative
 
@@ -279,6 +299,17 @@ Tiles are painted on the setup screen. The numbers are placeholders, in one spot
 Being pushed onto a Dangerous tile hurts the same as walking onto one, and a kill that way counts as
 the pusher's. Starting positions skip void and occupied tiles, going down the side's edge column and
 then the next one in. Starting on a Dangerous tile does nothing, since nothing entered it.
+
+### Big bodies
+
+A Skinwalker's shapeshift can be bigger than one tile (`Battle.size_of`: 2 = 2x2, 3 = 3x3...). Its
+position is its top-left tile, and its body covers `size × size` tiles from there (`footprint`,
+`Battle.tiles_of`). Nobody else can stand on any of them. **Distance** to or from a big body is
+measured between the nearest tiles of the two bodies (`body_distance`), so a melee attack reaches it
+from any side. It **moves** only where its whole body fits: a 3x3 can't squeeze through a one-tile
+gap, and a step costs the dearest of the tiles its body newly covers. It's **hurt** by Dangerous
+ground once a step if any tile it newly covers is Dangerous, however many. A **push** stops once its
+whole body would hit something. It **starts** a battle wherever its whole body fits.
 
 ## Attacks
 

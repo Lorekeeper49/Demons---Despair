@@ -1,0 +1,29 @@
+{
+    "name": "Chupacabra",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 1,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {
+        "DARK": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The chupacabra's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Blood Drain",
+            "description": "The chupacabra's blood drain.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "DARK"
+        }
+    ]
+}

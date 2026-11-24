@@ -1,0 +1,28 @@
+{
+    "name": "Llama",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Alpaca"
+    ],
+    "attacks": [
+        {
+            "name": "Kick",
+            "description": "The llama's kick.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Spit",
+            "description": "The llama's spit.",
+            "range": 3,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

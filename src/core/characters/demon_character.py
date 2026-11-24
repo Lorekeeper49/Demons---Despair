@@ -12,8 +12,9 @@ from core.items import Item
 from core.soul_attachments import SoulAttachment
 from core.species import (
     DEFAULT_CONTROL_COST, DEFAULT_PUPPET_DIFFICULTY, ELEMENT_CHART, KNOWABLE_ELEMENTS,
-    Species, canonical_shapeshift, canonical_species_name, find_species,
+    Species, canonical_species_name, find_species,
 )
+from core.shapeshifts import SHAPESHIFT_POOL, Shapeshift, canonical_shapeshift
 from core.store import characters, save_characters
 from core.validation import check_difficulty
 
@@ -79,7 +80,7 @@ def _base_state_defaults() -> dict:
         "actions": [], "locker": [], "attachments": {}, "locked_tabs": [],
         "action_points": 0, "action_meter": 0.0, "attacks_remaining": 0, "guarding": False,
         "ailments": [], "stat_modifiers": [], "discovered_elements": set(), "taunted_by": None,
-        "secondary_species": None, "shapeshift_forms": [], "control_cost": DEFAULT_CONTROL_COST, "puppet_difficulty": DEFAULT_PUPPET_DIFFICULTY, "traversal_form": None,
+        "secondary_species": None, "shapeshift_forms": [], "control_cost": DEFAULT_CONTROL_COST, "puppet_difficulty": DEFAULT_PUPPET_DIFFICULTY, "traversal_form": None, "shapeshift": None,
         "active_element": None, "affinity_form": None, "controlled_by": None,
     }
 
@@ -178,6 +179,7 @@ class DemonCharacter:
         credits: int = 0,
         traversal_form: str = None,             # name of the known TRAVERSAL form the character is in, if any
         shapeshift_forms: list = None,          # Skinwalkers only: forms gained from kills
+        shapeshift: str = None,                 # Skinwalkers only: the one of those it's in, if any
         puppet_difficulty: int = DEFAULT_PUPPET_DIFFICULTY,  # the Charisma roll a Puppeteer must meet to take this over
         control_cost: int | None = DEFAULT_CONTROL_COST,  # AP for a Puppeteer to take this over; None = can't be
         # presentation / identity
@@ -248,6 +250,7 @@ class DemonCharacter:
             if key not in forms:
                 forms.append(key)
         _set("shapeshift_forms", forms)
+        _set("shapeshift", canonical_shapeshift(shapeshift) if shapeshift else None)
 
         # Battle-transient state — reset by core.battle.Battle at the start of each battle,
         # never exported (see to_dict).
@@ -338,6 +341,16 @@ class DemonCharacter:
         state["secondary_species"] = canonical_species_name(state.get("secondary_species")) or None
         state["proficencies"] = _normalize_skills(state.get("proficencies"), strict=False)
         state["known_forms"] = _with_innate_forms(state["known_forms"], state["species"])
+        # An old name for a shapeshift ("Bear") becomes the pool's name for it ("Brown Bear"). A name
+        # the pool doesn't know is kept as it is, unusable but not lost.
+        shapes = []
+        for name in state["shapeshift_forms"]:
+            name = canonical_shapeshift(name) or name
+            if name not in shapes:
+                shapes.append(name)
+        state["shapeshift_forms"] = shapes
+        if state["shapeshift"] is not None:
+            state["shapeshift"] = canonical_shapeshift(state["shapeshift"]) or state["shapeshift"]
         state["health"] = max(0, min(state["health"], state["max_health"]))
         # Used to be stored fields; now derived (see the `ally` and `evasion_class` properties).
         state.pop("ally", None)
@@ -368,7 +381,7 @@ class DemonCharacter:
             "credits": self.credits,
             "shapeshift_forms": list(self.shapeshift_forms), "control_cost": self.control_cost,
             "puppet_difficulty": self.puppet_difficulty,
-            "traversal_form": self.traversal_form,
+            "traversal_form": self.traversal_form, "shapeshift": self.shapeshift,
         }
         for stat in ABILITY_SCORES + BATTLE_STATS:
             if stat != "health":
@@ -427,6 +440,8 @@ class DemonCharacter:
             raise ValueError(f"a {species.name} with {self.strength} strength can have at most {limit} form(s)")
         if self.traversal_form is not None and not any(f.name == self.traversal_form for f in self.traversal_forms):
             raise ValueError(f"{self.traversal_form!r} isn't one of this character's traversal forms")
+        if self.shapeshift is not None and self.shapeshift not in self.shapeshift_forms:
+            raise ValueError(f"{self.shapeshift!r} isn't one of this character's shapeshift forms")
         if self.shapeshift_forms and not species.collects_shapeshifts:
             raise ValueError(f"only a Skinwalker can have shapeshift forms, not a {species.name}")
 
@@ -466,8 +481,27 @@ class DemonCharacter:
 
     @property
     def attack_forms(self) -> list:
-        """The known forms that can be used to attack — everything except TRAVERSAL forms."""
+        """What it can attack with right now: a Skinwalker in a shapeshift has that creature's attacks
+        instead of its own; otherwise the known forms, except TRAVERSAL ones."""
+        current = self.current_shapeshift
+        if current is not None:
+            return list(current.attacks)
         return [f for f in self.known_forms if not f.is_traversal]
+
+    @property
+    def current_shapeshift(self) -> Shapeshift | None:
+        """The shapeshift a Skinwalker is in (None in its own body, or if that shape isn't in the pool
+        any more)."""
+        return SHAPESHIFT_POOL.get(self.shapeshift) if self.shapeshift else None
+
+    def set_shapeshift(self, name: str | None) -> None:
+        """Put a Skinwalker in one of its shapeshift forms, or (None) back in its own body. This only
+        sets the state; in battle, switching is limited to once per turn and goes through
+        core.battle.Battle.switch_shapeshift."""
+        key = canonical_shapeshift(name) if name is not None else None
+        if name is not None and key not in self.shapeshift_forms:
+            raise ValueError(f"{name!r} isn't one of this character's shapeshift forms")
+        self.shapeshift = key
 
     @property
     def traversal_forms(self) -> list:
@@ -483,10 +517,10 @@ class DemonCharacter:
         self.traversal_form = name
 
     def learn_shapeshift(self, species_name: str) -> bool:
-        """Skinwalkers: gain the shapeshift form of `species_name` (a SHAPESHIFTS key, any case).
-        A Skinwalker has at most one form per species, so a repeat does nothing — the first one
-        stays. Returns whether a new form was gained (False too for anyone who isn't a
-        Skinwalker, or a species with no entry in SHAPESHIFTS)."""
+        """Skinwalkers: gain the shapeshift form of `species_name` (a SHAPESHIFT_POOL name or alias,
+        any case). A Skinwalker has at most one form per species, so a repeat does nothing — the
+        first one stays. Returns whether a new form was gained (False too for anyone who isn't a
+        Skinwalker, or a species that has no shapeshift or is in UNSHAPESHIFTABLE_SPECIES)."""
         species = self.species_data
         key = canonical_shapeshift(species_name)
         if not (species and species.collects_shapeshifts) or key is None or key in self.shapeshift_forms:
@@ -495,14 +529,17 @@ class DemonCharacter:
         return True
 
     def forget_shapeshift(self, species_name: str) -> None:
-        self.shapeshift_forms = [f for f in self.shapeshift_forms if f.lower() != species_name.strip().lower()]
+        key = canonical_shapeshift(species_name) or species_name.strip()
+        self.shapeshift_forms = [f for f in self.shapeshift_forms if f.lower() != key.lower()]
+        if self.shapeshift is not None and self.shapeshift.lower() == key.lower():
+            self.shapeshift = None  # can't stay in a shape it no longer has
 
     def affinity_to(self, element: str) -> str:
         """How this character reacts to being hit by `element`: its own `element_affinities` —
         except a Dragonborn, who takes on the strengths and weaknesses of the element it last used
         in a turn (`active_element`, see core.species.ELEMENT_CHART), and an Origin, who takes on
-        the `affinities` of the traversal form it was in when its last turn ended (`affinity_form`).
-        Both are set by core.battle as turns end; outside battle (or before any) it's their own."""
+        the `affinities` of the traversal form it was in when its last turn ended (`affinity_form`),
+        and a Skinwalker those of the shapeshift it was in (`affinity_form` too). All are set by core.battle as turns end; outside battle (or before any) it's their own."""
         species = self.species_data
         if species and species.takes_active_element and self.active_element:
             return ELEMENT_CHART.get(self.active_element, {}).get(element, "normal")
@@ -510,6 +547,10 @@ class DemonCharacter:
             form = next((f for f in self.traversal_forms if f.name == self.affinity_form), None)
             if form is not None:
                 return form.affinities.get(element, "normal")
+        if species and species.collects_shapeshifts and self.affinity_form:
+            shape = SHAPESHIFT_POOL.get(self.affinity_form)
+            if shape is not None:
+                return shape.affinities.get(element, "normal")
         return self.element_affinities.get(element, "normal")
 
     # ── Sheet locks ────────────────────────────────────────────────────────────

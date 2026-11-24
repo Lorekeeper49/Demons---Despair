@@ -1,0 +1,28 @@
+{
+    "name": "Ziz",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 4,
+    "speed_bonus": 2,
+    "movement": "fly",
+    "affinities": {
+        "WIND": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Talons",
+            "description": "The ziz's talons.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Wing Buffet",
+            "description": "The ziz's wing buffet.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

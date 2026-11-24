@@ -1,0 +1,21 @@
+{
+    "name": "Gila Monster",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": -1,
+    "movement": "walk",
+    "affinities": {
+        "ICE": "weak"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Venom Bite",
+            "description": "The gila monster's venom bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

@@ -1,0 +1,28 @@
+{
+    "name": "Grootslang",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 4,
+    "speed_bonus": 0,
+    "movement": "walk",
+    "affinities": {
+        "DARK": "resist"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Constrict",
+            "description": "The grootslang's constrict.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Tusks",
+            "description": "The grootslang's tusks.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

@@ -1,0 +1,24 @@
+{
+    "name": "Great White Shark",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 3,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {
+        "ELECTRIC": "weak",
+        "WATER": "resist"
+    },
+    "aliases": [
+        "Shark"
+    ],
+    "attacks": [
+        {
+            "name": "Bite",
+            "description": "The great white shark's bite.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

@@ -1,0 +1,25 @@
+{
+    "name": "Jellyfish",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": -2,
+    "movement": "walk",
+    "affinities": {
+        "ELECTRIC": "weak",
+        "WATER": "resist"
+    },
+    "aliases": [
+        "Box Jellyfish",
+        "Man o' War"
+    ],
+    "attacks": [
+        {
+            "name": "Sting",
+            "description": "The jellyfish's sting.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

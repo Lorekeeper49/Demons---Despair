@@ -1,0 +1,23 @@
+{
+    "name": "Crab",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 1,
+    "speed_bonus": -1,
+    "movement": "walk",
+    "affinities": {
+        "WATER": "resist"
+    },
+    "aliases": [
+        "Coconut Crab"
+    ],
+    "attacks": [
+        {
+            "name": "Pincers",
+            "description": "The crab's pincers.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

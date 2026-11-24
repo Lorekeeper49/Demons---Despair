@@ -1,0 +1,28 @@
+{
+    "name": "Kangaroo",
+    "description": "PLACEHOLDER description.",
+    "kind": "animal",
+    "size": 2,
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [
+        "Wallaby"
+    ],
+    "attacks": [
+        {
+            "name": "Kick",
+            "description": "The kangaroo's kick.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Punch",
+            "description": "The kangaroo's punch.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        }
+    ]
+}

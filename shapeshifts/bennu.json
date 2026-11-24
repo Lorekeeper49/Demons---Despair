@@ -1,0 +1,29 @@
+{
+    "name": "Bennu",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 2,
+    "speed_bonus": 2,
+    "movement": "fly",
+    "affinities": {
+        "LIGHT": "absorb"
+    },
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Peck",
+            "description": "The bennu's peck.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Sun Flare",
+            "description": "The bennu's sun flare.",
+            "range": 3,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "LIGHT"
+        }
+    ]
+}

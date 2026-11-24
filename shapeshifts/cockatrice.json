@@ -1,0 +1,27 @@
+{
+    "name": "Cockatrice",
+    "description": "PLACEHOLDER description.",
+    "kind": "mythical",
+    "size": 1,
+    "speed_bonus": 1,
+    "movement": "walk",
+    "affinities": {},
+    "aliases": [],
+    "attacks": [
+        {
+            "name": "Peck",
+            "description": "The cockatrice's peck.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 1.0
+        },
+        {
+            "name": "Stone Gaze",
+            "description": "The cockatrice's stone gaze.",
+            "range": 3,
+            "bonus": 0,
+            "damage_multiplier": 1.0,
+            "element": "PSYCHIC"
+        }
+    ]
+}
