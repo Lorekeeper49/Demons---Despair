@@ -1,8 +1,0 @@
-{
-    "name": "FLYING HUMAN",
-    "type": "TRAVERSAL",
-    "description": "Use of which allows the origin to fly.",
-    "range": 1,
-    "bonus": 0,
-    "damage_multiplier": 1.0
-}
