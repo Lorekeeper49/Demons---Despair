@@ -1,0 +1,13 @@
+{
+    "name": "Origin Runner",
+    "type": "TRAVERSAL",
+    "description": "PLACEHOLDER name. Runs faster.",
+    "can_equip": [
+        "Origin"
+    ],
+    "speed_bonus": 3,
+    "affinities": {
+        "WIND": "resist",
+        "ICE": "weak"
+    }
+}

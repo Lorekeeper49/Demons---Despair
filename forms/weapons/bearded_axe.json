@@ -1,0 +1,7 @@
+{
+    "name": "Bearded Axe",
+    "description": "An axe whose hooked lower blade pulls shields aside.",
+    "range": 1,
+    "bonus": 0,
+    "damage_multiplier": 1.0
+}

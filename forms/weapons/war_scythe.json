@@ -1,0 +1,7 @@
+{
+    "name": "War Scythe",
+    "description": "A scythe blade set straight on a pole.",
+    "range": 2,
+    "bonus": 0,
+    "damage_multiplier": 1.0
+}

@@ -1,0 +1,7 @@
+{
+    "name": "Ranseur",
+    "description": "A spear with two curved side prongs.",
+    "range": 2,
+    "bonus": 0,
+    "damage_multiplier": 1.0
+}

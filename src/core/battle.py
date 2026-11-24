@@ -27,6 +27,7 @@ from core.constants import ALL_ELEMENTS
 from core.cpu.decide import play_turn
 from core.cpu.knowledge import BattleKnowledge
 from core.grid import DANGEROUS_DAMAGE_ELEMENT, DANGEROUS_DAMAGE_FRACTION, TERRAIN_MOVE_COST, Grid, SquareType
+from core.attack_forms import BURROW, FLY, WALK, OriginForm
 from core.models import Action, AttackForm, DemonCharacter, Item, prompt_roll
 from core.species import canonical_shapeshift
 
@@ -71,6 +72,7 @@ class Combatant:
     facing: str = "down"  # one of _FACING_VECTORS' keys — TACTICS only, meaningless in STRATEGY
     cpu_steps: int = 0    # things the CPU has done this turn (core.cpu.decide caps them)
     cpu_moves: int = 0    # how many of those were moves
+    element_used: str | None = None  # the last element used this turn (a Dragonborn takes it on at the end)
 
 
 @dataclass
@@ -157,6 +159,10 @@ class Battle:
             object.__setattr__(character, "action_meter", 0.0)
             object.__setattr__(character, "taunted_by", None)
             object.__setattr__(character, "active_element", None)
+            # An Origin starts out with the affinities of the traversal form it's already in.
+            species = character.species_data
+            object.__setattr__(character, "affinity_form",
+                               character.traversal_form if species and species.takes_traversal_affinities else None)
             object.__setattr__(character, "controlled_by", None)
 
         self.combatants: list[Combatant] = [Combatant(c) for c in (*allies, *enemies)]
@@ -271,6 +277,7 @@ class Battle:
         # cadence is checked against every living combatant right here, once per call to
         # next_turn() — not repeated for every stunned combatant skipped below, since a
         # stunned skip doesn't really "take" a turn to end in the first place.
+        self._settle_affinities(self.current.character)
         self._apply_overtime(self.current.character)
         self._apply_anyone_overtime()
         self._release_control(self.current.character)  # a taken-over turn is over once it ends
@@ -324,7 +331,21 @@ class Battle:
         combatant.cpu_moves = 0
         combatant.used_item_this_turn = False
         combatant.switched_form_this_turn = False
+        combatant.element_used = None
         self._tick_durations(character)
+
+    def _settle_affinities(self, character: DemonCharacter) -> None:
+        """As a turn ends: a Dragonborn takes on the affinities of the element it used last this
+        turn (if it used any), and an Origin those of the traversal form it's in. Until its next turn
+        ends, that's how it reacts to being hit — see BATTLE_RULES.md's "Species" section."""
+        species = character.species_data
+        if species is None:
+            return
+        used = self._combatant_for(character).element_used
+        if species.takes_active_element and used is not None:
+            object.__setattr__(character, "active_element", used)
+        if species.takes_traversal_affinities:
+            object.__setattr__(character, "affinity_form", character.traversal_form)
 
     def _tick_durations(self, character: DemonCharacter) -> None:
         """
@@ -462,8 +483,8 @@ class Battle:
 
     def switch_traversal_form(self, user: DemonCharacter, name: str | None) -> ActionOutcome:
         """Change which traversal form `user` is in (None = none of them) — once per turn, and it
-        costs nothing: no attack, no action points, and it doesn't end the turn. What a traversal
-        form actually does isn't modeled in battle yet; this only tracks which one is active."""
+        costs nothing: no attack, no action points, and it doesn't end the turn. The form changes how
+        it moves straight away (speed_of, movement_mode); its affinities follow when the turn ends."""
         if user is not self.current.character:
             return ActionOutcome(False, reason="not_your_turn")
         combatant = self._combatant_for(user)
@@ -479,6 +500,20 @@ class Battle:
             f"{self._name(user)} switches to {name}." if name else f"{self._name(user)} leaves their traversal form."
         )
         return ActionOutcome(True)
+
+    @staticmethod
+    def traversal_form_of(character: DemonCharacter) -> OriginForm | None:
+        return next((f for f in character.traversal_forms if f.name == character.traversal_form), None)
+
+    def speed_of(self, character: DemonCharacter) -> int:
+        """Speed, plus what the traversal form it's in adds."""
+        form = self.traversal_form_of(character)
+        return character.speed + (form.speed_bonus if form else 0)
+
+    def movement_mode(self, character: DemonCharacter) -> str:
+        """How it gets around: core.attack_forms.WALK, FLY or BURROW, from its traversal form."""
+        form = self.traversal_form_of(character)
+        return form.movement if form else WALK
 
     # ── Ailments (see BATTLE_RULES.md's "Ailments" and "Technical moves" sections) ──
 
@@ -616,17 +651,30 @@ class Battle:
         return all(self.distance(user, target) is not None and self.distance(user, target) <= action.range
                    for target in targets)
 
+    def is_close(self, user: DemonCharacter, target: DemonCharacter) -> bool:
+        """Within 1 tile of each other, for a form's melee_damage_multiplier. Only on a grid: in
+        Strategy nobody has a position, so nobody is close."""
+        if self.battle_type is not BattleType.TACTICS or target is user:
+            return False
+        dist = self.distance(user, target)
+        return dist is not None and dist <= 1
+
     def _in_melee_range(self, user: DemonCharacter, target: DemonCharacter) -> bool:
         if self.battle_type is BattleType.STRATEGY or target is user:
             return True
         dist = self.distance(user, target)
         return dist is not None and dist <= 1
 
-    def routes(self, start: Position) -> dict[Position, Route]:
-        """The cheapest walk from `start` to every tile that can be reached at all — around void
-        and occupied tiles, a step in any of the 8 directions costing whatever the tile entered
-        costs (TERRAIN_MOVE_COST). When two walks cost the same, the one crossing fewer Dangerous
-        tiles wins. `start` itself isn't in the result."""
+    def routes(self, start: Position, mover: DemonCharacter | None = None) -> dict[Position, Route]:
+        """The cheapest way from `start` to every tile that can be reached and stopped on — a step in
+        any of the 8 directions costing whatever the tile entered costs (TERRAIN_MOVE_COST). Walking
+        goes around void and occupied tiles. How `mover` gets around (movement_mode) changes that: a
+        flyer pays 1 for every tile and can fly over void, a burrower passes under other characters,
+        and neither is hurt by Dangerous tiles — but nobody can stop on void or on someone else. When
+        two routes cost the same, the one hurting over fewer Dangerous tiles wins. `start` itself
+        isn't in the result."""
+        mode = self.movement_mode(mover) if mover is not None else WALK
+        occupied = {c.position for c in self.combatants if c.position is not None}
         best: dict[Position, Route] = {}
         queue: list[tuple[int, int, Position, tuple[Position, ...]]] = [(0, 0, start, ())]
         settled = set()
@@ -635,16 +683,21 @@ class Battle:
             if position in settled:
                 continue
             settled.add(position)
-            if position != start:
+            if position != start and position not in occupied and self.grid.get(*position) != SquareType.EMPTY:
                 best[position] = Route(cost, hazards, path)
             for dr in (-1, 0, 1):
                 for dc in (-1, 0, 1):
                     step = (position[0] + dr, position[1] + dc)
-                    if step in settled or not self._tile_is_free(step):
+                    if step in settled or not (0 <= step[0] < self.grid.rows and 0 <= step[1] < self.grid.cols):
                         continue
                     terrain = self.grid.get(*step)
+                    if terrain == SquareType.EMPTY and mode != FLY:
+                        continue
+                    if step in occupied and mode != BURROW:
+                        continue
+                    step_cost = 1 if mode == FLY else TERRAIN_MOVE_COST[terrain]
                     heapq.heappush(queue, (
-                        cost + TERRAIN_MOVE_COST[terrain], hazards + (terrain == SquareType.DANGEROUS),
+                        cost + step_cost, hazards + (terrain == SquareType.DANGEROUS and mode == WALK),
                         step, (*path, step),
                     ))
         return best
@@ -653,7 +706,7 @@ class Battle:
         """routes() from where `character` stands, limited to what it has left to spend this turn."""
         position = self._combatant_for(character).position
         remaining = self.movement_remaining(character)
-        return {tile: route for tile, route in self.routes(position).items() if route.cost <= remaining}
+        return {tile: route for tile, route in self.routes(position, character).items() if route.cost <= remaining}
 
     def move_refusal(self, character: DemonCharacter, position: Position) -> str | None:
         """Why move() would refuse this right now (None = it wouldn't)."""
@@ -670,7 +723,7 @@ class Battle:
             return "invalid_tile"
         if any(combatant.position == position for combatant in self.combatants):
             return "occupied"
-        route = self.routes(self._combatant_for(character).position).get(position)
+        route = self.routes(self._combatant_for(character).position, character).get(position)
         if route is None:
             return "no_path"
         if route.cost > self.movement_remaining(character):
@@ -683,7 +736,7 @@ class Battle:
             return ActionOutcome(False, reason=refusal)
 
         combatant = self._combatant_for(character)
-        route = self.routes(combatant.position)[position]
+        route = self.routes(combatant.position, character)[position]
         previous_position = combatant.position
         combatant.movement_used += route.cost
         self.log.append(f"{self._name(character)} moves to {position}.")
@@ -700,15 +753,16 @@ class Battle:
         return ActionOutcome(True)
 
     def movement_remaining(self, character: DemonCharacter) -> float:
-        """How much further this character could move right now this turn: speed minus what the
-        tiles it has walked onto this turn cost."""
-        return max(0.0, character.speed - self._combatant_for(character).movement_used)
+        """How much further this character could move right now this turn: its speed (traversal
+        form included) minus what the tiles it has moved onto this turn cost."""
+        return max(0.0, self.speed_of(character) - self._combatant_for(character).movement_used)
 
     def _enter_tile(self, character: DemonCharacter, *, by: DemonCharacter | None = None) -> None:
         """What the tile `character` just stepped onto does to them, walking or pushed (`by` =
-        who pushed them): a Dangerous tile deals damage. See BATTLE_RULES.md's "Terrain" section."""
+        who pushed them): a Dangerous tile deals damage, unless they're flying over it or burrowing
+        under it. See BATTLE_RULES.md's "Terrain" section."""
         position = self._combatant_for(character).position
-        if self.grid.get(*position) != SquareType.DANGEROUS:
+        if self.grid.get(*position) != SquareType.DANGEROUS or self.movement_mode(character) != WALK:
             return
         was_standing = character.health > 0
         delta, _reflected = self._apply_damage(
@@ -792,6 +846,8 @@ class Battle:
             return "not_enough_attacks"
         if not ignore_range and not self._in_range_form(user, target, form):
             return "out_of_range"
+        if element is not None and form.element is not None:
+            return "form_has_element"  # it's already that form's element; nothing to imbue
         if element is not None:
             if self._blocks(user, "imbue"):
                 return "forgetful"
@@ -812,7 +868,9 @@ class Battle:
         object.__setattr__(user, "attacks_remaining", user.attacks_remaining - form.cost)
         if element is not None:
             user.action_points -= 3
-            object.__setattr__(user, "active_element", element)  # only matters to Dragonborn
+        element = element or form.element  # a Dragonborn's form is always its own element, for free
+        if element is not None:
+            self._combatant_for(user).element_used = element
         element = element or "BASIC"
 
         str_bonus = user.get_stat_bonus("strength")
@@ -820,7 +878,10 @@ class Battle:
         d100 = await self._roll_d100(user)
 
         had_paralysis = target.has_ailment("PARALYSIS")
-        result = await self._resolve_hit(user, target, form.damage_multiplier, form.heal_multiplier, d20, d100, element)
+        damage_multiplier = form.damage_multiplier
+        if self.is_close(user, target):
+            damage_multiplier *= form.melee_damage_multiplier
+        result = await self._resolve_hit(user, target, damage_multiplier, form.heal_multiplier, d20, d100, element)
         self._log_hit(user, target, form.name, result)
 
         if result.hit and form.is_melee and had_paralysis:
@@ -871,7 +932,7 @@ class Battle:
         user.action_points -= action.cost
         object.__setattr__(user, "attacks_remaining", user.attacks_remaining - action.attacks)
         if element is not None:
-            object.__setattr__(user, "active_element", element)  # only matters to Dragonborn
+            self._combatant_for(user).element_used = element
         element = element or "BASIC"
         user_facing = self._combatant_for(user).facing
 

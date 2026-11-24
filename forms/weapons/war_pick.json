@@ -1,0 +1,7 @@
+{
+    "name": "War Pick",
+    "description": "A hammer with a spike for piercing armour.",
+    "range": 1,
+    "bonus": 0,
+    "damage_multiplier": 1.0
+}

@@ -1,6 +1,6 @@
 {
     "name": "Whip",
-    "description": "Long reach, light damage.",
+    "description": "A lash of linked chain. Long reach, light damage.",
     "range": 3,
     "bonus": 1,
     "damage_multiplier": 0.7

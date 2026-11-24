@@ -83,7 +83,8 @@ class Species:
     strict_forms: bool = False      # every known form must come from that pool
     max_forms: Callable[[int], int] | None = None   # forms allowed, given the character's strength
     requires_secondary: bool = False
-    takes_active_element: bool = False   # Dragonborn: affinities follow the element in use
+    takes_active_element: bool = False   # Dragonborn: affinities follow the element used last in a turn
+    takes_traversal_affinities: bool = False  # Origin: affinities follow the traversal form a turn ends in
     can_puppeteer: bool = False          # may take over opponents' turns (Battle.take_control)
     collects_shapeshifts: bool = False   # Skinwalker: killing something can grant its form
     summary: str = ""
@@ -124,13 +125,13 @@ One last detail to mention, for reasons that are not understood to this day, nec
 These women are fierce, but they mean well.""",
     ),
     Species(
-        "Origin", "Origins", DEFAULT_MAX_ELEMENTS, form_pool="origin",
+        "Origin", "Origins", DEFAULT_MAX_ELEMENTS, form_pool="origin", takes_traversal_affinities=True,
         summary="""Named after the magic they possess, origins come from the layer of origin.  Origin itself is a type of magic, it was given that name because it was the first instance of magic ever recorded in history and it is believed that every other type of magic came from that.  
 They possess the ability to switch between any and all forms of magic that exist and that they have mastered.  They must have mastered the form in question before being able to use it properly (part of the reason why I don't let you use every single one of them in this besides balancing reasons).  They are the strongest species in the world, but it takes a lot of work to reach that strength.   There is no recorded case in history of one having mastered every single type of magic to this day.  Who knows if that will ever happen!
 Origins look like humans, but their main difference is the skin color being able to be any plain color on the spectrum.  That skin color is determined at childbirth and can not be changed unless done through medical procedures voluntarily.  This defining feature however has left them divided rather than assorted.""",
     ),
     Species(
-        "Puppeteer", "Puppeteers", DEFAULT_MAX_ELEMENTS, can_puppeteer=True,
+        "Puppeteer", "Puppeteers", DEFAULT_MAX_ELEMENTS, form_pool="weapons", can_puppeteer=True,
         summary="""Considered to be one of the creepiest species around, puppeteers have no discernable form unless they're born as a cross-species.  Seriously, pure born puppeteers are just black smoky figures with glowing eyes.  That's one of the two reason why people are scared of them, the other reason less so but it refers to their powers.
 Puppeteers have this unique ability to take control of anything that even remotely looks like a living thing (minus plants).  They can take control of anything from dolls, figurines to full on adult animals, some can even take control of giant humanoid statues, but that takes a lot of concentration and tends to take a lot out of puppeteers doing it solo, it's a lot easier to do it if there's a whole group them working together.
 Puppeteers like working together to control things that take the figure of a living things, and sometimes they use it as a sort of mind control to manipulate people into doing things they want them to do.

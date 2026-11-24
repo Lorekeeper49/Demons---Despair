@@ -1,0 +1,13 @@
+{
+    "name": "Origin Swimmer",
+    "type": "TRAVERSAL",
+    "description": "PLACEHOLDER name. Swims and breathes underwater.",
+    "can_equip": [
+        "Origin"
+    ],
+    "affinities": {
+        "WATER": "absorb",
+        "FIRE": "resist",
+        "ELECTRIC": "weak"
+    }
+}

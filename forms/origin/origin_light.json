@@ -1,0 +1,12 @@
+{
+    "name": "Origin Light",
+    "type": "TRAVERSAL",
+    "description": "PLACEHOLDER name. A constant source of light.",
+    "can_equip": [
+        "Origin"
+    ],
+    "affinities": {
+        "LIGHT": "absorb",
+        "DARK": "weak"
+    }
+}

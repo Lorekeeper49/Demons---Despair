@@ -35,9 +35,28 @@ def chip(label: str, *, active: bool, on_click, tooltip: str | None = None) -> u
 
 def form_tooltip(form) -> str:
     """One-line summary of a form for a chip's tooltip."""
-    if hasattr(form, "type"):
-        return f"{form.type.lower()} form"
-    return f"range {form.range}, +{form.bonus}, x{form.damage_multiplier}"
+    if form.is_traversal:
+        return f"traversal form: {traversal_effects(form)}"
+    summary = f"range {form.range}, +{form.bonus}, x{form.damage_multiplier}"
+    if form.element:
+        summary += f", always {form.element}"
+    if form.melee_damage_multiplier != 1:
+        summary += f", x{form.melee_damage_multiplier} up close"
+    return summary
+
+
+def traversal_effects(form) -> str:
+    """What a traversal form does, in a few words: "+3 speed", "flies"..."""
+    effects = []
+    if form.speed_bonus:
+        effects.append(f"{form.speed_bonus:+d} speed")
+    if form.movement == "fly":
+        effects.append("flies over terrain and void")
+    elif form.movement == "burrow":
+        effects.append("burrows under characters and hazards")
+    if form.affinities:
+        effects.append(", ".join(f"{affinity} to {element}" for element, affinity in form.affinities.items()))
+    return "; ".join(effects) or "no effect on the map"
 
 
 def small_heading(text: str) -> None:

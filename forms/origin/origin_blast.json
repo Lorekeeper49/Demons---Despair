@@ -1,0 +1,14 @@
+{
+    "name": "Origin Blast",
+    "type": "BATTLE",
+    "can_equip": [
+        "Origin"
+    ],
+    "description": "PLACEHOLDER name. The Origin's one attack; it looks different with every element.",
+    "range": 10,
+    "bonus": 0,
+    "damage_multiplier": 1.0,
+    "innate_for": [
+        "Origin"
+    ]
+}

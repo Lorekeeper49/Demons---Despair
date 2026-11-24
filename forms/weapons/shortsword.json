@@ -1,0 +1,7 @@
+{
+    "name": "Shortsword",
+    "description": "A short one-handed blade for close work.",
+    "range": 1,
+    "bonus": 0,
+    "damage_multiplier": 1.0
+}

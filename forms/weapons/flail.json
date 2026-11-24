@@ -1,0 +1,7 @@
+{
+    "name": "Flail",
+    "description": "A spiked ball on a chain, swung from a handle.",
+    "range": 1,
+    "bonus": 0,
+    "damage_multiplier": 1.0
+}

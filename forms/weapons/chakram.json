@@ -1,0 +1,7 @@
+{
+    "name": "Chakram",
+    "description": "A sharpened throwing ring.",
+    "range": 3,
+    "bonus": 0,
+    "damage_multiplier": 1.0
+}

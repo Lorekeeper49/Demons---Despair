@@ -320,7 +320,7 @@ class Level4Abilities(unittest.TestCase):
         fly = OriginForm("Fly", "TRAVERSAL", "d", 1, 0, 1.0, 1.0)
         cpu = make(name="Cpu", level=4, species="Origin", known_forms=[slash(), fly])
         battle = strategy([foe("A")], [cpu], first=cpu)
-        self.assertNotEqual(choice(battle, cpu).kind, "switch")
+        self.assertNotIn("switch", {o.kind for o in choices(battle, cpu)})
 
 
 class Level5Ailments(unittest.TestCase):

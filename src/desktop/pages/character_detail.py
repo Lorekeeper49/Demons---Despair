@@ -4,10 +4,10 @@ import desktop.state as state
 from core.constants import ABILITY_SCORES, ALL_SKILLS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.i18n import options, t
 from core.models import DemonCharacter, Action, AttackForm, Item
-from core.attack_forms import available_forms
+from core.attack_forms import available_forms, is_innate_for
 from core.species import DEFAULT_CONTROL_COST, KNOWABLE_ELEMENTS, SHAPESHIFTS
 from desktop.cpu_level_picker import cpu_level_picker
-from desktop.species_ui import chip, form_tooltip, hint, lore_block, small_heading
+from desktop.species_ui import chip, form_tooltip, hint, lore_block, small_heading, traversal_effects
 
 
 def character_detail_view() -> None:
@@ -297,17 +297,20 @@ def _render_actions(character: DemonCharacter) -> None:
             ui.label(t("no_actions")).style("color: #555; font-style: italic; font-size: 12px;")
         for f in forms:
             with ui.element("div").classes("dnd-card").style("padding: 12px 14px; margin-bottom: 8px;"):
-                ui.label(f.name + (" (melee)" if f.is_melee else "")).style(
+                ui.label(f.name + (" (melee)" if f.is_melee and not f.is_traversal else "")
+                         + (" — always has it" if is_innate_for(f, character.species) else "")).style(
                     "color: white; font-size: 14px; font-weight: bold;"
                 )
                 ui.label(f.description).style("color: #888; font-size: 12px; margin-top: 4px;")
                 with ui.row().style("gap: 12px; flex-wrap: wrap; margin-top: 6px;"):
                     if f.is_traversal:
-                        badges = ["traversal — for getting around the map, not for attacking"]
+                        badges = ["traversal — for getting around the map, not for attacking", traversal_effects(f)]
                     else:
                         badges = [
                             *([f"{f.type.lower()} form"] if hasattr(f, "type") else []),
+                            *([f"always {f.element}"] if f.element else []),
                             f"range {f.range}", f"+{f.bonus}", f"dmg ×{f.damage_multiplier}",
+                            *([f"×{f.melee_damage_multiplier} up close"] if f.melee_damage_multiplier != 1 else []),
                             f"heal ×{f.heal_multiplier}", f"{f.cost} attack(s)",
                         ]
                     for badge in badges:

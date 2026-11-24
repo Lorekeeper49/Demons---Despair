@@ -77,15 +77,24 @@ isn't one of the six below is just a plain creature (a wolf, a goblin) with no s
 lore for each species lives in `species/*.md`; the rules below live in code in `core/species.py`,
 as editable tables.
 
-**Where forms come from.** Ready-made forms are JSON files in the project's `forms/` folder, one
+**Where forms come from.** Ready-made forms are JSON files under the project's `forms/` folder, one
 form per file (the form's fields as keys: `name`, `description`, `range`, `bonus`,
-`damage_multiplier`, ...). A file with a `type` (`TRAVERSAL` or `BATTLE`) is an origin form and goes
-in `ORIGIN_FORM_POOL`; any other is an attack form and goes in `ATTACK_FORM_POOL`. A form's
-optional `can_equip` is the list of species that can equip it (empty = every species); a species
-uses the pool named by its `form_pool` (`"weapons"` = attack forms, `"origin"` = origin forms), and
-only the forms its species can equip. `filter_attack_forms(species=, ranged=, multi_attack=)` and
-`filter_origin_forms(species=, form_type=, ranged=)` query the pools. A bad file (invalid JSON, a
-cost below 1, a bad type, a name used twice) raises a `ValueError` naming it when the app starts.
+`damage_multiplier`, ...), in `weapons/`, `origin/` and `dragonborn/` (the folders are only for
+tidiness; every file under `forms/` is read). A file with a `type` (`TRAVERSAL` or `BATTLE`) is an
+origin form and goes in `ORIGIN_FORM_POOL`; any other is an attack form and goes in
+`ATTACK_FORM_POOL`. A form's optional `can_equip` is the list of species that can equip it (empty =
+every species); a species learns from the pool named by its `form_pool` (`"weapons"` = attack forms,
+`"origin"` = origin forms), only the forms its species can equip. A form with `"innate": true` isn't
+learned: every character of a species named in its `can_equip` always has it, can't forget it, and an
+old save gets it on load (`innate_forms`). Optional fields: `element` (the form always hits with
+that element: no imbuing, no AP), `melee_damage_multiplier` (extra damage when used within 1 tile;
+Tactics only, since nobody has a position in Strategy), and on traversal forms `speed_bonus`,
+`movement` (`walk`, `fly` or `burrow`) and `affinities`. `filter_attack_forms(species=, ranged=,
+multi_attack=, element=)` and `filter_origin_forms(species=, form_type=, ranged=, movement=)` query
+the pools. A bad file (invalid JSON, an unknown field, a cost below 1, a bad type, element, movement
+or affinity, a name used twice) raises a `ValueError` naming it when the app starts. **Every number in
+these files is a placeholder** for the DM to fill in (new weapons are all bonus 0, damage ×1.0), and
+the Origin forms' names are too.
 
 **Elements and forms are separate things.** Each species can know only so many *elements* (the
 ones it can imbue its attacks with), and its *forms* are the attack forms it uses. Species rules are
@@ -94,18 +103,25 @@ them is never rejected.
 
 | Species | Elements it can know | Forms |
 |---|---|---|
-| **Human** | up to 3 (placeholder) | Weapon forms from the attack-form pool; any number. No innate magic. |
-| **Dragonborn** | all 9, always | None of its own. |
-| **Necrowitch** | up to 3 (placeholder) | Weapons from the attack-form pool only; 1 per 25 Strength, at most 8. |
-| **Origin** | up to 3 (placeholder) | Origin forms (placeholder list); any number. |
-| **Puppeteer** | up to 3 (placeholder) | None of its own. |
-| **Skinwalker** | up to 3 (placeholder) | None of its own. |
+| **Human** | up to 3 (placeholder) | Any weapons; any number. No innate magic. |
+| **Dragonborn** | all 9, always | One element form per element, always (innate). |
+| **Necrowitch** | up to 3 (placeholder) | Weapons only; 1 per 25 Strength, at most 8. |
+| **Origin** | up to 3 (placeholder) | The Origin attack, always (innate), plus any of the traversal forms. |
+| **Puppeteer** | up to 3 (placeholder) | Any weapons; any number. |
+| **Skinwalker** | up to 3 (placeholder) | None yet: what shapeshifting does is still to be worked out. |
 
-**Dragonborn** know every element and take on the strengths and weaknesses of the element they're
-currently using. Their *active element* is the last element they imbued (an imbued attack or an
-Action's element) and stays until they imbue a different one; a plain BASIC attack doesn't change
-it, and it resets at the start of a battle. While one is active, a hit of element X against them
-uses that element's row of `ELEMENT_CHART` (e.g. active FIRE: resists FIRE and ICE, weak to WATER)
+**Weapons** (`forms/weapons/`) are medieval weapon types, nothing with gunpowder, and whips are
+chain. `Bare Hands` is one of them, so it's for Humans, Necrowitches and Puppeteers like any other
+weapon, and counts towards a Necrowitch's limit.
+
+**Dragonborn** know every element and fight with one **element form** per element (`forms/
+dragonborn/`, innate): range 10, always that element, so using one never costs AP and can't be
+imbued with another (`form_has_element`). Each does more damage within 1 tile
+(`melee_damage_multiplier`, placeholder ×1.5). They take on the strengths and weaknesses of the
+element they're using, **as their turn ends**: the last element they used that turn (an element
+form, or an Action's element) becomes their *active element*. A turn without one keeps the last one,
+and it resets at the start of a battle. While one is active, a hit of element X against them uses
+that element's row of `ELEMENT_CHART` (e.g. active FIRE: resists FIRE and ICE, weak to WATER)
 *instead of* their own `element_affinities`; with none active they use their own. The chart is a
 **placeholder** to be replaced with the real one.
 
@@ -118,21 +134,33 @@ Necrowitch can't give birth to males, so each is the child of another species' f
 primary **requires** a secondary species, and it can't be Necrowitch. "Always female" isn't modeled —
 there's no sex field.
 
-**Origins** can switch between the forms of magic they've mastered. Their forms are
-`OriginForm`s (a kind of attack form with a `type`), drawn from `ORIGIN_FORM_POOL` (loaded from `forms/`) — a **placeholder**
-list, currently all TRAVERSAL.
-There are two kinds:
-- **BATTLE** forms are used like any attack form (range, bonus, multipliers, element imbuing), except
-  that every use costs exactly **one** attack.
+**Origins** switch between the forms of magic they've mastered. Their forms are `OriginForm`s (a
+kind of attack form with a `type`), from `ORIGIN_FORM_POOL` (`forms/origin/`; names and numbers are
+**placeholders**). There are two kinds:
+- **BATTLE**: every Origin has exactly one, the innate Origin attack: range 10, used like any attack
+  form (imbuing an element costs 3 AP as usual; the element only changes how it looks), always one
+  attack per use. It can be used in any traversal form.
 - **TRAVERSAL** forms are for getting around the map, never for attacking: `Battle.attack` refuses
-  one (`traversal_form`), the CPU never attacks with one, and they're left out of the attack list. In battle
-  an Origin may change which traversal form it is in **once per turn** (`Battle.switch_traversal_form`;
-  `None` means leaving its traversal form), for free — no attack, no action points, and it doesn't
-  end the turn. A refused switch doesn't use up the turn's switch. The form the character is in is
-  its saved `traversal_form`; unlike a battle-transient field it carries on after the battle.
-- **Not built:** what being in a traversal form actually *does* in battle (flying over terrain,
-  say). Terrain has rules now (see "Movement & speed"), but a traversal form doesn't change them, so
-  for now it only tracks which form is active.
+  one (`traversal_form`) and they're left out of the attack list. An Origin is in at most one at a
+  time, and in battle may change which (`Battle.switch_traversal_form`; `None` means leaving its
+  traversal form) **once per turn**, for free — no attack, no action points, and it doesn't end the
+  turn. A refused switch doesn't use up the turn's switch. The form the character is in is its saved
+  `traversal_form`; unlike a battle-transient field it carries on after the battle. There are five:
+  | Form | Effect |
+  |---|---|
+  | Runner | `speed_bonus` +3 (placeholder) |
+  | Flyer | `movement: fly`: every tile costs 1 movement, Dangerous tiles don't hurt, it can fly over void (but not stop on it) |
+  | Swimmer | Swims and breathes underwater. No effect on the map yet: there's no water terrain |
+  | Digger | `movement: burrow`: passes under other characters (without stopping on them), Dangerous tiles don't hurt. Difficult still costs 2, and void still blocks |
+  | Light | A constant source of light. No effect on the map yet: there's no darkness |
+
+  The form's effect on movement starts the moment it switches (`Battle.speed_of`, `movement_mode`;
+  movement already spent this turn stays spent). Being pushed onto a Dangerous tile doesn't hurt a
+  flyer or a digger either.
+- **Affinities:** an Origin takes on the `affinities` of the traversal form it's in **as its turn
+  ends** (anything a form doesn't list is normal), until its next turn ends; it starts a battle with
+  those of the form it's already in. In no traversal form it has its own `element_affinities`.
+  Outside battle it always has its own. The tables are **placeholders**.
 
 **Puppeteers** can take over an opponent's turn with `await Battle.take_control(user, target)`. It is a
 **full action**: like any Action it needs an attack left and isn't allowed while PRONE or
@@ -348,7 +376,8 @@ assigning a bad value later (`form.cost = 0`); a character being built or import
 rejected whole, before it's registered. **Old saves are the exception:** loading must never fail
 (a failed load is followed by an autosave of an empty roster), so a stored cost below 1 — e.g. an
 old Action that used the previous default of 0 — is raised to 1 on load rather than rejected.
-Origin forms always cost exactly 1 attack.
+Origin forms always cost exactly 1 attack. A form with an `element` of its own (a Dragonborn's)
+costs no AP at all.
 
 ## Ailments
 

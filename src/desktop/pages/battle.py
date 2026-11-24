@@ -35,6 +35,7 @@ from core.cpu.levels import level_for
 from core.grid import DANGEROUS_DAMAGE_FRACTION, TERRAIN_MOVE_COST, Grid, SquareType
 from core.i18n import options
 from core.models import battle_copy
+from desktop.species_ui import traversal_effects
 from core.store import characters, load_characters
 
 _TERRAIN_COLORS = {
@@ -570,25 +571,29 @@ def _attack_panel(battle: Battle, current, others: list, refresh_screen) -> None
     ui.label("ATTACK").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
     with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
         ui.select(
-            {f: f.name for f in current.attack_forms}, value=picked["form"],
+            {f: f.name + (f" ({f.element})" if f.element else "") for f in current.attack_forms}, value=picked["form"],
             on_change=lambda e: picked.__setitem__("form", e.value),
         ).style(_SELECT_STYLE).props("dense outlined")
         ui.select(
             {c: _char_name(c) for c in others}, value=picked["target"],
             on_change=lambda e: picked.__setitem__("target", e.value),
         ).style(_SELECT_STYLE).props("dense outlined")
-        if current.known_elements:
+        # A form with an element of its own (a Dragonborn's) is never imbued, so only offer imbuing
+        # when there's a form it would apply to.
+        if current.known_elements and any(f.element is None for f in current.attack_forms):
             ui.select(
                 _element_options(current.known_elements), value=picked["element"],
                 on_change=lambda e: picked.__setitem__("element", e.value),
-            ).style(_SELECT_STYLE).props("dense outlined").tooltip("Costs 3 AP to imbue")
+            ).style(_SELECT_STYLE).props("dense outlined").tooltip(
+                "Costs 3 AP to imbue. Ignored for a form that has an element of its own."
+            )
         ui.button(
             "Attack", on_click=lambda: _do_attack(battle, current, picked, refresh_screen)
         ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
 
 
 async def _do_attack(battle: Battle, user, picked: dict, refresh_screen) -> None:
-    element = None if picked["element"] == _NO_ELEMENT else picked["element"]
+    element = None if picked["element"] == _NO_ELEMENT or picked["form"].element else picked["element"]
     result = await battle.attack(user, picked["target"], picked["form"], element=element)
     _notify_hit_result("Attack", result)
     refresh_screen()
@@ -702,16 +707,17 @@ def _traversal_panel(battle: Battle, current, refresh_screen) -> None:
     picked = {"name": current.traversal_form or none}
     with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
         ui.select(
-            [none, *(f.name for f in current.traversal_forms)], value=picked["name"],
-            on_change=lambda e: picked.__setitem__("name", e.value),
-        ).style(_SELECT_STYLE).props("dense outlined")
+            {none: none, **{f.name: f"{f.name} ({traversal_effects(f)})" for f in current.traversal_forms}},
+            value=picked["name"], on_change=lambda e: picked.__setitem__("name", e.value),
+        ).style(_SELECT_STYLE + "min-width: 260px;").props("dense outlined")
         button = ui.button(
             "Switch", on_click=lambda: _do_switch(battle, current, None if picked["name"] == none else picked["name"],
                                                   refresh_screen),
         ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
         if not available:
             button.disable()
-    ui.label("Once per turn; costs nothing and doesn't end your turn." if available else "Already switched this turn.").style(
+    ui.label(("Once per turn; costs nothing and doesn't end your turn. " if available else "Already switched this turn. ")
+             + "You take on the affinities of the form you're in when your turn ends.").style(
         "color: #666; font-size: 11px;"
     )
 

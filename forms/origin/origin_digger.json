@@ -1,0 +1,14 @@
+{
+    "name": "Origin Digger",
+    "type": "TRAVERSAL",
+    "description": "PLACEHOLDER name. Digs underground: passes under other characters and Dangerous tiles.",
+    "can_equip": [
+        "Origin"
+    ],
+    "movement": "burrow",
+    "affinities": {
+        "GROUND": "resist",
+        "ELECTRIC": "immune",
+        "WATER": "weak"
+    }
+}

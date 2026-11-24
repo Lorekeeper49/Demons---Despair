@@ -1,0 +1,7 @@
+{
+    "name": "Guisarme",
+    "description": "A pole with a hook for pulling riders down.",
+    "range": 2,
+    "bonus": 0,
+    "damage_multiplier": 1.0
+}

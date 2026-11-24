@@ -6,7 +6,7 @@ core/characters/__init__.py has the CHARACTER_TYPES pool and character_from_dict
 import re
 
 from core.actions import Action
-from core.attack_forms import available_forms, form_from_dict, form_from_pool
+from core.attack_forms import available_forms, form_from_dict, form_from_pool, innate_forms, is_innate_for
 from core.constants import ABILITY_SCORES, ALL_SKILLS, BATTLE_STATS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.items import Item
 from core.soul_attachments import SoulAttachment
@@ -61,6 +61,13 @@ def _normalize_elements(elements) -> list[str]:
     return cleaned
 
 
+def _with_innate_forms(forms: list, species: str | None) -> list:
+    """`forms` plus any of `species`' innate forms it's missing (an Origin's attack, a Dragonborn's
+    element forms): every character of that species always has them, old saves included."""
+    names = {f.name for f in forms}
+    return [*forms, *(f for f in innate_forms(species) if f.name not in names)]
+
+
 def _base_state_defaults() -> dict:
     """What __setstate__ back-fills for a save written before a field existed. A function (not
     a constant) so each unpickled character gets its own fresh lists/sets."""
@@ -73,7 +80,7 @@ def _base_state_defaults() -> dict:
         "action_points": 0, "action_meter": 0.0, "attacks_remaining": 0, "guarding": False,
         "ailments": [], "stat_modifiers": [], "discovered_elements": set(), "taunted_by": None,
         "secondary_species": None, "shapeshift_forms": [], "control_cost": DEFAULT_CONTROL_COST, "puppet_difficulty": DEFAULT_PUPPET_DIFFICULTY, "traversal_form": None,
-        "active_element": None, "controlled_by": None,
+        "active_element": None, "affinity_form": None, "controlled_by": None,
     }
 
 
@@ -111,7 +118,7 @@ class DemonCharacter:
     assigning any attribute saves (`__setattr__`) — so everything permanent (HP, stats, locker,
     credits, ...) autosaves just by being assigned. Battle-transient fields (action_points,
     action_meter, attacks_remaining, guarding, ailments, stat_modifiers, discovered_elements,
-    taunted_by, active_element, controlled_by) are set with object.__setattr__ by core.battle to
+    taunted_by, active_element, affinity_form, controlled_by) are set with object.__setattr__ by core.battle to
     skip that save, and are left out of to_dict(). `__setstate__` upgrades older saves — see there.
     """
 
@@ -220,7 +227,9 @@ class DemonCharacter:
 
         _set("initiative_bonus", initiative_bonus)
         _set("attack_limit", attack_limit)
-        _set("known_forms", [form_from_dict(f) if isinstance(f, dict) else f for f in (known_forms or [])])
+        _set("known_forms", _with_innate_forms(
+            [form_from_dict(f) if isinstance(f, dict) else f for f in (known_forms or [])], canonical_species_name(species),
+        ))
         _set("traversal_form", traversal_form)
         _set("known_elements", known_elements)
         _set("element_affinities", dict(element_affinities or {}))
@@ -251,6 +260,7 @@ class DemonCharacter:
         _set("discovered_elements", set())  # elements this character has been hit with, this battle
         _set("taunted_by", None)      # DemonCharacter this one is forced to target, while TAUNTED
         _set("active_element", None)  # Dragonborn: the element whose affinities they currently have
+        _set("affinity_form", None)   # Origin: the traversal form whose affinities they currently have
         _set("controlled_by", None)   # Puppeteer that has taken over this character's next turn
 
         _set("locked_tabs", [])       # sheet tabs the DM has locked, see set_tab_locked; saved but not exported
@@ -327,6 +337,7 @@ class DemonCharacter:
         state["species"] = canonical_species_name(state.get("species"))  # "humans" -> "Human"
         state["secondary_species"] = canonical_species_name(state.get("secondary_species")) or None
         state["proficencies"] = _normalize_skills(state.get("proficencies"), strict=False)
+        state["known_forms"] = _with_innate_forms(state["known_forms"], state["species"])
         state["health"] = max(0, min(state["health"], state["max_health"]))
         # Used to be stored fields; now derived (see the `ally` and `evasion_class` properties).
         state.pop("ally", None)
@@ -446,6 +457,9 @@ class DemonCharacter:
         self.known_forms = [*self.known_forms, form_from_pool(species.form_pool, name)]
 
     def forget_form(self, name: str) -> None:
+        """Remove a form. A species' innate forms (core.attack_forms.innate_forms) can't be removed."""
+        if any(f.name == name and is_innate_for(f, self.species) for f in self.known_forms):
+            raise ValueError(f"every {self.species} has {name!r}; it can't be forgotten")
         self.known_forms = [f for f in self.known_forms if f.name != name]
         if self.traversal_form == name:
             self.traversal_form = None  # can't stay in a form it no longer has
@@ -485,11 +499,17 @@ class DemonCharacter:
 
     def affinity_to(self, element: str) -> str:
         """How this character reacts to being hit by `element`: its own `element_affinities` —
-        except a Dragonborn, who takes on the strengths and weaknesses of the element it's
-        currently using (`active_element`, see core.species.ELEMENT_CHART) instead."""
+        except a Dragonborn, who takes on the strengths and weaknesses of the element it last used
+        in a turn (`active_element`, see core.species.ELEMENT_CHART), and an Origin, who takes on
+        the `affinities` of the traversal form it was in when its last turn ended (`affinity_form`).
+        Both are set by core.battle as turns end; outside battle (or before any) it's their own."""
         species = self.species_data
         if species and species.takes_active_element and self.active_element:
             return ELEMENT_CHART.get(self.active_element, {}).get(element, "normal")
+        if species and species.takes_traversal_affinities and self.affinity_form:
+            form = next((f for f in self.traversal_forms if f.name == self.affinity_form), None)
+            if form is not None:
+                return form.affinities.get(element, "normal")
         return self.element_affinities.get(element, "normal")
 
     # ── Sheet locks ────────────────────────────────────────────────────────────

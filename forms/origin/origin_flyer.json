@@ -1,0 +1,14 @@
+{
+    "name": "Origin Flyer",
+    "type": "TRAVERSAL",
+    "description": "PLACEHOLDER name. Flies: Difficult and Dangerous tiles don't slow or hurt it, and it can cross void.",
+    "can_equip": [
+        "Origin"
+    ],
+    "movement": "fly",
+    "affinities": {
+        "WIND": "resist",
+        "GROUND": "immune",
+        "ELECTRIC": "weak"
+    }
+}

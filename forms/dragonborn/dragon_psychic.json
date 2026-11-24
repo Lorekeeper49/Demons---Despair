@@ -1,0 +1,15 @@
+{
+    "name": "Dragon Psychic",
+    "element": "PSYCHIC",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "description": "Dragonborn psychic magic. Always PSYCHIC; hits harder up close.",
+    "range": 10,
+    "bonus": 0,
+    "damage_multiplier": 1.0,
+    "melee_damage_multiplier": 1.5,
+    "innate_for": [
+        "Dragonborn"
+    ]
+}

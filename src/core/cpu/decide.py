@@ -14,6 +14,7 @@ playing someone else's turn, for its own side, at its own level.
 from __future__ import annotations
 
 import random
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from itertools import combinations
 from typing import TYPE_CHECKING
@@ -54,6 +55,7 @@ _TEAM_KILL_SHARE = 0.5       # how low someone's health has to be to plan a team
 _LOW_HEALTH_WEIGHT = 1.5
 _PUNISH_HEAL_WEIGHT = 0.75
 _COMBO_WEIGHT = 0.5
+_FORM_AFFINITY_WEIGHT = 0.5  # an Origin's traversal form, for how it takes what opponents have been hitting with
 _AILMENT_WEIGHT = 0.8
 _CURE_WEIGHT = 0.8
 _MOVE_DISCOUNT = 0.9         # a hit next step is worth a little less than a hit now
@@ -190,8 +192,10 @@ class Mind:
 
     def _attack_choices(self):
         for form in self.me.attack_forms:
+            # A form with an element of its own (a Dragonborn's) can't be imbued with another.
+            elements = (None,) if form.element else (None, *self.me.known_elements)
             for target in self.others:
-                for element in (None, *self.me.known_elements):
+                for element in elements:
                     yield form, target, element
 
     def _action_choices(self):
@@ -235,7 +239,11 @@ class Mind:
             if option.score > 0:
                 option.score *= 1 + random.uniform(-self.level.noise, self.level.noise)
         worthwhile = [option for option in options if option.score > 0 or option.kind == "pass"]
-        return sorted(worthwhile, key=lambda option: (option.kind != "pass", option.score), reverse=True)
+        # Switching traversal form is free and doesn't end the turn, so one worth doing goes first,
+        # before whatever the turn is then spent on.
+        free_first = lambda option: option.kind == "switch" and option.score > _WORTH_MOVING
+        return sorted(worthwhile, key=lambda option: (option.kind != "pass", free_first(option), option.score),
+                      reverse=True)
 
     @staticmethod
     def _at_random(options: list[Option]) -> list[Option]:
@@ -260,7 +268,7 @@ class Mind:
             "guard": self._score_guard,
             "move": self._score_move,
             "control": self._score_control,
-            "switch": lambda o: 0.0,  # a traversal form has no effect in battle yet
+            "switch": self._score_switch,
         }[option.kind](option)
 
     # ── Attacks ──────────────────────────────────────────────────────────────────
@@ -270,13 +278,17 @@ class Mind:
         if self.battle._is_friendly(self.me, target):
             score = self._heal_value(target, form.heal_multiplier)
         else:
-            damage = self.expected_damage(target, form.damage_multiplier, element)
+            hits_with = element or form.element  # imbued, or the form's own element
+            multiplier = form.damage_multiplier
+            if self.battle.is_close(self.me, target):
+                multiplier *= form.melee_damage_multiplier
+            damage = self.expected_damage(target, multiplier, hits_with)
             score = damage * self._odds_to_hit(target, form.bonus) / self.hit
             if self.knows("stats"):
                 score /= form.cost  # expected damage per cost
             if score > 0:
                 score = score * self.target_weight(target) + self._kill_bonus(target, damage)
-            score += self._element_bonus(target, element)
+            score += self._element_bonus(target, hits_with)
         return score - self._ap_cost(_IMBUE_COST if element else 0)
 
     def expected_damage(self, target, multiplier: float, element: str | None) -> float:
@@ -684,6 +696,49 @@ class Mind:
         return groups >= 2
 
     # ── Species powers ───────────────────────────────────────────────────────────
+
+    def _score_switch(self, option: Option) -> float:
+        """An Origin's traversal form, from level 2: worth what it would let it reach that it can't
+        now (a Runner's speed, a Flyer over hazards...). From level 4 also how the form's affinities,
+        which it takes on as the turn ends, would take the elements opponents have been hitting with."""
+        if not self.knows("terrain"):
+            return 0.0
+        score = 0.0
+        if self.tactics and self.me.attacks_remaining > 0:
+            now = self._reach_value()
+            with self._in_form(option.traversal):
+                score += self._reach_value() - now
+        species = self.me.species_data
+        if self.knows("abilities") and species and species.takes_traversal_affinities:
+            score += _FORM_AFFINITY_WEIGHT * (self._incoming(self.me.traversal_form) - self._incoming(option.traversal))
+        return score
+
+    def _reach_value(self) -> float:
+        """The best it could do from wherever it can get to this turn, standing still included."""
+        best = self._best_plan_from(self.battle.position_of(self.me))
+        for tile, route in self.battle.reachable_routes(self.me).items():
+            best = max(best, _MOVE_DISCOUNT * self._best_plan_from(tile) - _HAZARD_WEIGHT * route.hazards)
+        return best
+
+    @contextmanager
+    def _in_form(self, name: str | None):
+        """Look at the battle as if it were in that traversal form, without saving or switching."""
+        was = self.me.traversal_form
+        object.__setattr__(self.me, "traversal_form", name)
+        try:
+            yield
+        finally:
+            object.__setattr__(self.me, "traversal_form", was)
+
+    def _incoming(self, form_name: str | None) -> float:
+        """How hard the elements opponents have been seen using would hit it in that traversal form
+        (1.0 = normal), on average. 1.0 too if none have been seen."""
+        used = {e for foe in self.foes for e in self.battle.knowledge.elements_used.get(foe, ())}
+        if not used:
+            return 1.0
+        form = next((f for f in self.me.traversal_forms if f.name == form_name), None)
+        affinities = form.affinities if form is not None else self.me.element_affinities
+        return sum(_AFFINITY_FACTOR[affinities.get(e, "normal")] for e in used) / len(used)
 
     def _score_control(self, option: Option) -> float:
         """Taking someone over: worth the threat it removes, times the odds of the Charisma roll,

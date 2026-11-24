@@ -314,11 +314,12 @@ Ailments are negative effects that can be inflicted by Actions or Items. They la
 There are no classes — what a character can do comes from their **primary species**. A **secondary species** is optional (cross-species children exist) and is lineage only; it never changes your abilities.
 
 - **Elements vs. forms.** Each species can only know so many **elements**; **forms** are the weapons/attacks you imbue with them.
-- **Human** — no innate magic. Learns weapon forms and elements.
-- **Dragonborn** — knows every element. While you're using an element, you take on that element's strengths and weaknesses (your active element is the last one you imbued, until you imbue a different one).
-- **Necrowitch** — pulls weapons from their back, from a fixed list. You can carry one weapon for every 25 Strength, up to 8. Always cross-species: you must have a secondary species.
-- **Origin** — switches between the forms of magic they have mastered. **Battle** forms are used like attack forms but always use exactly one attack. **Traversal** forms are for moving around the map, not for fighting; you can change which one you're in once per turn, for free.
-- **Puppeteer** — spend a **full action** (ends your turn) and action points (the cost depends on the target) to take over an opponent's next turn — but first you must succeed a **Charisma roll** (d20 + your Charisma bonus) of at least that target's **puppet difficulty**. The cost and your turn are spent even if you fail. You play that turn, rolling for them: they act for **your** side that turn. Some things can't be controlled.
+- **Weapons** are every medieval weapon type (nothing with gunpowder; whips are chain), plus **bare hands**.
+- **Human** — no innate magic. Learns weapons and elements.
+- **Dragonborn** — knows every element, and has one attack form per element (range 10, more damage up close). Using one costs no action points; it's simply that element. When your turn ends, you take on the strengths and weaknesses of the last element you used that turn, until a later turn ends on a different one.
+- **Necrowitch** — pulls weapons from their back. You can carry one weapon for every 25 Strength, up to 8 (bare hands count as one). Always cross-species: you must have a secondary species.
+- **Origin** — has one attack (range 10; it looks different with each element you imbue) that works in any traversal form. **Traversal** forms are for moving around the map, not for fighting: you're in at most one at a time and can change once per turn, for free. A **runner** moves faster; a **flyer** isn't slowed or hurt by difficult or dangerous ground and can fly over void; a **digger** passes under other characters and dangerous ground; a **swimmer** swims and breathes underwater; a **light** form is a constant source of light. When your turn ends, you take on the strengths and weaknesses of the traversal form you're in.
+- **Puppeteer** — fights with weapons or bare hands, but mainly: spend a **full action** (ends your turn) and action points (the cost depends on the target) to take over an opponent's next turn — but first you must succeed a **Charisma roll** (d20 + your Charisma bonus) of at least that target's **puppet difficulty**. The cost and your turn are spent even if you fail. You play that turn, rolling for them: they act for **your** side that turn. Some things can't be controlled.
 - **Skinwalker** — gains a shapeshift form from something they kill, one form per species.
 
 ---

@@ -15,7 +15,7 @@ import desktop.state as state
 from core.constants import ALL_SKILLS, SKILL_ABILITIES
 from core.i18n import t
 from core.models import CHARACTER_TYPES
-from core.attack_forms import available_forms
+from core.attack_forms import available_forms, innate_forms
 from core.species import DEFAULT_CONTROL_COST, DEFAULT_PUPPET_DIFFICULTY, KNOWABLE_ELEMENTS, find_species
 from desktop.cpu_level_picker import cpu_level_picker
 from desktop.species_ui import OTHER, chip, form_tooltip, hint, lore_block, primary_options, secondary_options
@@ -166,8 +166,12 @@ def character_creator_view() -> None:
 
                         chip(element, active=element in form["known_elements"], on_click=toggle)
 
+            innate = innate_forms(primary.name) if primary else []
+            if innate or (primary and primary.form_pool):
+                _section_label("WEAPON FORMS" if primary.form_pool == "weapons" else "FORMS")
+            if innate:
+                hint(f"Every {primary.name} always has: {', '.join(f.name for f in innate)}.")
             if primary and primary.form_pool:
-                _section_label("FORMS" if primary.form_pool != "weapons" else "WEAPON FORMS")
                 limit = primary.max_forms(form["strength"]) if primary.max_forms else None
                 hint(
                     (f"A {primary.name} with {form['strength']} strength can have {limit} "

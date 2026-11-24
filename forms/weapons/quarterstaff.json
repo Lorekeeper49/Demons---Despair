@@ -1,0 +1,7 @@
+{
+    "name": "Quarterstaff",
+    "description": "A long wooden staff.",
+    "range": 1,
+    "bonus": 0,
+    "damage_multiplier": 1.0
+}
