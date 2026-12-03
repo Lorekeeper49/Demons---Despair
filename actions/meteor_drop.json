@@ -1,0 +1,24 @@
+{
+    "name": "Meteor Drop",
+    "description": "Comes down burning on up to three. Needs Flyer form; ends in Runner form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 8,
+    "targets": 3,
+    "range": 2,
+    "damage_multiplier": 2.0,
+    "available_elements": [
+        "FIRE",
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "BURN",
+            50,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Origin Flyer",
+    "end_form": "Origin Runner"
+}

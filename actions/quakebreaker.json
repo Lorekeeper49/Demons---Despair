@@ -1,0 +1,22 @@
+{
+    "name": "Quakebreaker",
+    "description": "Shakes the ground under up to four foes. Needs Digger form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 8,
+    "targets": 4,
+    "range": 3,
+    "damage_multiplier": 1.8,
+    "available_elements": [
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "PRONE",
+            50,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Origin Digger"
+}

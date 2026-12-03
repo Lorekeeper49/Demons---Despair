@@ -1,0 +1,14 @@
+{
+    "name": "Maul",
+    "description": "Three savage blows.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 4,
+    "hits": 3,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "GROUND",
+        "DARK"
+    ]
+}

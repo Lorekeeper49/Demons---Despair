@@ -1,0 +1,22 @@
+{
+    "name": "Howl",
+    "description": "Up to three foes can't look away.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 4,
+    "targets": 3,
+    "range": 5,
+    "damage_multiplier": 0.2,
+    "available_elements": [
+        "PSYCHIC",
+        "WIND"
+    ],
+    "inflict_ailments": [
+        [
+            "TAUNTED",
+            70,
+            "ALL"
+        ]
+    ]
+}

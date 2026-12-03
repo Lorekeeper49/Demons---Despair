@@ -1,0 +1,21 @@
+{
+    "name": "Command: Look at Me",
+    "description": "Two foes can't look away from you.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 3,
+    "targets": 2,
+    "range": 6,
+    "damage_multiplier": 0.2,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "TAUNTED",
+            90,
+            "ALL"
+        ]
+    ]
+}

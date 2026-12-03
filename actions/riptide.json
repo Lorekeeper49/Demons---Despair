@@ -1,0 +1,15 @@
+{
+    "name": "Riptide",
+    "description": "A pulling current. Ends in Swimmer form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 3,
+    "range": 5,
+    "damage_multiplier": 1.3,
+    "available_elements": [
+        "WATER",
+        "ICE"
+    ],
+    "end_form": "Origin Swimmer"
+}

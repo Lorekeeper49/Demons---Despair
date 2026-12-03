@@ -1,0 +1,14 @@
+{
+    "name": "Death's Door",
+    "description": "Opens the door, and pushes.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 12,
+    "attacks": 2,
+    "range": 4,
+    "damage_multiplier": 5.0,
+    "available_elements": [
+        "DARK"
+    ]
+}

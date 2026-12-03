@@ -1,0 +1,14 @@
+{
+    "name": "Take Wing",
+    "description": "A strike, then up as an Eagle.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 3,
+    "range": 4,
+    "damage_multiplier": 1.2,
+    "available_elements": [
+        "WIND"
+    ],
+    "end_form": "Eagle"
+}

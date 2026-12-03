@@ -1,0 +1,23 @@
+{
+    "name": "Frost Edge",
+    "description": "Two chilling cuts; the second may freeze it solid.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 5,
+    "hits": 2,
+    "damage_multiplier": 1.2,
+    "available_elements": [
+        "ICE",
+        "WATER"
+    ],
+    "inflict_ailments": [
+        [
+            "FROZEN",
+            30,
+            [
+                1
+            ]
+        ]
+    ]
+}

@@ -1,0 +1,21 @@
+{
+    "name": "Chains of the Grave",
+    "description": "Hands from below hold it in place.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 3,
+    "range": 5,
+    "damage_multiplier": 0.8,
+    "available_elements": [
+        "DARK",
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "LOCKED",
+            80,
+            "ALL"
+        ]
+    ]
+}

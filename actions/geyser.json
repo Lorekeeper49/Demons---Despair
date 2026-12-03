@@ -1,0 +1,22 @@
+{
+    "name": "Geyser",
+    "description": "A blast from below that may knock it over. Ends in Swimmer form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 4,
+    "range": 6,
+    "damage_multiplier": 1.6,
+    "available_elements": [
+        "WATER",
+        "FIRE"
+    ],
+    "inflict_ailments": [
+        [
+            "PRONE",
+            40,
+            "ALL"
+        ]
+    ],
+    "end_form": "Origin Swimmer"
+}

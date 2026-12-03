@@ -1,0 +1,16 @@
+{
+    "name": "Blade Dance",
+    "description": "Four cuts on each of two foes.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 7,
+    "hits": 4,
+    "targets": 2,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "WIND",
+        "LIGHT",
+        "DARK"
+    ]
+}

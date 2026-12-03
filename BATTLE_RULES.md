@@ -538,12 +538,32 @@ Actions are the special moves beyond a plain weapon attack:
 | `attacks` | Attacks-for-the-turn required to use it. At least 1. |
 | `targets` | Number of targets you may choose. |
 | `range` | Tiles the action can reach, checked the same way an `AttackForm`'s is. |
-| `available_elements` | Elements this action can be imbued with. |
+| `available_elements` | The elements its hits can have: at least one, never `BASIC` (`core.actions.check_action_elements`; constructing one that breaks this is a `ValueError`, while an old save keeps loading with BASIC dropped, and an Action left with none is refused in battle as `no_element`). |
 | `inflict_ailments` | Optional list of `(ailment, chance, hits)` — `hits` is either a list of which of the action's hits can apply the ailment, or `ALL`. |
 | `cure_ailments` | Optional list of ailment names the action cures: every copy of them comes off a target if at least one of the action's hits lands on that target, whichever side it's on. A complete miss cures nothing. |
 | `self_move` | Optional `(distance, direction)` forcing the user to move as part of using the action. |
 | `target_move` | Optional `(distance, direction)` forcing each hit target to move. |
-| `can_equip` | Optional list of species that can equip the action; empty means every species can. |
+| `can_equip` | Optional list of species that can equip the action; empty means every species can. The ready-made pool (`actions/*.json`, at least 25 per species, each for one species) is learned with `DemonCharacter.learn_action`. |
+| `requires_form` | Optional form the user must be in (`Battle.current_form_of`), else `wrong_form`. |
+| `end_form` | Optional form the user is in once it's done; `None` = no change. |
+
+**Elements per hit.** `use_action(..., elements=[...])` gives each hit its own element (one per
+hit, each from `available_elements`); `element=` gives every hit the same one; neither means the
+first available. The cost is `Action.cost_with(elements)`: `cost`, plus 1 for each *different*
+element past the first (`Action.extra_cost`). The first element is free: there's no imbuing cost
+for an Action. A Dragonborn's `element_used` is the last hit's element. The CPU only uses one
+element for all of an Action's hits.
+
+**Forms.** `Battle.current_form_of` is an Origin's `traversal_form`, a Skinwalker's `shapeshift`
+(by canonical name) or a Dragonborn's element form, which is the form of `element_used` this turn,
+else of `active_element`. Anyone else has none, so an Action that names a form is always refused
+for them. `requires_form` is checked in `action_refusal`. An `end_form` must be one the user has
+(`unknown_form`), and on the map a Skinwalker's body must fit and a flyer leaving flight must have
+somewhere to land (`no_room`). After the hits, the pushes and `self_move`, `_apply_end_form` puts the
+user in it: an Origin's traversal form (it may fall), a Skinwalker's shapeshift (moved to fit like
+`switch_shapeshift`; if its own `self_move` left no room, it stays as it is), or a Dragonborn's
+`element_used`. It doesn't count as the turn's free switch; the turn ends anyway. So a switch then
+an Action is two form changes in one turn. `_settle_affinities` then takes the affinities from it.
 
 Every hit of a multi-hit action is resolved exactly like its own attack — its own d20 roll,
 its own d100 roll, same hit/miss/crit rules — with one exception: a missed action-hit does

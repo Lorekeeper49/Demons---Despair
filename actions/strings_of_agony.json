@@ -1,0 +1,17 @@
+{
+    "name": "Strings of Agony",
+    "description": "Four tugs, each in any of four elements.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 5,
+    "hits": 4,
+    "range": 4,
+    "damage_multiplier": 0.9,
+    "available_elements": [
+        "DARK",
+        "ELECTRIC",
+        "FIRE",
+        "ICE"
+    ]
+}

@@ -1,0 +1,22 @@
+{
+    "name": "Stage Fright",
+    "description": "Up to three freeze up and leave themselves open.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 6,
+    "targets": 3,
+    "range": 5,
+    "damage_multiplier": 0.4,
+    "available_elements": [
+        "PSYCHIC",
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "GROWING_WEAKNESS",
+            30,
+            "ALL"
+        ]
+    ]
+}

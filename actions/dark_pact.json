@@ -1,0 +1,24 @@
+{
+    "name": "Dark Pact",
+    "description": "An ally heals, and keeps healing, at a price never mentioned.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 4,
+    "range": 4,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 1.8,
+    "available_elements": [
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "REGENERATION",
+            100,
+            "ALL"
+        ]
+    ],
+    "cure_ailments": [
+        "FORGETFULNESS"
+    ]
+}

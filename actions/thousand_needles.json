@@ -1,0 +1,15 @@
+{
+    "name": "Thousand Needles",
+    "description": "Eight needles of ice and shadow.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 5,
+    "hits": 8,
+    "range": 5,
+    "damage_multiplier": 0.4,
+    "available_elements": [
+        "ICE",
+        "DARK"
+    ]
+}

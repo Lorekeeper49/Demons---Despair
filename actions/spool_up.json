@@ -1,0 +1,23 @@
+{
+    "name": "Spool Up",
+    "description": "Two allies heal and keep healing.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 4,
+    "targets": 2,
+    "range": 4,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 1.0,
+    "available_elements": [
+        "LIGHT",
+        "WATER"
+    ],
+    "inflict_ailments": [
+        [
+            "REGENERATION",
+            100,
+            "ALL"
+        ]
+    ]
+}

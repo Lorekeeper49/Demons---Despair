@@ -1,0 +1,22 @@
+{
+    "name": "Radiant Flare",
+    "description": "A flash that leaves up to three foes forgetful. Needs Light form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 5,
+    "targets": 3,
+    "range": 6,
+    "damage_multiplier": 1.2,
+    "available_elements": [
+        "LIGHT"
+    ],
+    "inflict_ailments": [
+        [
+            "FORGETFULNESS",
+            30,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Origin Light"
+}

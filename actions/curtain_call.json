@@ -1,0 +1,15 @@
+{
+    "name": "Curtain Call",
+    "description": "Down comes the curtain on up to four.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 9,
+    "targets": 4,
+    "range": 5,
+    "damage_multiplier": 2.0,
+    "available_elements": [
+        "DARK",
+        "LIGHT"
+    ]
+}

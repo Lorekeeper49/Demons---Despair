@@ -1,0 +1,22 @@
+{
+    "name": "Elemental Tempest",
+    "description": "Nine blasts, each in any element.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 7,
+    "hits": 9,
+    "range": 10,
+    "damage_multiplier": 0.6,
+    "available_elements": [
+        "FIRE",
+        "ICE",
+        "WATER",
+        "ELECTRIC",
+        "WIND",
+        "GROUND",
+        "LIGHT",
+        "DARK",
+        "PSYCHIC"
+    ]
+}

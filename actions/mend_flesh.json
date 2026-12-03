@@ -1,0 +1,18 @@
+{
+    "name": "Mend Flesh",
+    "description": "Stitches an ally back together and draws out burns and poison.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 4,
+    "range": 3,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 2.5,
+    "available_elements": [
+        "WATER"
+    ],
+    "cure_ailments": [
+        "POISON",
+        "BURN"
+    ]
+}

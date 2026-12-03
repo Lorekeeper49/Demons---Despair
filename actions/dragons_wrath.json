@@ -1,0 +1,16 @@
+{
+    "name": "Dragon's Wrath",
+    "description": "Everything a dragon has.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 12,
+    "attacks": 2,
+    "range": 3,
+    "damage_multiplier": 5.0,
+    "available_elements": [
+        "FIRE",
+        "DARK",
+        "ELECTRIC"
+    ]
+}

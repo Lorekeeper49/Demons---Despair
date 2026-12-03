@@ -1,0 +1,20 @@
+{
+    "name": "Constrict",
+    "description": "Coils around it. Needs the Anaconda form.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 4,
+    "damage_multiplier": 1.2,
+    "available_elements": [
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "LOCKED",
+            90,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Anaconda"
+}

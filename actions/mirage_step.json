@@ -1,0 +1,22 @@
+{
+    "name": "Mirage Step",
+    "description": "A dazzling feint. Ends in Light form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 3,
+    "range": 4,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "PSYCHIC",
+        "LIGHT"
+    ],
+    "inflict_ailments": [
+        [
+            "FORGETFULNESS",
+            40,
+            "ALL"
+        ]
+    ],
+    "end_form": "Origin Light"
+}

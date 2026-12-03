@@ -1,0 +1,22 @@
+{
+    "name": "Shadow Coil",
+    "description": "A coil of shadow that may put it to sleep. Ends in the dark form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 4,
+    "range": 4,
+    "damage_multiplier": 1.4,
+    "available_elements": [
+        "DARK",
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "SLEEP",
+            35,
+            "ALL"
+        ]
+    ],
+    "end_form": "Dragon Dark"
+}

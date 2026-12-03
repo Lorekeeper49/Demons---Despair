@@ -1,0 +1,22 @@
+{
+    "name": "Battle Hymn",
+    "description": "A marching song that keeps up to four allies healing.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 5,
+    "targets": 4,
+    "range": 5,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 0.8,
+    "available_elements": [
+        "LIGHT"
+    ],
+    "inflict_ailments": [
+        [
+            "REGENERATION",
+            100,
+            "ALL"
+        ]
+    ]
+}

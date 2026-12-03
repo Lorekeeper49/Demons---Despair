@@ -1,0 +1,18 @@
+{
+    "name": "Graveyard Gale",
+    "description": "A cold wind that blows up to three foes back.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 5,
+    "targets": 3,
+    "range": 6,
+    "damage_multiplier": 1.1,
+    "available_elements": [
+        "WIND"
+    ],
+    "target_move": [
+        2,
+        "forward"
+    ]
+}

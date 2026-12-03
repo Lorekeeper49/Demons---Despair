@@ -1,0 +1,14 @@
+{
+    "name": "Black Moon",
+    "description": "A dark moon over up to four foes.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 8,
+    "targets": 4,
+    "range": 6,
+    "damage_multiplier": 1.4,
+    "available_elements": [
+        "DARK"
+    ]
+}

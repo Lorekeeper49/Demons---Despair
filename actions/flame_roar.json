@@ -1,0 +1,22 @@
+{
+    "name": "Flame Roar",
+    "description": "Fire on two foes. Ends in the fire form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 5,
+    "targets": 2,
+    "range": 6,
+    "damage_multiplier": 1.8,
+    "available_elements": [
+        "FIRE"
+    ],
+    "inflict_ailments": [
+        [
+            "BURN",
+            40,
+            "ALL"
+        ]
+    ],
+    "end_form": "Dragon Fire"
+}

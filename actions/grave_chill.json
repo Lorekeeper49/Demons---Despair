@@ -1,0 +1,20 @@
+{
+    "name": "Grave Chill",
+    "description": "The cold of the grave, which may freeze it.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 4,
+    "range": 5,
+    "damage_multiplier": 1.4,
+    "available_elements": [
+        "ICE"
+    ],
+    "inflict_ailments": [
+        [
+            "FROZEN",
+            30,
+            "ALL"
+        ]
+    ]
+}

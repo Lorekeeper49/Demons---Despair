@@ -1,0 +1,13 @@
+{
+    "name": "Bone Spear",
+    "description": "A spear of bone torn from the ground.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 4,
+    "range": 7,
+    "damage_multiplier": 2.0,
+    "available_elements": [
+        "GROUND"
+    ]
+}

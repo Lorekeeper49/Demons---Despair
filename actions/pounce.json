@@ -1,0 +1,14 @@
+{
+    "name": "Pounce",
+    "description": "A leap onto it from two tiles away.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 3,
+    "range": 2,
+    "damage_multiplier": 1.6,
+    "available_elements": [
+        "WIND",
+        "GROUND"
+    ]
+}

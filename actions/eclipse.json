@@ -1,0 +1,16 @@
+{
+    "name": "Eclipse",
+    "description": "Light swallowed by dark. Needs the light form; ends in the dark form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 7,
+    "range": 6,
+    "damage_multiplier": 3.0,
+    "available_elements": [
+        "LIGHT",
+        "DARK"
+    ],
+    "requires_form": "Dragon Light",
+    "end_form": "Dragon Dark"
+}

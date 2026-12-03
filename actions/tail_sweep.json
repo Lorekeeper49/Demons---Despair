@@ -1,0 +1,21 @@
+{
+    "name": "Tail Sweep",
+    "description": "Sweeps the legs of up to three nearby.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 4,
+    "targets": 3,
+    "damage_multiplier": 1.2,
+    "available_elements": [
+        "WIND",
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "PRONE",
+            40,
+            "ALL"
+        ]
+    ]
+}

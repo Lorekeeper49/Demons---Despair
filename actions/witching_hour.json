@@ -1,0 +1,19 @@
+{
+    "name": "Witching Hour",
+    "description": "Six hexes, each in any element.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 6,
+    "hits": 6,
+    "range": 6,
+    "damage_multiplier": 0.7,
+    "available_elements": [
+        "DARK",
+        "PSYCHIC",
+        "ICE",
+        "FIRE",
+        "ELECTRIC",
+        "WIND"
+    ]
+}

@@ -1,0 +1,19 @@
+{
+    "name": "Thunderclap Strike",
+    "description": "A charged blow that may paralyze.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 5,
+    "damage_multiplier": 2.0,
+    "available_elements": [
+        "ELECTRIC"
+    ],
+    "inflict_ailments": [
+        [
+            "PARALYSIS",
+            35,
+            "ALL"
+        ]
+    ]
+}

@@ -1,0 +1,17 @@
+{
+    "name": "Lightning Rod",
+    "description": "Three bolts. Needs the electric form; ends in the light form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 5,
+    "hits": 3,
+    "range": 6,
+    "damage_multiplier": 1.2,
+    "available_elements": [
+        "ELECTRIC",
+        "LIGHT"
+    ],
+    "requires_form": "Dragon Electric",
+    "end_form": "Dragon Light"
+}

@@ -1,0 +1,16 @@
+{
+    "name": "Grand Finale",
+    "description": "The show's last act.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 12,
+    "attacks": 2,
+    "range": 4,
+    "damage_multiplier": 5.0,
+    "available_elements": [
+        "DARK",
+        "PSYCHIC",
+        "FIRE"
+    ]
+}

@@ -1,0 +1,23 @@
+{
+    "name": "Echo Shriek",
+    "description": "A shriek that scrambles up to four. Needs the Bat form.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 5,
+    "targets": 4,
+    "range": 4,
+    "damage_multiplier": 0.6,
+    "available_elements": [
+        "PSYCHIC",
+        "WIND"
+    ],
+    "inflict_ailments": [
+        [
+            "FORGETFULNESS",
+            35,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Bat"
+}

@@ -1,0 +1,21 @@
+{
+    "name": "Blood Moon Frenzy",
+    "description": "Drives an ally into a rage.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 3,
+    "range": 5,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 0.6,
+    "available_elements": [
+        "FIRE"
+    ],
+    "inflict_ailments": [
+        [
+            "ENRAGED",
+            100,
+            "ALL"
+        ]
+    ]
+}

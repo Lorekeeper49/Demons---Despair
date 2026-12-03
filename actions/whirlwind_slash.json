@@ -1,0 +1,13 @@
+{
+    "name": "Whirlwind Slash",
+    "description": "A spinning cut through everyone close by.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 4,
+    "targets": 3,
+    "damage_multiplier": 1.2,
+    "available_elements": [
+        "WIND"
+    ]
+}

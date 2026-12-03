@@ -1,0 +1,28 @@
+{
+    "name": "Rebirth Flame",
+    "description": "Up to three allies rise from the ashes. Needs the Phoenix form.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 8,
+    "targets": 3,
+    "range": 5,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 2.5,
+    "available_elements": [
+        "FIRE",
+        "LIGHT"
+    ],
+    "inflict_ailments": [
+        [
+            "REGENERATION",
+            100,
+            "ALL"
+        ]
+    ],
+    "cure_ailments": [
+        "FROZEN",
+        "POISON"
+    ],
+    "requires_form": "Phoenix"
+}

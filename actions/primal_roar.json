@@ -1,0 +1,21 @@
+{
+    "name": "Primal Roar",
+    "description": "Up to four foes cower to the ground.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 4,
+    "targets": 4,
+    "range": 4,
+    "damage_multiplier": 0.5,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "PRONE",
+            30,
+            "ALL"
+        ]
+    ]
+}

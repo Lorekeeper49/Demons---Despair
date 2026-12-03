@@ -1,0 +1,19 @@
+{
+    "name": "Mend the Doll",
+    "description": "Stitches an ally up and frees them to move and act.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 4,
+    "range": 4,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 2.2,
+    "available_elements": [
+        "LIGHT"
+    ],
+    "cure_ailments": [
+        "PRONE",
+        "LOCKED",
+        "PARALYSIS"
+    ]
+}

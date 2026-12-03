@@ -1,0 +1,27 @@
+{
+    "name": "Ink Cloud",
+    "description": "Ink over up to three, then away. Needs the Octopus form.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 4,
+    "targets": 3,
+    "range": 3,
+    "damage_multiplier": 0.3,
+    "available_elements": [
+        "WATER",
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "FORGETFULNESS",
+            50,
+            "ALL"
+        ]
+    ],
+    "self_move": [
+        2,
+        "back"
+    ],
+    "requires_form": "Octopus"
+}

@@ -1,0 +1,21 @@
+{
+    "name": "Hexing Gaze",
+    "description": "A look that leaves it open to every blow.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 4,
+    "range": 6,
+    "damage_multiplier": 0.5,
+    "available_elements": [
+        "PSYCHIC",
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "GROWING_WEAKNESS",
+            50,
+            "ALL"
+        ]
+    ]
+}

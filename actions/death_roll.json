@@ -1,0 +1,21 @@
+{
+    "name": "Death Roll",
+    "description": "Drags it under and rolls. Needs the Crocodile form.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 9,
+    "damage_multiplier": 4.0,
+    "available_elements": [
+        "WATER",
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "LOCKED",
+            80,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Crocodile"
+}

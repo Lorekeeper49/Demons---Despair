@@ -1,0 +1,16 @@
+{
+    "name": "Thermal Shock",
+    "description": "Fire, then ice. Needs the fire form; ends in the ice form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 5,
+    "hits": 2,
+    "damage_multiplier": 1.8,
+    "available_elements": [
+        "FIRE",
+        "ICE"
+    ],
+    "requires_form": "Dragon Fire",
+    "end_form": "Dragon Ice"
+}

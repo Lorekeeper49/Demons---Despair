@@ -1,0 +1,22 @@
+{
+    "name": "Solar Burst",
+    "description": "The light all at once. Needs Light form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 8,
+    "range": 6,
+    "damage_multiplier": 3.5,
+    "available_elements": [
+        "LIGHT",
+        "FIRE"
+    ],
+    "inflict_ailments": [
+        [
+            "BURN",
+            30,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Origin Light"
+}

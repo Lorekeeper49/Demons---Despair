@@ -1,0 +1,21 @@
+{
+    "name": "Burning Thread",
+    "description": "Two lashes of burning thread.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 4,
+    "hits": 2,
+    "range": 4,
+    "damage_multiplier": 1.1,
+    "available_elements": [
+        "FIRE"
+    ],
+    "inflict_ailments": [
+        [
+            "BURN",
+            50,
+            "ALL"
+        ]
+    ]
+}

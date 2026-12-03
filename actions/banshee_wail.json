@@ -1,0 +1,22 @@
+{
+    "name": "Banshee Wail",
+    "description": "A scream that may paralyze up to four.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 6,
+    "targets": 4,
+    "range": 3,
+    "damage_multiplier": 0.9,
+    "available_elements": [
+        "WIND",
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "PARALYSIS",
+            25,
+            "ALL"
+        ]
+    ]
+}

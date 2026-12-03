@@ -1,0 +1,16 @@
+{
+    "name": "Draconic Pulse",
+    "description": "A pulse that reaches up to four foes anywhere.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 5,
+    "targets": 4,
+    "range": 10,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "WIND",
+        "PSYCHIC",
+        "LIGHT"
+    ]
+}

@@ -1,0 +1,22 @@
+{
+    "name": "Mind Roar",
+    "description": "A roar inside the head of up to three. Ends in the psychic form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 4,
+    "targets": 3,
+    "range": 5,
+    "damage_multiplier": 0.8,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "TAUNTED",
+            60,
+            "ALL"
+        ]
+    ],
+    "end_form": "Dragon Psychic"
+}

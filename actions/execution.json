@@ -1,0 +1,13 @@
+{
+    "name": "Execution",
+    "description": "One blow meant to end it.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 12,
+    "attacks": 2,
+    "damage_multiplier": 5.0,
+    "available_elements": [
+        "DARK"
+    ]
+}

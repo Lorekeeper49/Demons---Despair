@@ -1,0 +1,20 @@
+{
+    "name": "Thousand Threads",
+    "description": "Seven threads, each in any of seven elements.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 6,
+    "hits": 7,
+    "range": 4,
+    "damage_multiplier": 0.6,
+    "available_elements": [
+        "DARK",
+        "PSYCHIC",
+        "WIND",
+        "ELECTRIC",
+        "FIRE",
+        "ICE",
+        "LIGHT"
+    ]
+}

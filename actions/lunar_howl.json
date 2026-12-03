@@ -1,0 +1,23 @@
+{
+    "name": "Lunar Howl",
+    "description": "Up to four allies go wild. Needs the Wolf form.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 4,
+    "targets": 4,
+    "range": 6,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 0.5,
+    "available_elements": [
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "ENRAGED",
+            100,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Wolf"
+}

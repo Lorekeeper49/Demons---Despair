@@ -1185,9 +1185,115 @@ class Battle:
         self._maybe_end_turn(user)
         return result
 
+    # ── Forms an Action needs or leaves you in (see BATTLE_RULES.md's "Actions") ────
+
+    def current_form_of(self, character: DemonCharacter) -> str | None:
+        """The form it's in, by the name an Action's requires_form/end_form uses: an Origin's traversal
+        form, a Skinwalker's shapeshift, or a Dragonborn's element form (the element it has used this
+        turn, otherwise the one it took on last). None for anyone else, or when it's in none."""
+        species = character.species_data
+        if species is None:
+            return None
+        if species.takes_traversal_affinities:
+            return character.traversal_form
+        if species.collects_shapeshifts:
+            return character.shapeshift
+        if species.takes_active_element:
+            form = self._element_form(character, self._combatant_for(character).element_used or character.active_element)
+            return form.name if form else None
+        return None
+
+    @staticmethod
+    def _element_form(character: DemonCharacter, element: str | None) -> AttackForm | None:
+        """A Dragonborn's form of that element."""
+        return next((f for f in character.known_forms if element is not None and f.element == element), None)
+
+    def _is_in_form(self, character: DemonCharacter, name: str) -> bool:
+        current = self.current_form_of(character)
+        species = character.species_data
+        if species and species.collects_shapeshifts:  # shapeshifts go by canonical name (aliases, any case)
+            return current is not None and current == canonical_shapeshift(name)
+        return current == name
+
+    def _end_form_refusal(self, user: DemonCharacter, name: str) -> str | None:
+        """Why `user` couldn't end an Action in the form `name`: it doesn't have that form, or (on the
+        map) the body wouldn't fit / it would fall with nowhere to land. None if it could."""
+        species = user.species_data
+        if species and species.takes_traversal_affinities:
+            form = next((f for f in user.traversal_forms if f.name == name), None)
+            if form is None:
+                return "unknown_form"
+            if name != user.traversal_form and self._would_fall(user, form.movement) and self._landing_spot(user) is None:
+                return "no_room"
+            return None
+        if species and species.collects_shapeshifts:
+            key = canonical_shapeshift(name)
+            if key not in user.shapeshift_forms or key not in SHAPESHIFT_POOL:
+                return "unknown_form"
+            if key == user.shapeshift or self.battle_type is not BattleType.TACTICS:
+                return None
+            spot = self._room_for(user, key)
+            if spot is None:
+                return "no_room"
+            if self._would_fall(user, SHAPESHIFT_POOL[key].movement) \
+                    and self._landing_spot(user, near=spot, size=self._size_named(key)) is None:
+                return "no_room"
+            return None
+        if species and species.takes_active_element:
+            return None if any(f.name == name and f.element for f in user.known_forms) else "unknown_form"
+        return "unknown_form"  # nobody else has a form to be in
+
+    def _apply_end_form(self, user: DemonCharacter, name: str) -> None:
+        """Put `user` in the form an Action ends in (checked beforehand by _end_form_refusal; the
+        Action's own self_move can still leave a bigger body without room, and then it stays as it is)."""
+        species = user.species_data
+        if species and species.takes_traversal_affinities:
+            if user.traversal_form != name:
+                user.set_traversal_form(name)
+                self.log.append(f"{self._name(user)} ends in {name}.")
+                self._fall_if_grounded(user)
+        elif species and species.collects_shapeshifts:
+            key = canonical_shapeshift(name)
+            if key == user.shapeshift:
+                return
+            if self.battle_type is BattleType.TACTICS:
+                spot = self._room_for(user, key)
+                if spot is None:
+                    self.log.append(f"{self._name(user)} has no room to turn into {with_article(key)}.")
+                    return
+                self._combatant_for(user).position = spot
+            user.set_shapeshift(key)
+            self.log.append(f"{self._name(user)} ends as {with_article(key)}.")
+            self._fall_if_grounded(user)
+        elif species and species.takes_active_element:
+            form = next(f for f in user.known_forms if f.name == name)
+            self._combatant_for(user).element_used = form.element
+            self.log.append(f"{self._name(user)} ends in {name}.")
+
+    @staticmethod
+    def action_elements(action: Action, element: str | None = None, elements: list[str] | None = None) -> list[str] | None:
+        """The element of each of the Action's hits: `elements` (one per hit), or `element` for every
+        hit, or (given neither) its first available element. None if they don't fit the Action."""
+        if elements is not None:
+            elements = list(elements)
+            if len(elements) != action.hits:
+                return None
+        else:
+            element = element if element is not None else next(iter(action.available_elements), None)
+            elements = [element] * action.hits
+        if not elements or any(e not in action.available_elements for e in elements):
+            return None
+        return elements
+
+    def action_cost(self, action: Action, element: str | None = None, elements: list[str] | None = None) -> int:
+        """Action points it costs with those elements: its cost, plus 1 for each different element
+        past the first."""
+        chosen = self.action_elements(action, element, elements)
+        return action.cost_with(chosen) if chosen else action.cost
+
     def action_refusal(
         self, user: DemonCharacter, targets: list[DemonCharacter], action: Action, element: str | None = None,
-        *, ignore_range: bool = False,
+        *, elements: list[str] | None = None, ignore_range: bool = False,
     ) -> str | None:
         """Why use_action() would refuse this right now (None = it wouldn't). `ignore_range` asks
         whether it would work from somewhere else on the map."""
@@ -1199,7 +1305,14 @@ class Battle:
             return "locked"
         if user.taunted_by is not None and user.taunted_by.health > 0 and any(t is not user.taunted_by for t in targets):
             return "taunted"
-        if user.action_points < action.cost:
+        if action.requires_form is not None and not self._is_in_form(user, action.requires_form):
+            return "wrong_form"
+        if not action.available_elements:
+            return "no_element"  # an old Action from before every Action needed one
+        chosen = self.action_elements(action, element, elements)
+        if chosen is None:
+            return "unavailable_element"
+        if user.action_points < action.cost_with(chosen):
             return "no_action_points"
         if user.attacks_remaining < action.attacks:
             return "not_enough_attacks"
@@ -1207,23 +1320,27 @@ class Battle:
             return "invalid_target_count"
         if not ignore_range and not self._in_range_action(user, targets, action):
             return "out_of_range"
-        if element is not None and element not in action.available_elements:
-            return "unavailable_element"
+        if action.end_form is not None:
+            return self._end_form_refusal(user, action.end_form)
         return None
 
     async def use_action(
-        self, user: DemonCharacter, targets: list[DemonCharacter], action: Action, *, element: str | None = None
+        self, user: DemonCharacter, targets: list[DemonCharacter], action: Action, *,
+        element: str | None = None, elements: list[str] | None = None,
     ) -> MultiHitOutcome:
-        refusal = self.action_refusal(user, targets, action, element)
+        """Every target takes each of its hits; hit i has the element elements[i] (or `element` for
+        all of them, or the Action's first element). The first element is free, each other different
+        one costs 1 more AP. Afterwards the user ends in the Action's end_form, if it has one, and the
+        turn is over. See BATTLE_RULES.md's "Actions"."""
+        refusal = self.action_refusal(user, targets, action, element, elements=elements)
         if refusal:
             return MultiHitOutcome(False, reason=refusal)
 
+        chosen = self.action_elements(action, element, elements)
         self.knowledge.saw_action(user, action, self.round)
-        user.action_points -= action.cost
+        user.action_points -= action.cost_with(chosen)
         object.__setattr__(user, "attacks_remaining", user.attacks_remaining - action.attacks)
-        if element is not None:
-            self._combatant_for(user).element_used = element
-        element = element or "BASIC"
+        self._combatant_for(user).element_used = chosen[-1]
         user_facing = self._combatant_for(user).facing
 
         results: dict[DemonCharacter, list[HitResult]] = {}
@@ -1234,7 +1351,7 @@ class Battle:
                 [d20] = await prompt_roll(20, str_bonus, self._roller(user))
                 d100 = await self._roll_d100(user)
                 result = await self._resolve_hit(
-                    user, target, action.damage_multiplier, action.heal_multiplier, d20, d100, element,
+                    user, target, action.damage_multiplier, action.heal_multiplier, d20, d100, chosen[hit_index],
                     allow_counter=False,  # only a plain weapon attack can be countered — see BATTLE_RULES.md
                     forced_movement=bool(action.target_move),  # LOCKED's technical trigger — see BATTLE_RULES.md
                     grant_meter=False,  # Actions never grant action meter — see BATTLE_RULES.md
@@ -1252,8 +1369,11 @@ class Battle:
 
         if action.self_move:
             self._apply_forced_move(user, user_facing, action.self_move)
+        if action.end_form is not None and user.health > 0:
+            self._apply_end_form(user, action.end_form)
 
-        self.next_turn()  # using an action always ends the turn
+        if self.current.character is user:  # (a fall that ended it has already moved the turn on)
+            self.next_turn()  # using an action always ends the turn
         return MultiHitOutcome(True, results=results)
 
     def _cure_on_hit(self, target: DemonCharacter, action: Action) -> None:

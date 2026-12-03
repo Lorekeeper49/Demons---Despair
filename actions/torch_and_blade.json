@@ -1,0 +1,22 @@
+{
+    "name": "Torch and Blade",
+    "description": "A cut, then a torch to the wound.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 4,
+    "hits": 2,
+    "damage_multiplier": 1.3,
+    "available_elements": [
+        "FIRE"
+    ],
+    "inflict_ailments": [
+        [
+            "BURN",
+            50,
+            [
+                1
+            ]
+        ]
+    ]
+}

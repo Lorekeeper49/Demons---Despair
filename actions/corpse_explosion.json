@@ -1,0 +1,15 @@
+{
+    "name": "Corpse Explosion",
+    "description": "Something nearby bursts.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 8,
+    "targets": 3,
+    "range": 4,
+    "damage_multiplier": 2.0,
+    "available_elements": [
+        "FIRE",
+        "DARK"
+    ]
+}

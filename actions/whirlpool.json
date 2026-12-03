@@ -1,0 +1,21 @@
+{
+    "name": "Whirlpool",
+    "description": "Holds it in place. Needs Swimmer form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 4,
+    "range": 5,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "WATER"
+    ],
+    "inflict_ailments": [
+        [
+            "LOCKED",
+            70,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Origin Swimmer"
+}

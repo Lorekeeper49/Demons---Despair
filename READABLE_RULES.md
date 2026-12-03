@@ -202,10 +202,29 @@ Actions are powerful techniques beyond a basic attack. Each Action has:
 | **Attacks**                  | How many of your`attack_limit` this Action consumes (at least 1).                |
 | **Targets**                  | How many enemies/allies you can choose.                                          |
 | **Range**                    | How far it reaches.                                                              |
-| **Available Elements**       | Which elements you can imbue this Action with (no extra AP cost—it's baked in). |
+| **Available Elements**       | Which elements its hits can have. Every Action has at least one, and **never Basic**. |
 | **Ailments**                 | Optional status effects (chance to apply, per hit).                              |
 | **Cures**                    | Optional ailments it removes. They come off a target if at least one hit lands on that target; a complete miss cures nothing. |
 | **Forced Movement**          | May push the user or target in a direction (see below).                          |
+| **Needs Form**               | Optional: the form you have to be in to use it (see "Forms" below).              |
+| **Ends In Form**             | Optional: the form you're in once it's done (see "Forms" below).                 |
+| **Species**                  | Which species can learn it. There are at least 25 for every species.             |
+
+### Elements on Actions
+
+Every hit of an Action has an element, and it's never Basic. You pick it when you use the Action:
+
+- **The first element you pick is free.**
+- A multi-hit Action with more than one element available lets you pick a **different element for each hit**. Each different element past the first costs **+1 AP**: picking Fire, Ice, Fire costs 1 extra and Fire, Ice, Wind costs 2 extra.
+
+### Forms
+
+Some species are always *in* a form: an Origin in a traversal form, a Dragonborn in an element form, a Skinwalker in a shapeshift.
+
+- An Action can **need a form**. You have to be in it already, for example by switching into it first.
+- An Action can **end in a form**. Once it's done, you're in that form. If it names no form, yours doesn't change. You must have that form: a Skinwalker must have collected that creature and have room for its body, and an Origin must know that traversal form.
+- That form is what your turn ends on, so its affinities are the ones you take on. A Dragonborn's Action that names no form leaves you on the element of its last hit.
+- This is how an Origin or a Dragonborn changes form twice in one turn: the free switch, then an Action that ends in another form.
 
 ### Multi-Hit Actions
 

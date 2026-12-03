@@ -1,0 +1,14 @@
+{
+    "name": "Ursine Rage",
+    "description": "A blow that ends as a Brown Bear.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 5,
+    "damage_multiplier": 2.2,
+    "available_elements": [
+        "GROUND",
+        "FIRE"
+    ],
+    "end_form": "Brown Bear"
+}

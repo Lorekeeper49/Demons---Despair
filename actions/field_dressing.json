@@ -1,0 +1,17 @@
+{
+    "name": "Field Dressing",
+    "description": "Binds an ally's wounds and treats burns and poison.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 3,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 2.0,
+    "available_elements": [
+        "WATER"
+    ],
+    "cure_ailments": [
+        "BURN",
+        "POISON"
+    ]
+}

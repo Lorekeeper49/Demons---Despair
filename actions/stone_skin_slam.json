@@ -1,0 +1,13 @@
+{
+    "name": "Stone Skin Slam",
+    "description": "A heavy slam. Ends in Digger form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 4,
+    "damage_multiplier": 1.8,
+    "available_elements": [
+        "GROUND"
+    ],
+    "end_form": "Origin Digger"
+}

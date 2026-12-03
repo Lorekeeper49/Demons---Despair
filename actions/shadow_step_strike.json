@@ -1,0 +1,17 @@
+{
+    "name": "Shadow Step Strike",
+    "description": "Strikes from the shadows and slips back.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 3,
+    "range": 2,
+    "damage_multiplier": 1.6,
+    "available_elements": [
+        "DARK"
+    ],
+    "self_move": [
+        2,
+        "back"
+    ]
+}

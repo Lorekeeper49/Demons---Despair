@@ -1,0 +1,21 @@
+{
+    "name": "Witchfire",
+    "description": "Green fire that clings.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 4,
+    "range": 6,
+    "damage_multiplier": 1.3,
+    "available_elements": [
+        "FIRE",
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "BURN",
+            60,
+            "ALL"
+        ]
+    ]
+}

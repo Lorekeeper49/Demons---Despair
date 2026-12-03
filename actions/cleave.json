@@ -1,0 +1,13 @@
+{
+    "name": "Cleave",
+    "description": "A heavy swing through two foes at once.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 6,
+    "targets": 2,
+    "damage_multiplier": 2.5,
+    "available_elements": [
+        "FIRE"
+    ]
+}

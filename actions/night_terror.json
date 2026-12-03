@@ -1,0 +1,21 @@
+{
+    "name": "Night Terror",
+    "description": "A nightmare it may not wake from.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 5,
+    "range": 6,
+    "damage_multiplier": 1.5,
+    "available_elements": [
+        "PSYCHIC",
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "SLEEP",
+            40,
+            "ALL"
+        ]
+    ]
+}

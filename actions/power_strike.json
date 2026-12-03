@@ -1,0 +1,12 @@
+{
+    "name": "Power Strike",
+    "description": "A full-strength swing with everything behind it.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 3,
+    "damage_multiplier": 2.0,
+    "available_elements": [
+        "GROUND"
+    ]
+}

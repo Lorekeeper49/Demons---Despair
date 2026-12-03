@@ -1,0 +1,21 @@
+{
+    "name": "Hunter's Mark",
+    "description": "Marks its prey: every blow on it is a critical.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 4,
+    "range": 5,
+    "damage_multiplier": 0.5,
+    "available_elements": [
+        "DARK",
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "GROWING_WEAKNESS",
+            60,
+            "ALL"
+        ]
+    ]
+}

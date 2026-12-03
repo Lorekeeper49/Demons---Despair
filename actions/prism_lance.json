@@ -1,0 +1,15 @@
+{
+    "name": "Prism Lance",
+    "description": "A focused beam.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 5,
+    "range": 10,
+    "damage_multiplier": 2.2,
+    "available_elements": [
+        "LIGHT",
+        "PSYCHIC",
+        "ELECTRIC"
+    ]
+}

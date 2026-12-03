@@ -1,0 +1,20 @@
+{
+    "name": "Garrote",
+    "description": "A string around the throat.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 7,
+    "damage_multiplier": 3.0,
+    "available_elements": [
+        "DARK",
+        "WIND"
+    ],
+    "inflict_ailments": [
+        [
+            "LOCKED",
+            50,
+            "ALL"
+        ]
+    ]
+}

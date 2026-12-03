@@ -1,0 +1,14 @@
+{
+    "name": "Soul Rend",
+    "description": "Tears at the soul itself.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 7,
+    "range": 3,
+    "damage_multiplier": 3.0,
+    "available_elements": [
+        "DARK",
+        "PSYCHIC"
+    ]
+}

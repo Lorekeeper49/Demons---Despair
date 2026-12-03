@@ -1,0 +1,20 @@
+{
+    "name": "Taunting Shout",
+    "description": "An insult nobody can ignore.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 2,
+    "range": 4,
+    "damage_multiplier": 0.3,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "TAUNTED",
+            90,
+            "ALL"
+        ]
+    ]
+}

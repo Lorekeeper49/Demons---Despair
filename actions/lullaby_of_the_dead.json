@@ -1,0 +1,21 @@
+{
+    "name": "Lullaby of the Dead",
+    "description": "A song that sends up to three to sleep.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 5,
+    "targets": 3,
+    "range": 5,
+    "damage_multiplier": 0.3,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "SLEEP",
+            60,
+            "ALL"
+        ]
+    ]
+}

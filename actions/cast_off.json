@@ -1,0 +1,16 @@
+{
+    "name": "Cast Off",
+    "description": "Flings it three tiles away.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 3,
+    "damage_multiplier": 1.5,
+    "available_elements": [
+        "WIND"
+    ],
+    "target_move": [
+        3,
+        "forward"
+    ]
+}

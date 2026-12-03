@@ -1,0 +1,19 @@
+{
+    "name": "Hamstring",
+    "description": "Cuts it down to the ground.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 3,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "ICE"
+    ],
+    "inflict_ailments": [
+        [
+            "PRONE",
+            60,
+            "ALL"
+        ]
+    ]
+}

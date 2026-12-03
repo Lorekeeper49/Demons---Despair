@@ -1,0 +1,14 @@
+{
+    "name": "Sprint Strike",
+    "description": "A hit at full speed. Ends in Runner form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 3,
+    "damage_multiplier": 1.6,
+    "available_elements": [
+        "WIND",
+        "ELECTRIC"
+    ],
+    "end_form": "Origin Runner"
+}

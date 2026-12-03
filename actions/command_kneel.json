@@ -1,0 +1,20 @@
+{
+    "name": "Command: Kneel",
+    "description": "It kneels.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 3,
+    "range": 5,
+    "damage_multiplier": 0.3,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "PRONE",
+            80,
+            "ALL"
+        ]
+    ]
+}

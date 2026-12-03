@@ -1,0 +1,18 @@
+{
+    "name": "Puppet Dance",
+    "description": "Up to three dance two tiles to the side.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 5,
+    "targets": 3,
+    "range": 4,
+    "damage_multiplier": 0.7,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "target_move": [
+        2,
+        "left"
+    ]
+}

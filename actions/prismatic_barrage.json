@@ -1,0 +1,22 @@
+{
+    "name": "Prismatic Barrage",
+    "description": "Nine breaths, each in any element. You end in the last one's affinities.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 6,
+    "hits": 9,
+    "range": 10,
+    "damage_multiplier": 0.6,
+    "available_elements": [
+        "FIRE",
+        "ICE",
+        "WATER",
+        "ELECTRIC",
+        "WIND",
+        "GROUND",
+        "LIGHT",
+        "DARK",
+        "PSYCHIC"
+    ]
+}

@@ -1,0 +1,13 @@
+{
+    "name": "Hex Bolt",
+    "description": "A bolt of plain malice.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 3,
+    "range": 6,
+    "damage_multiplier": 1.5,
+    "available_elements": [
+        "DARK"
+    ]
+}

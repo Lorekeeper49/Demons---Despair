@@ -1,0 +1,14 @@
+{
+    "name": "Talon Dive",
+    "description": "Talons first, from above. Needs the Eagle form.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 5,
+    "range": 3,
+    "damage_multiplier": 2.5,
+    "available_elements": [
+        "WIND"
+    ],
+    "requires_form": "Eagle"
+}

@@ -1,8 +1,27 @@
 import json
 from pathlib import Path
 
+from core.constants import ALL_ELEMENTS
 from core.species import can_equip_matches
 from core.validation import check_cost, repaired_cost
+
+# An Action always hits with an element, and BASIC is never one of them (see BATTLE_RULES.md's "Actions").
+ACTION_ELEMENTS = [e for e in ALL_ELEMENTS if e != "BASIC"]
+
+
+def check_action_elements(elements, what: str) -> list[str]:
+    """An Action's available_elements: at least one, each a real element other than BASIC."""
+    elements = list(elements or [])
+    if not elements:
+        raise ValueError(f"{what} needs at least one element (an Action can't be BASIC)")
+    for element in elements:
+        if element == "BASIC":
+            raise ValueError(f"{what}: an Action can't have the BASIC element")
+        if element not in ACTION_ELEMENTS:
+            raise ValueError(f"{what}: {element!r} isn't an element")
+    if len(set(elements)) != len(elements):
+        raise ValueError(f"{what} lists an element twice")
+    return elements
 
 
 class Action:
@@ -27,6 +46,8 @@ class Action:
         cure_ailments: list[str] = None,
         self_move: tuple = None,    # (distance, direction) forced movement on the user
         target_move: tuple = None,  # (distance, direction) forced movement on each hit target
+        requires_form: str = None,  # the form the user has to be in to use it (None = any)
+        end_form: str = None,       # the form the user is in once it's done (None = no change)
     ):
         self.name = name
         self.description = description
@@ -38,13 +59,28 @@ class Action:
         self.attacks = attacks  # attacks used; at least 1 (see the property)
         self.targets = targets
         self.range = range
-        self.available_elements = list(available_elements or [])
+        # The elements its hits can have (one per hit, chosen when it's used; the first is free and
+        # every other different one adds 1 AP — see extra_cost). Never empty, never BASIC.
+        self.available_elements = check_action_elements(available_elements, f"action {name!r}")
         # each entry: (ailment: str, chance: int, hits: list[int] | "ALL")
         self.inflict_ailments = [tuple(a) for a in (inflict_ailments or [])]
         self.cure_ailments = list(cure_ailments or [])
         # (distance: int, direction: "forward" | "back" | "left" | "right") — see BATTLE_RULES.md
         self.self_move = tuple(self_move) if self_move else None
         self.target_move = tuple(target_move) if target_move else None
+        # Forms (see BATTLE_RULES.md's "Actions"): an Origin's traversal form, a Dragonborn's element
+        # form or a Skinwalker's shapeshift, by name.
+        self.requires_form = requires_form
+        self.end_form = end_form
+
+    @staticmethod
+    def extra_cost(elements) -> int:
+        """The AP its elements add: the first one is free, each other *different* one costs 1."""
+        return max(0, len(set(elements)) - 1)
+
+    def cost_with(self, elements) -> int:
+        """What using it with these per-hit elements costs in action points."""
+        return self.cost + self.extra_cost(elements)
 
     @property
     def cost(self) -> int:
@@ -71,11 +107,19 @@ class Action:
         minimum rather than rejected (the old default cost was 0)."""
         state["cost"] = repaired_cost(state.get("cost", 1))
         state["attacks"] = repaired_cost(state.get("attacks", 1))
+        for key, default in (("hits", 1), ("damage_multiplier", 1.0), ("heal_multiplier", 1.0), ("targets", 1),
+                             ("range", 1), ("self_move", None), ("target_move", None)):
+            state.setdefault(key, default)
         state.setdefault("can_equip", [])  # saves from before it existed
         if "ailments" in state:  # renamed inflict_ailments
             state.setdefault("inflict_ailments", state.pop("ailments"))
         state.setdefault("inflict_ailments", [])
         state.setdefault("cure_ailments", [])
+        # BASIC was never meant to be an Action's element; an old Action left with none at all still
+        # loads, but can't be used in a battle until it's given one (Battle.action_refusal).
+        state["available_elements"] = [e for e in state.get("available_elements", []) if e != "BASIC"]
+        state.setdefault("requires_form", None)
+        state.setdefault("end_form", None)
         self.__dict__.update(state)
 
     def __iter__(self):
@@ -128,7 +172,7 @@ def filter_actions(
     inflict_ailments: list[str] = None, cure_ailments: list[str] = None,
     hit_count: int = None, hits_greater_than: int = None, hits_less_than: int = None,
     target_count: int = None, targets_greater_than: int = None, targets_less_than: int = None,
-    ranged: bool = None, force_move: bool = None,
+    ranged: bool = None, force_move: bool = None, requires_form: str = None, end_form: str = None,
 ) -> dict[str, Action]:
     """The ACTION_POOL entries matching every filter given (a filter left as None / empty doesn't
     limit anything). Returns a dict of actions by name.
@@ -145,6 +189,8 @@ def filter_actions(
                       — the same, for the number of targets
     ranged            — True: reaches past melee (range > 1); False: melee only
     force_move        — True: forces movement on the user or its targets; False: doesn't
+    requires_form     — needs the user to be in this form
+    end_form          — leaves the user in this form
     """
     for name, value in (
         ("hit_count", hit_count), ("hits_greater_than", hits_greater_than), ("hits_less_than", hits_less_than),
@@ -169,6 +215,10 @@ def filter_actions(
         if ranged is not None and (action.range > 1) != ranged:
             return False
         if force_move is not None and bool(action.self_move or action.target_move) != force_move:
+            return False
+        if requires_form is not None and action.requires_form != requires_form:
+            return False
+        if end_form is not None and action.end_form != end_form:
             return False
         return True
 

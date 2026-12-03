@@ -1,0 +1,24 @@
+{
+    "name": "Steam Burst",
+    "description": "Scalding steam on up to three. Needs the water form; ends in the fire form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 6,
+    "targets": 3,
+    "range": 4,
+    "damage_multiplier": 1.6,
+    "available_elements": [
+        "WATER",
+        "FIRE"
+    ],
+    "inflict_ailments": [
+        [
+            "BURN",
+            40,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Dragon Water",
+    "end_form": "Dragon Fire"
+}

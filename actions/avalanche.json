@@ -1,0 +1,24 @@
+{
+    "name": "Avalanche",
+    "description": "Ice and rock down on up to three. Needs the ground form; ends in the ice form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 8,
+    "targets": 3,
+    "range": 4,
+    "damage_multiplier": 2.0,
+    "available_elements": [
+        "ICE",
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "FROZEN",
+            30,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Dragon Ground",
+    "end_form": "Dragon Ice"
+}

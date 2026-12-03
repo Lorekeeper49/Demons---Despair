@@ -1,0 +1,24 @@
+{
+    "name": "Static Dash",
+    "description": "A charged strike, then on through. Needs Runner form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 4,
+    "damage_multiplier": 1.5,
+    "available_elements": [
+        "ELECTRIC"
+    ],
+    "inflict_ailments": [
+        [
+            "PARALYSIS",
+            35,
+            "ALL"
+        ]
+    ],
+    "self_move": [
+        2,
+        "forward"
+    ],
+    "requires_form": "Origin Runner"
+}

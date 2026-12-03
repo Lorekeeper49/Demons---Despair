@@ -41,6 +41,7 @@ _AFFINITY_FACTOR = {"weak": 2.0, "normal": 1.0, "resist": 0.5, "immune": 0.0, "a
 
 _AP_WEIGHT = 0.15            # what one AP is worth
 _EXPLORE_WEIGHT = 0.9        # trying an element it hasn't seen on this target
+_ACTION_EXPLORE_WEIGHT = 0.2  # the same, through an Action: its element comes free, so it only picks between them
 _HAZARD_WEIGHT = 1.0         # each Dangerous tile it would walk or be pushed onto
 _PUSH_ONTO_HAZARD_WEIGHT = 1.5
 _APPROACH_WEIGHT = 0.2       # each tile closer to being in range of someone
@@ -230,7 +231,9 @@ class Mind:
     def _action_choices(self):
         for action in self.me.actions:
             for targets in self._target_sets(action):
-                for element in (None, *action.available_elements):
+                # Every hit with one element (the first is free; mixing them per hit costs AP and
+                # buys the CPU nothing it can see — see BATTLE_RULES.md's "Actions").
+                for element in action.available_elements:
                     yield action, targets, element
 
     def _target_sets(self, action) -> list[list]:
@@ -356,7 +359,7 @@ class Mind:
         evasion = self.view.stat(target, "dexterity")
         return hit_odds(self.me.get_stat_bonus("strength") + form_bonus, 0 if target.guarding else evasion)
 
-    def _element_bonus(self, target, element: str | None) -> float:
+    def _element_bonus(self, target, element: str | None, *, explore: float = _EXPLORE_WEIGHT) -> float:
         """Spending AP to find out what an element does, (Dragonborn) what using it does to its own
         weaknesses, and (level 9) a technical hit paying off a combo, on top of its extra damage:
         it also means double action meter and technique exp."""
@@ -366,7 +369,7 @@ class Mind:
         if element is None:
             return bonus
         if self.knows("affinities") and self.view.affinity(target, element) is None:
-            bonus += _EXPLORE_WEIGHT
+            bonus += explore
         species = self.me.species_data
         if self.knows("abilities") and species and species.takes_active_element:
             chart = ELEMENT_CHART.get(element, {})
@@ -507,7 +510,8 @@ class Mind:
             value = damage * self._odds_to_hit(target) / self.hit
             if value > 0:
                 value = value * self.target_weight(target) + self._kill_bonus(target, damage)
-            score += value + self._element_bonus(target, element) + self._ailments_value(target, action)
+            score += value + self._element_bonus(target, element, explore=_ACTION_EXPLORE_WEIGHT)
+            score += self._ailments_value(target, action)
             score += self._push_value(target, action)
         if action.self_move and self.tactics and self.knows("terrain"):
             score -= _HAZARD_WEIGHT * self._hazards_on(self.me, action.self_move)

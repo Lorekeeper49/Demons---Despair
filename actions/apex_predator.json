@@ -1,0 +1,15 @@
+{
+    "name": "Apex Predator",
+    "description": "The kill.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 12,
+    "attacks": 2,
+    "damage_multiplier": 5.0,
+    "available_elements": [
+        "DARK",
+        "GROUND",
+        "ICE"
+    ]
+}

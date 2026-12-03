@@ -1,0 +1,19 @@
+{
+    "name": "Pommel Strike",
+    "description": "A knock to the head that may put it to sleep.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 3,
+    "damage_multiplier": 0.8,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "SLEEP",
+            35,
+            "ALL"
+        ]
+    ]
+}

@@ -1,0 +1,18 @@
+{
+    "name": "Skyfall",
+    "description": "Falls from the sky into the ground. Needs Flyer form; ends in Digger form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 12,
+    "attacks": 2,
+    "range": 2,
+    "damage_multiplier": 5.0,
+    "available_elements": [
+        "WIND",
+        "GROUND",
+        "FIRE"
+    ],
+    "requires_form": "Origin Flyer",
+    "end_form": "Origin Digger"
+}

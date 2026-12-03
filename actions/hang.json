@@ -1,0 +1,21 @@
+{
+    "name": "Hang",
+    "description": "Lifts it by its strings and lets it drop.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 4,
+    "range": 3,
+    "damage_multiplier": 1.8,
+    "available_elements": [
+        "WIND",
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "PRONE",
+            35,
+            "ALL"
+        ]
+    ]
+}

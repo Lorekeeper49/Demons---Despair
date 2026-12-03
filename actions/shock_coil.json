@@ -1,0 +1,23 @@
+{
+    "name": "Shock Coil",
+    "description": "A shock through up to three nearby. Needs the Electric Eel form.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 6,
+    "targets": 3,
+    "range": 2,
+    "damage_multiplier": 1.4,
+    "available_elements": [
+        "ELECTRIC",
+        "WATER"
+    ],
+    "inflict_ailments": [
+        [
+            "PARALYSIS",
+            40,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Electric Eel"
+}

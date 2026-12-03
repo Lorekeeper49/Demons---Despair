@@ -1,0 +1,21 @@
+{
+    "name": "Rewire",
+    "description": "Puts an ally into a rage.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 3,
+    "range": 4,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 0.5,
+    "available_elements": [
+        "ELECTRIC"
+    ],
+    "inflict_ailments": [
+        [
+            "ENRAGED",
+            100,
+            "ALL"
+        ]
+    ]
+}

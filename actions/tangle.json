@@ -1,0 +1,21 @@
+{
+    "name": "Tangle",
+    "description": "Strings around its legs.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 3,
+    "range": 5,
+    "damage_multiplier": 0.6,
+    "available_elements": [
+        "GROUND",
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "LOCKED",
+            85,
+            "ALL"
+        ]
+    ]
+}

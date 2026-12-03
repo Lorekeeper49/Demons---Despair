@@ -1,0 +1,15 @@
+{
+    "name": "Wolf's Lunge",
+    "description": "A lunge that ends as a Wolf.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 4,
+    "range": 2,
+    "damage_multiplier": 1.8,
+    "available_elements": [
+        "DARK",
+        "WIND"
+    ],
+    "end_form": "Wolf"
+}

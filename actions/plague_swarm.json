@@ -1,0 +1,22 @@
+{
+    "name": "Plague Swarm",
+    "description": "Diseased flies on up to three foes.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 6,
+    "targets": 3,
+    "range": 5,
+    "damage_multiplier": 0.6,
+    "available_elements": [
+        "DARK",
+        "WIND"
+    ],
+    "inflict_ailments": [
+        [
+            "POISON",
+            60,
+            "ALL"
+        ]
+    ]
+}

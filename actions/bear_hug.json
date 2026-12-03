@@ -1,0 +1,20 @@
+{
+    "name": "Bear Hug",
+    "description": "Crushes it and throws it down. Needs the Brown Bear form.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 7,
+    "damage_multiplier": 3.0,
+    "available_elements": [
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "PRONE",
+            50,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Brown Bear"
+}

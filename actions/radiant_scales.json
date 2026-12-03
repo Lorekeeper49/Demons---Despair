@@ -1,0 +1,23 @@
+{
+    "name": "Radiant Scales",
+    "description": "Up to three allies heal and keep healing. Ends in the light form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 5,
+    "targets": 3,
+    "range": 5,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 1.8,
+    "available_elements": [
+        "LIGHT"
+    ],
+    "inflict_ailments": [
+        [
+            "REGENERATION",
+            100,
+            "ALL"
+        ]
+    ],
+    "end_form": "Dragon Light"
+}

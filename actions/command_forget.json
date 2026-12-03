@@ -1,0 +1,20 @@
+{
+    "name": "Command: Forget",
+    "description": "It forgets.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 4,
+    "range": 6,
+    "damage_multiplier": 0.3,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "FORGETFULNESS",
+            75,
+            "ALL"
+        ]
+    ]
+}

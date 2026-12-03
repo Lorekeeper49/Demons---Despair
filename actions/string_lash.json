@@ -1,0 +1,14 @@
+{
+    "name": "String Lash",
+    "description": "A whip of string.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 2,
+    "range": 4,
+    "damage_multiplier": 1.3,
+    "available_elements": [
+        "DARK",
+        "WIND"
+    ]
+}

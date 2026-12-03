@@ -1,0 +1,21 @@
+{
+    "name": "Ironhide Charge",
+    "description": "Charges it two tiles back and follows. Ends in the ground form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 4,
+    "damage_multiplier": 1.6,
+    "available_elements": [
+        "GROUND"
+    ],
+    "self_move": [
+        1,
+        "forward"
+    ],
+    "target_move": [
+        2,
+        "forward"
+    ],
+    "end_form": "Dragon Ground"
+}

@@ -1,0 +1,16 @@
+{
+    "name": "Hit and Run",
+    "description": "Strikes, then falls back two steps.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 3,
+    "damage_multiplier": 1.4,
+    "available_elements": [
+        "WIND"
+    ],
+    "self_move": [
+        2,
+        "back"
+    ]
+}

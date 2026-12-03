@@ -1,0 +1,23 @@
+{
+    "name": "Magma Surge",
+    "description": "Molten rock. Needs the fire form; ends in the ground form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 6,
+    "range": 4,
+    "damage_multiplier": 2.6,
+    "available_elements": [
+        "FIRE",
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "BURN",
+            50,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Dragon Fire",
+    "end_form": "Dragon Ground"
+}

@@ -77,8 +77,8 @@ class Affinities(unittest.TestCase):
 class Abilities(unittest.TestCase):
     def setUp(self):
         use_dice(self)
-        self.burn = Action("Ignite", "d", 1, inflict_ailments=[("BURN", 100, "ALL")])
-        self.cleanse = Action("Cleanse", "d", 1, cure_ailments=["POISON"])
+        self.burn = Action("Ignite", "d", 1, available_elements=["DARK"], inflict_ailments=[("BURN", 100, "ALL")])
+        self.cleanse = Action("Cleanse", "d", 1, available_elements=["DARK"], cure_ailments=["POISON"])
         self.hero = foe("Hero", species="Puppeteer", actions=[self.burn, self.cleanse])
         self.cpu = make(name="Cpu", level=4)
         self.battle = strategy([self.hero], [self.cpu], first=self.hero)

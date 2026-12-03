@@ -5,14 +5,16 @@ core/characters/__init__.py has the CHARACTER_TYPES pool and character_from_dict
 """
 import re
 
-from core.actions import Action
+import copy
+
+from core.actions import ACTION_POOL, Action
 from core.attack_forms import available_forms, form_from_dict, form_from_pool, innate_forms, is_innate_for
 from core.constants import ABILITY_SCORES, ALL_SKILLS, BATTLE_STATS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.items import Item
 from core.soul_attachments import SoulAttachment
 from core.species import (
     DEFAULT_CONTROL_COST, DEFAULT_PUPPET_DIFFICULTY, ELEMENT_CHART, KNOWABLE_ELEMENTS,
-    Species, canonical_species_name, find_species,
+    Species, can_equip_matches, canonical_species_name, find_species,
 )
 from core.shapeshifts import SHAPESHIFT_POOL, Shapeshift, canonical_shapeshift
 from core.store import characters, save_characters
@@ -478,6 +480,26 @@ class DemonCharacter:
         self.known_forms = [f for f in self.known_forms if f.name != name]
         if self.traversal_form == name:
             self.traversal_form = None  # can't stay in a form it no longer has
+
+    def equippable_actions(self) -> dict[str, Action]:
+        """The ACTION_POOL Actions this character's species can equip (an empty can_equip = anyone)."""
+        return {name: action for name, action in ACTION_POOL.items()
+                if can_equip_matches(action.can_equip, [self.species])}
+
+    def learn_action(self, name: str) -> None:
+        """Add a copy of a ready-made Action (core.actions.ACTION_POOL) its species can equip. Does
+        nothing if it already has one by that name; raises if there's no such Action or the species
+        can't equip it."""
+        if name not in ACTION_POOL:
+            raise ValueError(f"there's no action called {name!r}")
+        if name not in self.equippable_actions():
+            raise ValueError(f"a {self.species} can't equip {name!r}")
+        if any(a.name == name for a in self.actions):
+            return
+        self.actions = [*self.actions, copy.deepcopy(ACTION_POOL[name])]
+
+    def forget_action(self, name: str) -> None:
+        self.actions = [a for a in self.actions if a.name != name]
 
     @property
     def attack_forms(self) -> list:

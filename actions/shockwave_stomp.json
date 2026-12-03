@@ -1,0 +1,22 @@
+{
+    "name": "Shockwave Stomp",
+    "description": "A stomp that rattles up to four foes nearby.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 5,
+    "targets": 4,
+    "range": 2,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "ELECTRIC",
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "PARALYSIS",
+            25,
+            "ALL"
+        ]
+    ]
+}

@@ -1,0 +1,17 @@
+{
+    "name": "Snap Back",
+    "description": "Strikes, and the strings snap you back two tiles.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 3,
+    "range": 2,
+    "damage_multiplier": 1.6,
+    "available_elements": [
+        "WIND"
+    ],
+    "self_move": [
+        2,
+        "back"
+    ]
+}

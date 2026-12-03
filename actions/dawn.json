@@ -1,0 +1,22 @@
+{
+    "name": "Dawn",
+    "description": "Two allies heal and come back to themselves. Needs the dark form; ends in the light form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 5,
+    "targets": 2,
+    "range": 5,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 2.0,
+    "available_elements": [
+        "LIGHT"
+    ],
+    "cure_ailments": [
+        "SLEEP",
+        "FORGETFULNESS",
+        "TAUNTED"
+    ],
+    "requires_form": "Dragon Dark",
+    "end_form": "Dragon Light"
+}

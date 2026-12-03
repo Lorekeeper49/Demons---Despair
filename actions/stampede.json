@@ -1,0 +1,18 @@
+{
+    "name": "Stampede",
+    "description": "Tramples up to three and drives them back.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 6,
+    "targets": 3,
+    "range": 2,
+    "damage_multiplier": 1.8,
+    "available_elements": [
+        "GROUND"
+    ],
+    "target_move": [
+        2,
+        "forward"
+    ]
+}

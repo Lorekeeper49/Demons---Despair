@@ -1,0 +1,19 @@
+{
+    "name": "Lick Wounds",
+    "description": "Cleans an ally's wounds of burns, poison, ice and paralysis.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 3,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 1.5,
+    "available_elements": [
+        "WATER"
+    ],
+    "cure_ailments": [
+        "BURN",
+        "POISON",
+        "FROZEN",
+        "PARALYSIS"
+    ]
+}

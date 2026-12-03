@@ -1,0 +1,19 @@
+{
+    "name": "Disarming Strike",
+    "description": "Knocks the technique right out of its head.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 3,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "FORGETFULNESS",
+            50,
+            "ALL"
+        ]
+    ]
+}

@@ -1,0 +1,21 @@
+{
+    "name": "Glacial Prison",
+    "description": "Ice around its legs. Ends in the ice form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 3,
+    "range": 5,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "ICE"
+    ],
+    "inflict_ailments": [
+        [
+            "LOCKED",
+            80,
+            "ALL"
+        ]
+    ],
+    "end_form": "Dragon Ice"
+}

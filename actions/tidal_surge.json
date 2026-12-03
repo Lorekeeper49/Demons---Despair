@@ -1,0 +1,19 @@
+{
+    "name": "Tidal Surge",
+    "description": "A wave that washes up to three foes back. Needs Swimmer form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 6,
+    "targets": 3,
+    "range": 4,
+    "damage_multiplier": 1.5,
+    "available_elements": [
+        "WATER"
+    ],
+    "target_move": [
+        2,
+        "forward"
+    ],
+    "requires_form": "Origin Swimmer"
+}

@@ -308,7 +308,7 @@ class OriginMovement(unittest.TestCase):
 
     def test_a_flyer_pushed_onto_a_hazard_is_unhurt(self):
         use_dice(self)
-        shove = Action("Shove", "d", 1, target_move=(1, "forward"), damage_multiplier=0.01)
+        shove = Action("Shove", "d", 1, available_elements=["DARK"], target_move=(1, "forward"), damage_multiplier=0.01)
         pusher = make(DemonEnemy, "Pusher", actions=[shove])
         origin = _origin(forms=[FLYER], current="Flyer")
         battle = tactics([origin], [pusher], {pusher: (0, 0), origin: (1, 0)}, first=pusher,

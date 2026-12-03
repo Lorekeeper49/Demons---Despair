@@ -1,0 +1,14 @@
+{
+    "name": "Updraft",
+    "description": "A blast that lifts you into Flyer form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 3,
+    "range": 4,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "WIND"
+    ],
+    "end_form": "Origin Flyer"
+}

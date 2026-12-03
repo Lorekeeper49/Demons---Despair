@@ -1,0 +1,20 @@
+{
+    "name": "Umbral Maw",
+    "description": "A bite from the dark that leaves it weak. Ends in the dark form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 5,
+    "damage_multiplier": 2.4,
+    "available_elements": [
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "GROWING_WEAKNESS",
+            30,
+            "ALL"
+        ]
+    ],
+    "end_form": "Dragon Dark"
+}

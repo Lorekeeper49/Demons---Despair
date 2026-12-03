@@ -288,8 +288,6 @@ def _render_skills(character: DemonCharacter) -> None:
 
 
 def _render_actions(character: DemonCharacter) -> None:
-    actions = [a for a in getattr(character, "actions", []) if isinstance(a, Action)]
-
     @ui.refreshable
     def forms_section() -> None:
         forms = [f for f in getattr(character, "known_forms", []) if isinstance(f, AttackForm)]
@@ -325,28 +323,63 @@ def _render_actions(character: DemonCharacter) -> None:
     _element_picker(character)
     _shapeshift_picker(character)
 
-    ui.label("ACTIONS").style(
-        "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif;"
-        "margin: 16px 0 6px;"
-    )
-    if not actions:
-        ui.label(t("no_actions")).style("color: #555; font-style: italic; font-size: 12px;")
-    for a in actions:
-        with ui.element("div").classes("dnd-card").style("padding: 12px 14px; margin-bottom: 8px;"):
-            ui.label(a.name).style("color: white; font-size: 14px; font-weight: bold;")
-            if a.description:
-                ui.label(a.description).style("color: #888; font-size: 12px; margin-top: 4px;")
-            with ui.row().style("gap: 12px; flex-wrap: wrap; margin-top: 6px;"):
-                for badge in [
-                    f"{a.hits} hit(s)", f"dmg ×{a.damage_multiplier}", f"heal ×{a.heal_multiplier}",
-                    f"{a.cost} AP", f"{a.attacks} attack(s)", f"{a.targets} target(s)", f"range {a.range}",
-                    *([f"elements: {', '.join(a.available_elements)}"] if a.available_elements else []),
-                    *([f"inflicts: {', '.join(x[0] for x in a.inflict_ailments)}"] if a.inflict_ailments else []),
-                    *([f"cures: {', '.join(a.cure_ailments)}"] if a.cure_ailments else []),
-                    *([f"pushes self {a.self_move[0]} {a.self_move[1]}"] if a.self_move else []),
-                    *([f"pushes target {a.target_move[0]} {a.target_move[1]}"] if a.target_move else []),
-                ]:
-                    ui.label(badge).style("color: #aaa; font-size: 11px;")
+    _actions_section(character)
+
+
+def action_badges(a: Action) -> list[str]:
+    return [
+        f"{a.hits} hit(s)", f"dmg ×{a.damage_multiplier}", f"heal ×{a.heal_multiplier}",
+        f"{a.cost} AP", f"{a.attacks} attack(s)", f"{a.targets} target(s)", f"range {a.range}",
+        *([f"elements: {', '.join(a.available_elements)}"] if a.available_elements else ["no element — can't be used"]),
+        *([f"needs {a.requires_form}"] if a.requires_form else []),
+        *([f"ends in {a.end_form}"] if a.end_form else []),
+        *([f"inflicts: {', '.join(x[0] for x in a.inflict_ailments)}"] if a.inflict_ailments else []),
+        *([f"cures: {', '.join(a.cure_ailments)}"] if a.cure_ailments else []),
+        *([f"pushes self {a.self_move[0]} {a.self_move[1]}"] if a.self_move else []),
+        *([f"pushes target {a.target_move[0]} {a.target_move[1]}"] if a.target_move else []),
+    ]
+
+
+def _actions_section(character: DemonCharacter) -> None:
+    """The character's Actions, and (below) every ready-made one its species can equip: tap one to
+    add or remove it."""
+    @ui.refreshable
+    def section() -> None:
+        actions = [a for a in getattr(character, "actions", []) if isinstance(a, Action)]
+        ui.label("ACTIONS").style(
+            "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif;"
+            "margin: 16px 0 6px;"
+        )
+        if not actions:
+            ui.label(t("no_actions")).style("color: #555; font-style: italic; font-size: 12px;")
+        for a in actions:
+            with ui.element("div").classes("dnd-card").style("padding: 12px 14px; margin-bottom: 8px;"):
+                ui.label(a.name).style("color: white; font-size: 14px; font-weight: bold;")
+                if a.description:
+                    ui.label(a.description).style("color: #888; font-size: 12px; margin-top: 4px;")
+                with ui.row().style("gap: 12px; flex-wrap: wrap; margin-top: 6px;"):
+                    for badge in action_badges(a):
+                        ui.label(badge).style("color: #aaa; font-size: 11px;")
+
+        pool = character.equippable_actions()
+        if not pool:
+            return
+        small_heading("ADD AN ACTION")
+        hint("Tap an action to add or remove it. A multi-hit one can use a different element on each hit: "
+             "the first element is free, each other different one costs 1 more AP.")
+        owned = {a.name for a in actions}
+        with ui.row().style("gap: 8px; flex-wrap: wrap;"):
+            for name, pool_action in pool.items():
+                def toggle(name=name, has=name in owned) -> None:
+                    try:
+                        character.forget_action(name) if has else character.learn_action(name)
+                    except ValueError as exc:
+                        ui.notify(str(exc), type="warning")
+                    section.refresh()
+
+                chip(name, active=name in owned, on_click=toggle, tooltip=", ".join(action_badges(pool_action)))
+
+    section()
 
 
 def _element_picker(character: DemonCharacter) -> None:

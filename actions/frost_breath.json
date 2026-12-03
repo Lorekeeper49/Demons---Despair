@@ -1,0 +1,22 @@
+{
+    "name": "Frost Breath",
+    "description": "Freezing breath on up to three. Ends in the ice form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 5,
+    "targets": 3,
+    "range": 5,
+    "damage_multiplier": 1.2,
+    "available_elements": [
+        "ICE"
+    ],
+    "inflict_ailments": [
+        [
+            "FROZEN",
+            25,
+            "ALL"
+        ]
+    ],
+    "end_form": "Dragon Ice"
+}

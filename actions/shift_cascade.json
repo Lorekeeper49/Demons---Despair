@@ -1,0 +1,22 @@
+{
+    "name": "Shift Cascade",
+    "description": "Three blasts, each in any element.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 4,
+    "hits": 3,
+    "range": 10,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "FIRE",
+        "ICE",
+        "WATER",
+        "ELECTRIC",
+        "WIND",
+        "GROUND",
+        "LIGHT",
+        "DARK",
+        "PSYCHIC"
+    ]
+}

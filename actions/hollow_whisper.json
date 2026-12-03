@@ -1,0 +1,20 @@
+{
+    "name": "Hollow Whisper",
+    "description": "A whisper it can't stop listening to.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 2,
+    "range": 7,
+    "damage_multiplier": 0.2,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "TAUNTED",
+            80,
+            "ALL"
+        ]
+    ]
+}

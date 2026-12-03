@@ -1,0 +1,16 @@
+{
+    "name": "Volley",
+    "description": "Three shots at one target.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 4,
+    "hits": 3,
+    "range": 8,
+    "damage_multiplier": 0.9,
+    "available_elements": [
+        "FIRE",
+        "ICE",
+        "ELECTRIC"
+    ]
+}

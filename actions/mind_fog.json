@@ -1,0 +1,20 @@
+{
+    "name": "Mind Fog",
+    "description": "It forgets what it was about to do.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 3,
+    "range": 6,
+    "damage_multiplier": 0.4,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "FORGETFULNESS",
+            70,
+            "ALL"
+        ]
+    ]
+}

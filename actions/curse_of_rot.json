@@ -1,0 +1,20 @@
+{
+    "name": "Curse of Rot",
+    "description": "Its flesh starts to spoil.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 3,
+    "range": 5,
+    "damage_multiplier": 0.8,
+    "available_elements": [
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "POISON",
+            80,
+            "ALL"
+        ]
+    ]
+}

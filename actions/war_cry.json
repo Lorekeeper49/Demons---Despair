@@ -1,0 +1,22 @@
+{
+    "name": "War Cry",
+    "description": "Whips up to three allies into a rage.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 4,
+    "targets": 3,
+    "range": 4,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 0.5,
+    "available_elements": [
+        "FIRE"
+    ],
+    "inflict_ailments": [
+        [
+            "ENRAGED",
+            100,
+            "ALL"
+        ]
+    ]
+}

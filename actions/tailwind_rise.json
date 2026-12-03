@@ -1,0 +1,19 @@
+{
+    "name": "Tailwind Rise",
+    "description": "Blows two foes back as you rise. Ends in Flyer form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 4,
+    "targets": 2,
+    "range": 6,
+    "damage_multiplier": 1.2,
+    "available_elements": [
+        "WIND"
+    ],
+    "target_move": [
+        2,
+        "forward"
+    ],
+    "end_form": "Origin Flyer"
+}

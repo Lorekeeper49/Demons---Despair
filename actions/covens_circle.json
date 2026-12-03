@@ -1,0 +1,16 @@
+{
+    "name": "Coven's Circle",
+    "description": "Three curses, any elements.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 4,
+    "hits": 3,
+    "range": 5,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "FIRE",
+        "ICE",
+        "DARK"
+    ]
+}

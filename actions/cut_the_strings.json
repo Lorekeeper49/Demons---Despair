@@ -1,0 +1,20 @@
+{
+    "name": "Cut the Strings",
+    "description": "It drops like a puppet with its strings cut.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 4,
+    "range": 3,
+    "damage_multiplier": 2.0,
+    "available_elements": [
+        "WIND"
+    ],
+    "inflict_ailments": [
+        [
+            "PRONE",
+            50,
+            "ALL"
+        ]
+    ]
+}

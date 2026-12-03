@@ -1,0 +1,13 @@
+{
+    "name": "Piercing Thrust",
+    "description": "A long thrust that reaches two tiles.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 4,
+    "range": 2,
+    "damage_multiplier": 2.2,
+    "available_elements": [
+        "WIND"
+    ]
+}

@@ -1,0 +1,16 @@
+{
+    "name": "Hurricane Dive",
+    "description": "A dive out of the storm. Needs the wind form; ends in the water form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 6,
+    "range": 3,
+    "damage_multiplier": 2.8,
+    "available_elements": [
+        "WIND",
+        "WATER"
+    ],
+    "requires_form": "Dragon Wind",
+    "end_form": "Dragon Water"
+}

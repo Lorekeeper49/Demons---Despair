@@ -1,0 +1,15 @@
+{
+    "name": "Burrow Ambush",
+    "description": "Bursts up from below. Needs Digger form; ends in Runner form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 5,
+    "range": 2,
+    "damage_multiplier": 2.5,
+    "available_elements": [
+        "GROUND"
+    ],
+    "requires_form": "Origin Digger",
+    "end_form": "Origin Runner"
+}

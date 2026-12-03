@@ -1,0 +1,16 @@
+{
+    "name": "Dive Bomb",
+    "description": "From the air, straight down. Needs Flyer form; ends in Runner form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 6,
+    "range": 3,
+    "damage_multiplier": 2.8,
+    "available_elements": [
+        "WIND",
+        "FIRE"
+    ],
+    "requires_form": "Origin Flyer",
+    "end_form": "Origin Runner"
+}

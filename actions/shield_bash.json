@@ -1,0 +1,23 @@
+{
+    "name": "Shield Bash",
+    "description": "Slams the target back a step and may knock it down.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 3,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "PRONE",
+            40,
+            "ALL"
+        ]
+    ],
+    "target_move": [
+        1,
+        "forward"
+    ]
+}

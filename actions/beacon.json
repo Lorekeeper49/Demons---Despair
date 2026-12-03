@@ -1,0 +1,23 @@
+{
+    "name": "Beacon",
+    "description": "Up to four allies heal and keep healing. Needs Light form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 6,
+    "targets": 4,
+    "range": 6,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 1.2,
+    "available_elements": [
+        "LIGHT"
+    ],
+    "inflict_ailments": [
+        [
+            "REGENERATION",
+            100,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Origin Light"
+}

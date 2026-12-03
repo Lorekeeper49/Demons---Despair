@@ -1,0 +1,24 @@
+{
+    "name": "Wither",
+    "description": "Two hexes; the first leaves it weak.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 4,
+    "hits": 2,
+    "range": 5,
+    "damage_multiplier": 1.2,
+    "available_elements": [
+        "DARK",
+        "ICE"
+    ],
+    "inflict_ailments": [
+        [
+            "GROWING_WEAKNESS",
+            30,
+            [
+                0
+            ]
+        ]
+    ]
+}

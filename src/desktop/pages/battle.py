@@ -642,7 +642,10 @@ async def _do_attack(battle: Battle, user, picked: dict, refresh_screen) -> None
 
 
 def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None:
-    picked = {"action": current.actions[0], "targets": [others[0]], "element": _NO_ELEMENT}
+    def first_elements(action) -> list:
+        return [next(iter(action.available_elements), None)] * action.hits
+
+    picked = {"action": current.actions[0], "targets": [others[0]], "elements": first_elements(current.actions[0])}
 
     ui.label("ACTIONS").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
 
@@ -652,7 +655,8 @@ def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None
         with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
             ui.select(
                 {a: a.name for a in current.actions}, value=action,
-                on_change=lambda e: (picked.__setitem__("action", e.value), picked.__setitem__("targets", []), action_row.refresh()),
+                on_change=lambda e: (picked.__setitem__("action", e.value), picked.__setitem__("targets", []),
+                                     picked.__setitem__("elements", first_elements(e.value)), action_row.refresh()),
             ).style(_SELECT_STYLE).props("dense outlined")
 
             # ui.select needs a scalar value when it's a single-select and a list value
@@ -669,11 +673,32 @@ def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None
                 target_select.props("multiple")
                 target_select.tooltip(f"Pick up to {action.targets} targets")
 
-            if action.available_elements:
-                ui.select(
-                    _element_options(action.available_elements), value=picked["element"],
-                    on_change=lambda e: picked.__setitem__("element", e.value),
+            # Every Action has an element (never BASIC). A multi-hit one with several can have a
+            # different one per hit: the first is free, each other different one costs 1 more AP.
+            def set_element(hit: int | None, value) -> None:
+                elements = picked["elements"]
+                picked["elements"] = [value] * len(elements) if hit is None else [
+                    value if i == hit else e for i, e in enumerate(elements)]
+                cost_label.refresh()
+
+            per_hit = action.hits > 1 and len(action.available_elements) > 1
+            for hit in (range(action.hits) if per_hit else [None]):
+                select = ui.select(
+                    {e: e for e in action.available_elements},
+                    value=picked["elements"][hit or 0],
+                    on_change=lambda e, hit=hit: set_element(hit, e.value),
                 ).style(_SELECT_STYLE).props("dense outlined")
+                if per_hit:
+                    select.props(f'label="Hit {hit + 1}"')
+
+            @ui.refreshable
+            def cost_label() -> None:
+                cost = battle.action_cost(action, elements=picked["elements"])
+                extra = cost - action.cost
+                ui.label(f"{cost} AP" + (f" (+{extra} for elements)" if extra else "")).style(
+                    "color: #aaa; font-size: 11px;")
+
+            cost_label()
 
             ui.button(
                 "Use Action",
@@ -686,6 +711,8 @@ def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None
         with ui.row().style("gap: 10px; flex-wrap: wrap;"):
             for badge in [
                 f"range {action.range}",
+                *([f"needs {action.requires_form}"] if action.requires_form else []),
+                *([f"ends in {action.end_form}"] if action.end_form else []),
                 *([f"pushes self {action.self_move[0]} {action.self_move[1]}"] if action.self_move else []),
                 *([f"pushes target {action.target_move[0]} {action.target_move[1]}"] if action.target_move else []),
             ]:
@@ -699,8 +726,7 @@ async def _do_action(battle: Battle, user, picked: dict, refresh_screen) -> None
     if not targets:
         ui.notify("Pick at least one target.", type="negative")
         return
-    element = None if picked["element"] == _NO_ELEMENT else picked["element"]
-    outcome = await battle.use_action(user, targets, picked["action"], element=element)
+    outcome = await battle.use_action(user, targets, picked["action"], elements=picked["elements"])
     if not outcome.success:
         ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
     else:

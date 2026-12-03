@@ -272,7 +272,7 @@ class BigBodies(unittest.TestCase):
             battle.place(sw, (0, 0))  # would cover the orc
 
     def test_a_push_stops_when_the_body_would_hit_something(self):
-        shove = Action("Shove", "d", 1, target_move=(3, "forward"), damage_multiplier=0.01)
+        shove = Action("Shove", "d", 1, available_elements=["DARK"], target_move=(3, "forward"), damage_multiplier=0.01)
         pusher = make(DemonEnemy, "Pusher", actions=[shove])
         sw = walker(shapes=["Lump"], current="Lump")
         rock = foe("Rock")

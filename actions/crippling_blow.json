@@ -1,0 +1,19 @@
+{
+    "name": "Crippling Blow",
+    "description": "A strike to the legs that stops it moving.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 3,
+    "damage_multiplier": 1.2,
+    "available_elements": [
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "LOCKED",
+            70,
+            "ALL"
+        ]
+    ]
+}

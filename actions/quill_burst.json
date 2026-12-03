@@ -1,0 +1,14 @@
+{
+    "name": "Quill Burst",
+    "description": "Quills into up to four nearby. Needs the Porcupine form.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 5,
+    "targets": 4,
+    "damage_multiplier": 1.3,
+    "available_elements": [
+        "GROUND"
+    ],
+    "requires_form": "Porcupine"
+}

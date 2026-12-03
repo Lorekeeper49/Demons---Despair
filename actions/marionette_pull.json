@@ -1,0 +1,17 @@
+{
+    "name": "Marionette Pull",
+    "description": "Pulls it three tiles toward you.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 3,
+    "range": 5,
+    "damage_multiplier": 0.8,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "target_move": [
+        3,
+        "back"
+    ]
+}

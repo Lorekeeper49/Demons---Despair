@@ -1,0 +1,17 @@
+{
+    "name": "Flurry of Blows",
+    "description": "Five blows, each with any element you like.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 4,
+    "hits": 5,
+    "damage_multiplier": 0.6,
+    "available_elements": [
+        "FIRE",
+        "ICE",
+        "ELECTRIC",
+        "WIND",
+        "GROUND"
+    ]
+}

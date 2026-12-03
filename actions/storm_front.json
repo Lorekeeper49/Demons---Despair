@@ -1,0 +1,24 @@
+{
+    "name": "Storm Front",
+    "description": "A storm over up to four. Needs the wind form; ends in the electric form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 7,
+    "targets": 4,
+    "range": 6,
+    "damage_multiplier": 1.4,
+    "available_elements": [
+        "WIND",
+        "ELECTRIC"
+    ],
+    "inflict_ailments": [
+        [
+            "PARALYSIS",
+            25,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Dragon Wind",
+    "end_form": "Dragon Electric"
+}

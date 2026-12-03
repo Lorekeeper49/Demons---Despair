@@ -1,0 +1,15 @@
+{
+    "name": "Rain of Arrows",
+    "description": "Arrows on up to four targets.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 6,
+    "targets": 4,
+    "range": 8,
+    "damage_multiplier": 0.9,
+    "available_elements": [
+        "WIND",
+        "FIRE"
+    ]
+}

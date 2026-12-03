@@ -1,0 +1,22 @@
+{
+    "name": "Psychic Scream",
+    "description": "Up to four forget what they were doing. Needs the psychic form.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 6,
+    "targets": 4,
+    "range": 5,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "FORGETFULNESS",
+            50,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Dragon Psychic"
+}

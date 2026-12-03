@@ -1,0 +1,21 @@
+{
+    "name": "Tug of War",
+    "description": "You both pull: it comes two tiles toward you, and you two toward it.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 4,
+    "range": 4,
+    "damage_multiplier": 1.2,
+    "available_elements": [
+        "GROUND"
+    ],
+    "self_move": [
+        2,
+        "forward"
+    ],
+    "target_move": [
+        2,
+        "back"
+    ]
+}

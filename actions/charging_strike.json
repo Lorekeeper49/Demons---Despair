@@ -1,0 +1,16 @@
+{
+    "name": "Charging Strike",
+    "description": "Drives the target back two tiles.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 4,
+    "damage_multiplier": 1.8,
+    "available_elements": [
+        "WIND"
+    ],
+    "target_move": [
+        2,
+        "forward"
+    ]
+}

@@ -148,7 +148,7 @@ class Hazards(unittest.TestCase):
 
     def test_forced_movement_onto_one_triggers_it(self):
         use_dice(self)
-        shove = Action("Shove", "d", 1, target_move=(1, "forward"))
+        shove = Action("Shove", "d", 1, available_elements=["DARK"], target_move=(1, "forward"))
         pusher = make(DemonEnemy, "Pusher", actions=[shove])
         victim = foe("Victim", health=60)
         battle = tactics([victim], [pusher], {pusher: (0, 0), victim: (1, 0)}, first=pusher,
@@ -159,7 +159,7 @@ class Hazards(unittest.TestCase):
 
     def test_forced_movement_stops_at_void_without_hurting(self):
         use_dice(self)
-        shove = Action("Shove", "d", 1, target_move=(2, "forward"))
+        shove = Action("Shove", "d", 1, available_elements=["DARK"], target_move=(2, "forward"))
         pusher = make(DemonEnemy, "Pusher", actions=[shove])
         victim = foe("Victim", health=60)
         battle = tactics([victim], [pusher], {pusher: (0, 0), victim: (1, 0)}, first=pusher,
@@ -170,7 +170,7 @@ class Hazards(unittest.TestCase):
 
     def test_self_move_onto_one_hurts_the_user(self):
         use_dice(self)
-        leap = Action("Leap", "d", 1, self_move=(1, "forward"))
+        leap = Action("Leap", "d", 1, available_elements=["DARK"], self_move=(1, "forward"))
         leaper = make(DemonEnemy, "Leaper", actions=[leap])
         victim = foe("Victim")
         battle = tactics([victim], [leaper], {leaper: (0, 0), victim: (0, 1)}, first=leaper,
@@ -182,7 +182,7 @@ class Hazards(unittest.TestCase):
 class Curing(unittest.TestCase):
     def scene(self, d20):
         use_dice(self, d20=d20)
-        self.cleanse = Action("Cleanse", "d", 1, cure_ailments=["BURN", "POISON"], hits=2)
+        self.cleanse = Action("Cleanse", "d", 1, available_elements=["DARK"], cure_ailments=["BURN", "POISON"], hits=2)
         self.healer = foe("Healer", actions=[self.cleanse])
         self.patient = foe("Patient")
         self.other = make(DemonEnemy, "Other")
@@ -213,7 +213,7 @@ class Curing(unittest.TestCase):
         self.assertFalse(self.patient.has_ailment("BURN"))
 
     def test_curing_taunted_clears_who_they_were_taunted_by(self):
-        taunt_cure = Action("Calm", "d", 1, cure_ailments=["TAUNTED"])
+        taunt_cure = Action("Calm", "d", 1, available_elements=["DARK"], cure_ailments=["TAUNTED"])
         use_dice(self)
         healer = foe("Healer", actions=[taunt_cure])
         patient = foe("Patient")
@@ -296,7 +296,7 @@ class Refusals(unittest.TestCase):
 
     def test_item_guard_and_action(self):
         hero, orc = foe("Hero"), make(DemonEnemy, "Orc", technique=1, attack_limit=2)
-        big = Action("Big", "d", 5)
+        big = Action("Big", "d", 5, available_elements=["DARK"])
         battle = strategy([hero], [orc], first=orc)
         self.assertEqual(battle.action_refusal(orc, [hero], big), "no_action_points")
         self.assertIsNone(battle.guard_refusal(orc))
@@ -338,7 +338,7 @@ class EvadingTrainsSpeed(unittest.TestCase):
 
     def test_every_hit_of_an_action_counts(self):
         battle = self.scene(d20=12)
-        run(battle.use_action(self.orc, [self.dodger], Action("Flurry", "d", 1, hits=3)))
+        run(battle.use_action(self.orc, [self.dodger], Action("Flurry", "d", 1, available_elements=["DARK"], hits=3)))
         self.assertEqual(self.dodger.speed_exp, 3)
 
     def test_dodging_a_counter_counts_for_the_attacker(self):

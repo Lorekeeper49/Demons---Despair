@@ -1,0 +1,19 @@
+{
+    "name": "Rallying Cry",
+    "description": "Steadies up to three allies, shaking off taunts and forgetfulness.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 4,
+    "targets": 3,
+    "range": 4,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 1.5,
+    "available_elements": [
+        "LIGHT"
+    ],
+    "cure_ailments": [
+        "TAUNTED",
+        "FORGETFULNESS"
+    ]
+}

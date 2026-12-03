@@ -1,0 +1,18 @@
+{
+    "name": "Reel In",
+    "description": "Reels it four tiles toward you.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 3,
+    "range": 6,
+    "damage_multiplier": 0.5,
+    "available_elements": [
+        "WATER",
+        "WIND"
+    ],
+    "target_move": [
+        4,
+        "back"
+    ]
+}

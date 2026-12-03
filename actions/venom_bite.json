@@ -1,0 +1,19 @@
+{
+    "name": "Venom Bite",
+    "description": "A poisoned bite.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 3,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "POISON",
+            80,
+            "ALL"
+        ]
+    ]
+}

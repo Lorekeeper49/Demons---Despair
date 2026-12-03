@@ -114,7 +114,7 @@ class Level2Environment(unittest.TestCase):
             self.assertEqual(tile_distance(move.position, (0, 4)), 1)  # right next to them
 
     def test_it_pushes_a_target_onto_a_hazard(self):
-        shove = Action("Shove", "d", 1, target_move=(1, "forward"))
+        shove = Action("Shove", "d", 1, available_elements=["DARK"], target_move=(1, "forward"))
         cpu = make(name="Cpu", level=2, known_forms=[], actions=[shove])
         over_hazard, over_ground = foe("Over hazard"), foe("Over ground")
         battle = tactics([over_hazard, over_ground], [cpu],
@@ -229,7 +229,7 @@ class Level3Affinities(unittest.TestCase):
         self.assertGreater(targets["A"], 20)
 
     def test_it_ignores_seen_burst_actions(self):
-        burst = Action("Burst", "d", 1, hits=4, damage_multiplier=3.0, targets=3)
+        burst = Action("Burst", "d", 1, available_elements=["DARK"], hits=4, damage_multiplier=3.0, targets=3)
         battle, cpu, a, b = scene_two_foes(3)
         seen(battle, a, burst)
         targets = Counter(o.target.names["English"] for o in choices(battle, cpu, seeds=100))
@@ -243,24 +243,24 @@ class Level4Abilities(unittest.TestCase):
 
     def test_it_goes_for_who_it_has_seen_use_a_burst_action(self):
         battle, cpu, a, b = scene_two_foes(4)
-        seen(battle, b, Action("Burst", "d", 1, hits=3, damage_multiplier=1.5))
+        seen(battle, b, Action("Burst", "d", 1, available_elements=["DARK"], hits=3, damage_multiplier=1.5))
         self.assertIs(choice(battle, cpu).target, b)
 
     def test_it_guards_ahead_of_known_burst_when_hurt(self):
         battle, cpu, a, b = scene_two_foes(4)
-        seen(battle, a, Action("Burst", "d", 1, hits=3, damage_multiplier=2.0, targets=2))
+        seen(battle, a, Action("Burst", "d", 1, available_elements=["DARK"], hits=3, damage_multiplier=2.0, targets=2))
         cpu.health = 30
         self.assertEqual(choice(battle, cpu).kind, "guard")
 
     def test_level_3_does_not(self):
         battle, cpu, a, b = scene_two_foes(3)
-        seen(battle, a, Action("Burst", "d", 1, hits=3, damage_multiplier=2.0, targets=2))
+        seen(battle, a, Action("Burst", "d", 1, available_elements=["DARK"], hits=3, damage_multiplier=2.0, targets=2))
         cpu.health = 30
         self.assertTrue(all(o.kind == "attack" for o in choices(battle, cpu)))
 
     def test_it_does_not_guard_two_turns_running(self):
         battle, cpu, a, b = scene_two_foes(4)
-        seen(battle, a, Action("Burst", "d", 1, hits=3, damage_multiplier=2.0, targets=2))
+        seen(battle, a, Action("Burst", "d", 1, available_elements=["DARK"], hits=3, damage_multiplier=2.0, targets=2))
         cpu.health = 30
         battle.knowledge.saw_guard(cpu, battle.round)
         self.assertTrue(all(o.kind == "attack" for o in choices(battle, cpu)))
@@ -268,7 +268,7 @@ class Level4Abilities(unittest.TestCase):
     def test_it_stands_out_of_range_of_a_seen_multi_target_action(self):
         cpu = make(name="Cpu", level=4, speed=4, known_forms=[slash(name="Bow", range=5)])
         hero = foe("Hero")
-        sweep = Action("Sweep", "d", 1, targets=3, range=3)
+        sweep = Action("Sweep", "d", 1, available_elements=["DARK"], targets=3, range=3)
         battle = tactics([hero], [cpu], {cpu: (2, 2), hero: (2, 4)}, rows=6, cols=10)
         seen(battle, hero, sweep)
         for move in choices(battle, cpu):
@@ -337,26 +337,26 @@ class Level4Abilities(unittest.TestCase):
 class Level5Ailments(unittest.TestCase):
     def test_it_goes_for_the_inflicter_first(self):
         battle, cpu, a, b = scene_two_foes(5)
-        seen(battle, b, Action("Ignite", "d", 1, inflict_ailments=[("BURN", 100, "ALL")]))
+        seen(battle, b, Action("Ignite", "d", 1, available_elements=["DARK"], inflict_ailments=[("BURN", 100, "ALL")]))
         self.assertIs(choice(battle, cpu).target, b)
 
     def test_level_4_has_no_such_preference(self):
         battle, cpu, a, b = scene_two_foes(4)
-        seen(battle, b, Action("Ignite", "d", 1, inflict_ailments=[("BURN", 100, "ALL")]))
+        seen(battle, b, Action("Ignite", "d", 1, available_elements=["DARK"], inflict_ailments=[("BURN", 100, "ALL")]))
         targets = Counter(o.target.names["English"] for o in choices(battle, cpu, seeds=100))
         self.assertGreater(targets["A"], 20)
 
     def test_it_stands_out_of_an_inflicters_range(self):
         cpu = make(name="Cpu", level=5, speed=4, known_forms=[slash(name="Bow", range=5)])
         hero = foe("Hero")
-        ignite = Action("Ignite", "d", 1, inflict_ailments=[("BURN", 100, "ALL")], range=3)
+        ignite = Action("Ignite", "d", 1, available_elements=["DARK"], inflict_ailments=[("BURN", 100, "ALL")], range=3)
         battle = tactics([hero], [cpu], {cpu: (2, 2), hero: (2, 4)}, rows=6, cols=10)
         seen(battle, hero, ignite)
         for move in choices(battle, cpu):
             self.assertGreater(tile_distance(move.position, (2, 4)), 3)
 
     def test_it_cures_a_teammate(self):
-        cleanse = Action("Cleanse", "d", 1, cure_ailments=["FROZEN"], heal_multiplier=0.1)
+        cleanse = Action("Cleanse", "d", 1, available_elements=["DARK"], cure_ailments=["FROZEN"], heal_multiplier=0.1)
         mate = make(name="Mate", level=5)
         cpu = make(name="Cpu", level=5, known_forms=[], actions=[cleanse])
         battle = strategy([foe("A")], [cpu, mate], first=cpu)
@@ -364,7 +364,7 @@ class Level5Ailments(unittest.TestCase):
         self.assertEqual(choice(battle, cpu).targets, [mate])
 
     def test_level_4_does_not(self):
-        cleanse = Action("Cleanse", "d", 1, cure_ailments=["FROZEN"], heal_multiplier=0.1, damage_multiplier=1.0)
+        cleanse = Action("Cleanse", "d", 1, available_elements=["DARK"], cure_ailments=["FROZEN"], heal_multiplier=0.1, damage_multiplier=1.0)
         mate = make(name="Mate", level=4)
         cpu = make(name="Cpu", level=4, known_forms=[], actions=[cleanse])
         hero = foe("A")
@@ -375,31 +375,31 @@ class Level5Ailments(unittest.TestCase):
     def test_it_pre_buffs_once_it_knows_statuses_are_coming(self):
         tonic = Item("Tonic", "d", 1, stat_modifiers=[("defense", 2, 3)])
         battle, cpu, a, b = scene_two_foes(5, locker=[tonic])
-        seen(battle, a, Action("Ignite", "d", 1, inflict_ailments=[("BURN", 100, "ALL")]))
+        seen(battle, a, Action("Ignite", "d", 1, available_elements=["DARK"], inflict_ailments=[("BURN", 100, "ALL")]))
         option = choice(battle, cpu)
         self.assertEqual((option.kind, option.target), ("item", cpu))
 
     def test_level_4_does_not_pre_buff(self):
         tonic = Item("Tonic", "d", 1, stat_modifiers=[("defense", 2, 3)])
         battle, cpu, a, b = scene_two_foes(4, locker=[tonic])
-        seen(battle, a, Action("Ignite", "d", 1, inflict_ailments=[("BURN", 100, "ALL")]))
+        seen(battle, a, Action("Ignite", "d", 1, available_elements=["DARK"], inflict_ailments=[("BURN", 100, "ALL")]))
         self.assertTrue(all(o.kind == "attack" for o in choices(battle, cpu)))
 
     def test_it_does_not_buff_twice(self):
         tonic = Item("Tonic", "d", 1, stat_modifiers=[("defense", 2, 3)])
         battle, cpu, a, b = scene_two_foes(5, locker=[tonic])
-        seen(battle, a, Action("Ignite", "d", 1, inflict_ailments=[("BURN", 100, "ALL")]))
+        seen(battle, a, Action("Ignite", "d", 1, available_elements=["DARK"], inflict_ailments=[("BURN", 100, "ALL")]))
         object.__setattr__(cpu, "stat_modifiers", [("defense", 2, 2)])
         self.assertTrue(all(o.kind == "attack" for o in choices(battle, cpu)))
 
     def test_it_aims_ailments_at_who_has_not_shown_a_cure(self):
-        venom = Action("Venom", "d", 1, inflict_ailments=[("FROZEN", 100, "ALL")])
+        venom = Action("Venom", "d", 1, available_elements=["DARK"], inflict_ailments=[("FROZEN", 100, "ALL")])
         battle, cpu, a, b = scene_two_foes(5, known_forms=[], actions=[venom])
-        seen(battle, a, Action("Cleanse", "d", 1, cure_ailments=["BURN"]))
+        seen(battle, a, Action("Cleanse", "d", 1, available_elements=["DARK"], cure_ailments=["BURN"]))
         self.assertEqual(choice(battle, cpu).targets[0], b)
 
     def test_it_does_not_reapply_what_is_already_on(self):
-        venom = Action("Venom", "d", 1, damage_multiplier=0.1, inflict_ailments=[("FROZEN", 100, "ALL")])
+        venom = Action("Venom", "d", 1, available_elements=["DARK"], damage_multiplier=0.1, inflict_ailments=[("FROZEN", 100, "ALL")])
         battle, cpu, a, b = scene_two_foes(5, known_forms=[], actions=[venom])
         battle._add_ailment(a, "FROZEN", None)
         self.assertEqual(choice(battle, cpu).targets, [b])
@@ -414,30 +414,30 @@ class Level5Ailments(unittest.TestCase):
 
 class Level6Cures(unittest.TestCase):
     def kit(self):
-        return [Action("Burn It", "d", 2, damage_multiplier=0.2, inflict_ailments=[("BURN", 100, "ALL")]),
-                Action("Freeze It", "d", 2, damage_multiplier=0.2, inflict_ailments=[("FROZEN", 100, "ALL")])]
+        return [Action("Burn It", "d", 2, available_elements=["DARK"], damage_multiplier=0.2, inflict_ailments=[("BURN", 100, "ALL")]),
+                Action("Freeze It", "d", 2, available_elements=["DARK"], damage_multiplier=0.2, inflict_ailments=[("FROZEN", 100, "ALL")])]
 
     def test_it_picks_the_ailment_nobody_has_shown_a_cure_for(self):
         battle, cpu, a, b = scene_two_foes(6, known_forms=[], actions=self.kit())
         # FROZEN is the worse ailment, so this only passes by reading the cure.
-        seen(battle, a, Action("Thaw", "d", 1, cure_ailments=["FROZEN"]))
+        seen(battle, a, Action("Thaw", "d", 1, available_elements=["DARK"], cure_ailments=["FROZEN"]))
         self.assertTrue(all(o.action.name == "Burn It" for o in choices(battle, cpu)))
 
     def test_level_5_cannot_tell_which_ailment_is_covered(self):
         battle, cpu, a, b = scene_two_foes(5, known_forms=[], actions=self.kit())
-        seen(battle, a, Action("Thaw", "d", 1, cure_ailments=["FROZEN"]))
+        seen(battle, a, Action("Thaw", "d", 1, available_elements=["DARK"], cure_ailments=["FROZEN"]))
         self.assertTrue(all(o.action.name == "Freeze It" for o in choices(battle, cpu)))
 
     def test_when_everything_is_curable_it_baits_with_the_cheap_one(self):
-        kit = [Action("Cheap", "d", 1, damage_multiplier=0.2, inflict_ailments=[("BURN", 100, "ALL")]),
-               Action("Dear", "d", 8, damage_multiplier=0.2, inflict_ailments=[("BURN", 100, "ALL")])]
+        kit = [Action("Cheap", "d", 1, available_elements=["DARK"], damage_multiplier=0.2, inflict_ailments=[("BURN", 100, "ALL")]),
+               Action("Dear", "d", 8, available_elements=["DARK"], damage_multiplier=0.2, inflict_ailments=[("BURN", 100, "ALL")])]
         battle, cpu, a, b = scene_two_foes(6, known_forms=[], actions=kit)
-        seen(battle, a, Action("Douse", "d", 1, cure_ailments=["BURN"]))
+        seen(battle, a, Action("Douse", "d", 1, available_elements=["DARK"], cure_ailments=["BURN"]))
         self.assertTrue(all(o.action.name == "Cheap" for o in choices(battle, cpu)))
 
     def test_it_reapplies_right_after_the_bait_was_taken(self):
         battle, cpu, a, b = scene_two_foes(6, known_forms=[], actions=self.kit()[:1])
-        seen(battle, a, Action("Douse", "d", 1, cure_ailments=["BURN"]))
+        seen(battle, a, Action("Douse", "d", 1, available_elements=["DARK"], cure_ailments=["BURN"]))
         battle.knowledge.saw_cure(b, "BURN", battle.round)
         self.assertEqual(choice(battle, cpu).targets, [b])
 
@@ -528,7 +528,7 @@ class Level8Health(unittest.TestCase):
         self.assertIsNone(choice(battle, cpu).element)
 
     def test_it_times_burst_to_estimated_health(self):
-        burst = Action("Burst", "d", 3, hits=3)
+        burst = Action("Burst", "d", 3, available_elements=["DARK"], hits=3)
         cpu = make(name="Cpu", level=8, actions=[burst])
         hero = foe("A", health=100, dexterity=0)
         hero.health = 22  # one Slash won't do it (about 10); three hits of Burst will (about 31)
@@ -615,8 +615,8 @@ class Level9Analyst(unittest.TestCase):
         self.assertEqual(mind.expected_damage(hero, 1.0, "WIND"), mind.expected_damage(hero, 1.0, None))
 
     def test_it_favors_the_ailment_a_teammate_can_exploit(self):
-        kit = [Action("Burn It", "d", 2, damage_multiplier=0.2, inflict_ailments=[("BURN", 100, "ALL")]),
-               Action("Poison It", "d", 2, damage_multiplier=0.2, inflict_ailments=[("POISON", 100, "ALL")])]
+        kit = [Action("Burn It", "d", 2, available_elements=["DARK"], damage_multiplier=0.2, inflict_ailments=[("BURN", 100, "ALL")]),
+               Action("Poison It", "d", 2, available_elements=["DARK"], damage_multiplier=0.2, inflict_ailments=[("POISON", 100, "ALL")])]
         mate = make(name="Mate", level=9, known_elements=["WIND"])
         cpu = make(name="Cpu", level=9, known_forms=[], actions=kit)
         battle = strategy([foe("A")], [cpu, mate], first=cpu)
@@ -631,7 +631,7 @@ class Level9Analyst(unittest.TestCase):
 
 class Level10Oracle(unittest.TestCase):
     def inflict(self, battle, source, victim, ailment="FROZEN"):
-        seen(battle, source, Action("Set Up", "d", 1, inflict_ailments=[(ailment, 100, "ALL")]))
+        seen(battle, source, Action("Set Up", "d", 1, available_elements=["DARK"], inflict_ailments=[(ailment, 100, "ALL")]))
         battle._add_ailment(victim, ailment, None, source=source)
         battle.knowledge.saw_inflict(source, victim, ailment, battle.round)
 
@@ -652,7 +652,7 @@ class Level10Oracle(unittest.TestCase):
         self.assertEqual(Mind(battle, cpu).view.setups(), [])
 
     def test_it_takes_off_what_was_set_up(self):
-        thaw = Action("Thaw", "d", 1, cure_ailments=["FROZEN"], heal_multiplier=0.1, damage_multiplier=0.1)
+        thaw = Action("Thaw", "d", 1, available_elements=["DARK"], cure_ailments=["FROZEN"], heal_multiplier=0.1, damage_multiplier=0.1)
         mate = make(name="Mate", level=10)
         cpu = make(name="Cpu", level=10, known_forms=[], actions=[thaw])
         setter = foe("Setter")
@@ -664,7 +664,7 @@ class Level10Oracle(unittest.TestCase):
         one, two, other = foe("One"), foe("Two"), foe("Other")
         cpu = make(name="Cpu", level=10)
         battle = strategy([one, two, other], [cpu], first=cpu)
-        seen(battle, one, Action("Ignite", "d", 1, inflict_ailments=[("BURN", 100, "ALL")]))
+        seen(battle, one, Action("Ignite", "d", 1, available_elements=["DARK"], inflict_ailments=[("BURN", 100, "ALL")]))
         battle.knowledge.saw_element(cpu, "WIND", by=two)  # BURN is technical against WIND
         random.seed(1)
         self.assertGreater(Mind(battle, cpu).threat(one) - 0.75, Mind(battle, cpu).threat(other))
@@ -679,7 +679,7 @@ class Level10Oracle(unittest.TestCase):
         self.assertGreater(at_ten, Mind(battle, cpu)._ap_cost(3))
 
     def test_it_holds_the_big_one_until_the_party_commits(self):
-        burst = Action("Burst", "d", 1, hits=2, damage_multiplier=1.5)
+        burst = Action("Burst", "d", 1, available_elements=["DARK"], hits=2, damage_multiplier=1.5)
         cpu = make(name="Cpu", level=10, actions=[burst], technique=20)
         hero = foe("A", health=500, dexterity=0)
         battle = strategy([hero], [cpu], first=cpu)
@@ -687,7 +687,7 @@ class Level10Oracle(unittest.TestCase):
         random.seed(1)
         from core.cpu.decide import Option
         held = mind._score_action(Option("action", targets=[hero], action=burst))
-        battle.knowledge.saw_action(hero, Action("Anything", "d", 1), battle.round)
+        battle.knowledge.saw_action(hero, Action("Anything", "d", 1, available_elements=["DARK"]), battle.round)
         released = mind._score_action(Option("action", targets=[hero], action=burst))
         self.assertGreater(released, held)
 
@@ -697,18 +697,18 @@ class Level10Oracle(unittest.TestCase):
         battle = strategy([hero], [cpu], first=cpu)
         from core.cpu.decide import Option
         held = Mind(battle, cpu)._score_guard(Option("guard"))
-        battle.knowledge.saw_action(hero, Action("Anything", "d", 1), battle.round)
+        battle.knowledge.saw_action(hero, Action("Anything", "d", 1, available_elements=["DARK"]), battle.round)
         self.assertGreater(Mind(battle, cpu)._score_guard(Option("guard")), held)
 
     def test_it_punishes_who_just_committed(self):
         battle, cpu, a, b = scene_two_foes(10)
-        battle.knowledge.saw_action(b, Action("Anything", "d", 1), battle.round)
+        battle.knowledge.saw_action(b, Action("Anything", "d", 1, available_elements=["DARK"]), battle.round)
         self.assertIs(choice(battle, cpu, at_least=0.6).target, b)
 
     def test_above_ten_plays_the_same(self):
         for level in (10, 11, 500):
             battle, cpu, a, b = scene_two_foes(level)
-            battle.knowledge.saw_action(b, Action("Anything", "d", 1), battle.round)
+            battle.knowledge.saw_action(b, Action("Anything", "d", 1, available_elements=["DARK"]), battle.round)
             self.assertIs(choice(battle, cpu, at_least=0.6).target, b)
 
 

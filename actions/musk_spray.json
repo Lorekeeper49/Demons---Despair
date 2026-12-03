@@ -1,0 +1,22 @@
+{
+    "name": "Musk Spray",
+    "description": "A cloud nobody wants to breathe. Needs the Skunk form.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 4,
+    "targets": 3,
+    "range": 2,
+    "damage_multiplier": 0.4,
+    "available_elements": [
+        "WIND"
+    ],
+    "inflict_ailments": [
+        [
+            "POISON",
+            50,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Skunk"
+}

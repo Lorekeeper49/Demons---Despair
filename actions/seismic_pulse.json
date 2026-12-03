@@ -1,0 +1,23 @@
+{
+    "name": "Seismic Pulse",
+    "description": "A jolt through the ground. Needs Digger form; ends in Runner form.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 5,
+    "range": 4,
+    "damage_multiplier": 1.4,
+    "available_elements": [
+        "GROUND",
+        "ELECTRIC"
+    ],
+    "inflict_ailments": [
+        [
+            "PARALYSIS",
+            40,
+            "ALL"
+        ]
+    ],
+    "requires_form": "Origin Digger",
+    "end_form": "Origin Runner"
+}

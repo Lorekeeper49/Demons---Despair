@@ -1,0 +1,19 @@
+{
+    "name": "Sunder",
+    "description": "Breaks armour and leaves it wide open.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 7,
+    "damage_multiplier": 3.0,
+    "available_elements": [
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "GROWING_WEAKNESS",
+            40,
+            "ALL"
+        ]
+    ]
+}

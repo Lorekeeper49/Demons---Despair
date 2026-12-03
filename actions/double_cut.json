@@ -1,0 +1,15 @@
+{
+    "name": "Double Cut",
+    "description": "Two quick cuts; each can carry a different element.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 3,
+    "hits": 2,
+    "damage_multiplier": 1.1,
+    "available_elements": [
+        "FIRE",
+        "ICE",
+        "WIND"
+    ]
+}

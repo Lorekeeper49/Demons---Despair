@@ -1,0 +1,22 @@
+{
+    "name": "Web of Strings",
+    "description": "Strings over up to four foes.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 7,
+    "targets": 4,
+    "range": 4,
+    "damage_multiplier": 0.8,
+    "available_elements": [
+        "WIND",
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "LOCKED",
+            50,
+            "ALL"
+        ]
+    ]
+}
