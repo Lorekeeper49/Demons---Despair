@@ -2,7 +2,11 @@
     "name": "Pig",
     "description": "PLACEHOLDER description.",
     "kind": "animal",
-    "size": 1,
+    "size": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+    },
     "speed_bonus": 0,
     "movement": "walk",
     "affinities": {},

@@ -2,7 +2,11 @@
     "name": "Rhinoceros",
     "description": "PLACEHOLDER description.",
     "kind": "animal",
-    "size": 3,
+    "size": {
+        "x": 3,
+        "y": 3,
+        "z": 3
+    },
     "speed_bonus": 1,
     "movement": "walk",
     "affinities": {},

@@ -127,7 +127,7 @@ class Level2Environment(unittest.TestCase):
         # A wall down column 4 with one gap in it, at (2, 4), which is where the CPU is standing.
         walls = {(r, 4): VOID for r in (0, 1, 3, 4)}
         hero = foe("Hero")
-        cpu = make(name="Cpu", level=2, speed=2)
+        cpu = make(name="Cpu", level=2, speed=1)  # even sprinting (2) won't reach anyone
         battle = tactics([hero], [cpu], {cpu: (2, 4), hero: (2, 9)}, rows=5, cols=10, terrain=walls)
         self.assertEqual(choice(battle, cpu).kind, "guard")
 
@@ -138,6 +138,17 @@ class Level2Environment(unittest.TestCase):
         battle = tactics([hero], [cpu], {cpu: (2, 4), hero: (2, 7)}, rows=5, cols=10, terrain=walls)
         for move in choices(battle, cpu):
             self.assertEqual(tile_distance(move.position, (2, 7)), 1)
+
+    def test_it_grows_impatient_with_hazards_it_cannot_get_past(self):
+        # The only way to the hero is across two Dangerous tiles. Fresh, it won't; after a few turns
+        # of getting nowhere, it will.
+        cpu = make(name="Cpu", level=2, speed=2)
+        hero = foe("Hero")
+        hazards = {(r, c): DANGEROUS for r in range(3) for c in (1, 2)}
+        battle = tactics([hero], [cpu], {cpu: (1, 0), hero: (1, 3)}, rows=3, cols=4, terrain=hazards)
+        self.assertNotEqual(choice(battle, cpu).kind, "move")
+        battle._combatant_for(cpu).cpu_idle_turns = 3
+        self.assertTrue(all(o.kind == "move" for o in choices(battle, cpu)))
 
     def test_it_makes_for_a_chokepoint_when_nobody_is_in_reach(self):
         walls = {(r, 4): VOID for r in (0, 1, 3, 4)}

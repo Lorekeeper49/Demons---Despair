@@ -29,6 +29,16 @@ TERRAIN_MOVE_COST: dict[SquareType, int] = {
 DANGEROUS_DAMAGE_FRACTION = 0.1      # of the victim's max health, per Dangerous tile entered
 DANGEROUS_DAMAGE_ELEMENT = "BASIC"   # goes through affinities and Defense like any other damage
 
+# Bodies, flight and sprinting (core.battle reads these too). The size of anyone not in a shapeshift,
+# as (x, y, z): x tiles across, y tiles long (along the way it faces), z meters tall.
+CHARACTER_SIZE = (1, 1, 1)
+TAKEOFF_SPEED = 25          # a flyer needs this much speed to take off, or to be sprinting
+SPRINT_AP_COST = 3
+SPRINT_SPEED_MULTIPLIER = 2
+MAX_ALTITUDE = 10           # PLACEHOLDER: how high (meters) anything can fly; None = no ceiling
+FALL_DAMAGE_FRACTION = 0.05  # PLACEHOLDER: of max health, per meter fallen
+FALL_DAMAGE_ELEMENT = "BASIC"
+
 
 class Grid:
     """

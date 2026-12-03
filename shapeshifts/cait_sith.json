@@ -2,7 +2,11 @@
     "name": "Cait Sith",
     "description": "PLACEHOLDER description.",
     "kind": "mythical",
-    "size": 1,
+    "size": {
+        "x": 1,
+        "y": 1,
+        "z": 1
+    },
     "speed_bonus": 1,
     "movement": "walk",
     "affinities": {

@@ -26,7 +26,11 @@ from core.ailments import AILMENT_RULES, AilmentRule
 from core.constants import ALL_ELEMENTS
 from core.cpu.decide import play_turn
 from core.cpu.knowledge import BattleKnowledge
-from core.grid import DANGEROUS_DAMAGE_ELEMENT, DANGEROUS_DAMAGE_FRACTION, TERRAIN_MOVE_COST, Grid, SquareType
+from core.geometry import Body, gap, body_distance, oriented  # Body/body_distance: also core.battle's own API
+from core.grid import (
+    CHARACTER_SIZE, DANGEROUS_DAMAGE_ELEMENT, DANGEROUS_DAMAGE_FRACTION, FALL_DAMAGE_ELEMENT, FALL_DAMAGE_FRACTION,
+    MAX_ALTITUDE, SPRINT_AP_COST, SPRINT_SPEED_MULTIPLIER, TAKEOFF_SPEED, TERRAIN_MOVE_COST, Grid, SquareType,
+)
 from core.attack_forms import BURROW, FLY, WALK, OriginForm
 from core.models import Action, AttackForm, DemonCharacter, Item, prompt_roll
 from core.shapeshifts import SHAPESHIFT_POOL, canonical_shapeshift, with_article
@@ -35,18 +39,10 @@ _NO_RULE = AilmentRule()
 
 Position = tuple[int, int]
 
-
-def footprint(anchor: Position, size: int) -> list[Position]:
-    """The tiles a body of `size` (1 = 1x1, 2 = 2x2...) covers with its top-left tile on `anchor`."""
-    return [(anchor[0] + dr, anchor[1] + dc) for dr in range(size) for dc in range(size)]
-
-
-def body_distance(a: Position, a_size: int, b: Position, b_size: int) -> int:
-    """Chebyshev distance between the nearest tiles of two bodies: 1 means touching (diagonals
-    count), 0 overlapping."""
-    rows = max(0, b[0] - (a[0] + a_size - 1), a[0] - (b[0] + b_size - 1))
-    cols = max(0, b[1] - (a[1] + a_size - 1), a[1] - (b[1] + b_size - 1))
-    return max(rows, cols)
+# Evading an attack trains speed: a miss whose to-hit result was over this earns the target this much
+# speed exp (see Battle._note_evasion).
+EVASION_ROLL_OVER = 10
+EVASION_SPEED_EXP = 1
 
 
 class BattleType(Enum):
@@ -82,6 +78,10 @@ class Combatant:
     cpu_steps: int = 0    # things the CPU has done this turn (core.cpu.decide caps them)
     cpu_moves: int = 0    # how many of those were moves
     element_used: str | None = None  # the last element used this turn (a Dragonborn takes it on at the end)
+    altitude: int = 0     # meters off the ground (only a flyer is ever above 0) — see Battle.change_altitude
+    sprinting: bool = False  # sprinted this turn: double speed, may take off, can't guard
+    cpu_acted: bool = False   # the CPU attacked, used an Action, an item or took control this turn
+    cpu_idle_turns: int = 0   # CPU turns in a row it couldn't do any of that (core.cpu.decide's patience)
 
 
 @dataclass
@@ -187,15 +187,15 @@ class Battle:
         """Put a combatant on the grid, optionally facing a starting direction. TACTICS only, call before start()."""
         if self.battle_type is not BattleType.TACTICS:
             raise ValueError("place() only applies to TACTICS battles")
-        refusal = self._body_refusal(character, position)
+        if facing not in _FACING_VECTORS:
+            raise ValueError(f"invalid facing: {facing!r}")
+        refusal = self._body_refusal(character, position, facing=facing)
         if refusal == "out_of_bounds":
             raise ValueError(f"{position} is outside the grid (or the body doesn't fit there)")
         if refusal == "invalid_tile":
             raise ValueError(f"{position} is not a valid tile")
         if refusal == "occupied":
             raise ValueError(f"{position} is already occupied")
-        if facing not in _FACING_VECTORS:
-            raise ValueError(f"invalid facing: {facing!r}")
         combatant = self._combatant_for(character)
         combatant.position = position
         combatant.facing = facing
@@ -339,6 +339,8 @@ class Battle:
         combatant.used_item_this_turn = False
         combatant.switched_form_this_turn = False
         combatant.element_used = None
+        combatant.sprinting = False
+        combatant.cpu_acted = False
         self._tick_durations(character)
 
     def _settle_affinities(self, character: DemonCharacter) -> None:
@@ -512,11 +514,15 @@ class Battle:
             return ActionOutcome(False, reason="unknown_form")
         if name == user.traversal_form:
             return ActionOutcome(False, reason="already_in_that_form")
+        form = next((f for f in user.traversal_forms if f.name == name), None)
+        if self._would_fall(user, form.movement if form else WALK) and self._landing_spot(user) is None:
+            return ActionOutcome(False, reason="no_room")  # it would fall with nowhere to land
         user.set_traversal_form(name)
         combatant.switched_form_this_turn = True
         self.log.append(
             f"{self._name(user)} switches to {name}." if name else f"{self._name(user)} leaves their traversal form."
         )
+        self._fall_if_grounded(user)
         return ActionOutcome(True)
 
     @staticmethod
@@ -528,10 +534,15 @@ class Battle:
         have `speed_bonus` and `movement`), or None."""
         return character.current_shapeshift or self.traversal_form_of(character)
 
-    def speed_of(self, character: DemonCharacter) -> int:
-        """Speed, plus what the traversal form or shapeshift it's in adds."""
+    def base_speed_of(self, character: DemonCharacter) -> int:
+        """Speed, plus what the traversal form or shapeshift it's in adds — not counting a sprint."""
         form = self._body_form(character)
         return character.speed + (form.speed_bonus if form else 0)
+
+    def speed_of(self, character: DemonCharacter) -> int:
+        """Its speed this turn: base_speed_of, doubled (SPRINT_SPEED_MULTIPLIER) while sprinting."""
+        sprinting = self._combatant_for(character).sprinting
+        return self.base_speed_of(character) * (SPRINT_SPEED_MULTIPLIER if sprinting else 1)
 
     def movement_mode(self, character: DemonCharacter) -> str:
         """How it gets around: core.attack_forms.WALK, FLY or BURROW, from its traversal form or
@@ -540,10 +551,28 @@ class Battle:
         return form.movement if form else WALK
 
     @staticmethod
-    def size_of(character: DemonCharacter) -> int:
-        """How many tiles a side its body is: a shapeshift's size, otherwise 1."""
+    def size_of(character: DemonCharacter) -> tuple[int, int, int]:
+        """Its body's (x, y, z): a shapeshift's size, otherwise CHARACTER_SIZE."""
         shape = character.current_shapeshift
-        return shape.size if shape else 1
+        return shape.dimensions if shape else CHARACTER_SIZE
+
+    def altitude_of(self, character: DemonCharacter) -> int:
+        """Meters off the ground (always 0 in Strategy, which has no map)."""
+        return self._combatant_for(character).altitude
+
+    def body_of(
+        self, character: DemonCharacter, *, anchor: Position | None = None, facing: str | None = None,
+        altitude: int | None = None, size: tuple | None = None,
+    ) -> Body | None:
+        """Its Body as it is — or with any of those changed, to ask "what if". None without a position
+        (STRATEGY)."""
+        combatant = self._combatant_for(character)
+        anchor = combatant.position if anchor is None else anchor
+        if anchor is None:
+            return None
+        x, y, z = self.size_of(character) if size is None else size
+        rows, cols = oriented(x, y, combatant.facing if facing is None else facing)
+        return Body(anchor[0], anchor[1], rows, cols, combatant.altitude if altitude is None else altitude, z)
 
     # ── Skinwalker shapeshifts (see BATTLE_RULES.md's "Species" section) ─────────────
 
@@ -568,16 +597,28 @@ class Battle:
             return "unknown_form"
         if key == user.shapeshift:
             return "already_in_that_form"
-        if self.battle_type is BattleType.TACTICS and self._room_for(user, key) is None:
-            return "no_room"
+        if self.battle_type is BattleType.TACTICS:
+            spot = self._room_for(user, key)
+            if spot is None:
+                return "no_room"
+            shape = SHAPESHIFT_POOL.get(key)
+            if self._would_fall(user, shape.movement if shape else WALK) \
+                    and self._landing_spot(user, near=spot, size=self._size_named(key)) is None:
+                return "no_room"  # it would fall with nowhere to land
         return None
+
+    @staticmethod
+    def _size_named(name: str | None) -> tuple[int, int, int]:
+        return SHAPESHIFT_POOL[name].dimensions if name else CHARACTER_SIZE
 
     def _room_for(self, user: DemonCharacter, name: str | None) -> Position | None:
         """Where `user`'s top-left tile would be in that shape: where it is now if the body fits there,
         otherwise the nearest spot whose body still covers the tile it's on. None if there's no room."""
-        size = SHAPESHIFT_POOL[name].size if name else 1
+        size = self._size_named(name)
+        rows, cols = oriented(size[0], size[1], self._combatant_for(user).facing)
         r, c = self.position_of(user)
-        spots = sorted(((r - dr, c - dc) for dr in range(size) for dc in range(size)), key=lambda p: (abs(p[0] - r) + abs(p[1] - c)))
+        spots = sorted(((r - dr, c - dc) for dr in range(rows) for dc in range(cols)),
+                       key=lambda p: (abs(p[0] - r) + abs(p[1] - c)))
         return next((spot for spot in spots if self._body_refusal(user, spot, size=size) is None), None)
 
     def switch_shapeshift(self, user: DemonCharacter, name: str | None) -> ActionOutcome:
@@ -597,6 +638,117 @@ class Battle:
         self.log.append(
             f"{self._name(user)} turns into {with_article(key)}." if key else f"{self._name(user)} returns to their own body."
         )
+        self._fall_if_grounded(user)
+        return ActionOutcome(True)
+
+    # ── Flight and sprinting (see BATTLE_RULES.md's "Movement & speed" section) ──────
+
+    def _would_fall(self, character: DemonCharacter, movement: str) -> bool:
+        return self.battle_type is BattleType.TACTICS and self.altitude_of(character) > 0 and movement != FLY
+
+    def _landing_spot(
+        self, character: DemonCharacter, *, near: Position | None = None, size: tuple | None = None,
+    ) -> Position | None:
+        """The nearest spot (to `near`, by default where it is) where its body fits on the ground."""
+        near = self.position_of(character) if near is None else near
+        spots = sorted(((r, c) for r in range(self.grid.rows) for c in range(self.grid.cols)),
+                       key=lambda p: (max(abs(p[0] - near[0]), abs(p[1] - near[1])), abs(p[0] - near[0]) + abs(p[1] - near[1])))
+        return next((s for s in spots if self._body_refusal(character, s, size=size, altitude=0) is None), None)
+
+    def _fall_if_grounded(self, character: DemonCharacter) -> None:
+        """Something off the ground that can't fly any more drops: onto the nearest spot its body fits,
+        taking FALL_DAMAGE_FRACTION of its max health per meter fallen (through Defense), and whatever
+        the ground it lands on does. See BATTLE_RULES.md."""
+        if not self._would_fall(character, self.movement_mode(character)):
+            return
+        combatant = self._combatant_for(character)
+        meters = combatant.altitude
+        combatant.position = self._landing_spot(character)
+        combatant.altitude = 0
+        delta, _reflected = self._apply_damage(
+            character, 1.0, character.max_health * FALL_DAMAGE_FRACTION * meters, 100, FALL_DAMAGE_ELEMENT,
+        )
+        self.log.append(f"{self._name(character)} falls {meters} m to {combatant.position}: {delta:+.0f} HP.")
+        self._enter_tile(character, None)
+        if character.health <= 0 and character is self.current.character:
+            self.next_turn()
+
+    def can_take_off(self, character: DemonCharacter) -> bool:
+        """Taking off needs TAKEOFF_SPEED (traversal form or shapeshift included), or a sprint."""
+        return self.base_speed_of(character) >= TAKEOFF_SPEED or self._combatant_for(character).sprinting
+
+    def altitude_refusal(self, character: DemonCharacter, altitude: int) -> str | None:
+        """Why change_altitude() would refuse this right now (None = it wouldn't)."""
+        if self.battle_type is not BattleType.TACTICS:
+            return "not_a_tactics_battle"
+        if character is not self.current.character:
+            return "not_your_turn"
+        if self._blocks(character, "move"):
+            return "locked"
+        if isinstance(altitude, bool) or not isinstance(altitude, int) or altitude < 0:
+            return "invalid_altitude"
+        if MAX_ALTITUDE is not None and altitude > MAX_ALTITUDE:
+            return "too_high"
+        now = self.altitude_of(character)
+        if altitude == now:
+            return "already_there"
+        if self.movement_mode(character) != FLY:
+            return "cant_fly"
+        if now == 0 and not self.can_take_off(character):
+            return "too_slow_to_take_off"
+        if abs(altitude - now) > self.movement_remaining(character):
+            return "too_far"
+        position = self.position_of(character)
+        for level in range(min(now, altitude), max(now, altitude) + 1):
+            refusal = self._body_refusal(character, position, altitude=level)
+            if refusal:
+                return refusal  # someone in the way, or landing on void
+        return None
+
+    def change_altitude(self, character: DemonCharacter, altitude: int) -> ActionOutcome:
+        """A flyer goes up or down to `altitude` meters, straight up or down from where it is, for 1
+        movement a meter. Leaving the ground (taking off) needs TAKEOFF_SPEED or a sprint; after that
+        only movement. See BATTLE_RULES.md's "Movement & speed" section."""
+        refusal = self.altitude_refusal(character, altitude)
+        if refusal:
+            return ActionOutcome(False, reason=refusal)
+        combatant = self._combatant_for(character)
+        was = combatant.altitude
+        combatant.movement_used += abs(altitude - was)
+        combatant.altitude = altitude
+        verb = "takes off to" if was == 0 else "lands" if altitude == 0 else "rises to" if altitude > was else "drops to"
+        self.log.append(f"{self._name(character)} {verb}{'' if altitude == 0 else f' {altitude} m'}.")
+        if altitude == 0:
+            self._enter_tile(character, None)
+            if character.health <= 0:
+                self.next_turn()
+        return ActionOutcome(True)
+
+    def sprint_refusal(self, character: DemonCharacter) -> str | None:
+        """Why sprint() would refuse this right now (None = it wouldn't)."""
+        if self.battle_type is not BattleType.TACTICS:
+            return "not_a_tactics_battle"
+        if character is not self.current.character:
+            return "not_your_turn"
+        combatant = self._combatant_for(character)
+        if combatant.sprinting:
+            return "already_sprinting"
+        if self._blocks(character, "move"):
+            return "locked"
+        if character.action_points < SPRINT_AP_COST:
+            return "no_action_points"
+        return None
+
+    def sprint(self, character: DemonCharacter) -> ActionOutcome:
+        """Spend SPRINT_AP_COST action points to sprint for the rest of the turn: speed doubled
+        (SPRINT_SPEED_MULTIPLIER, movement already spent stays spent), a flyer may take off however
+        slow it is, and it can't guard this turn."""
+        refusal = self.sprint_refusal(character)
+        if refusal:
+            return ActionOutcome(False, reason=refusal)
+        character.action_points -= SPRINT_AP_COST
+        self._combatant_for(character).sprinting = True
+        self.log.append(f"{self._name(character)} sprints.")
         return ActionOutcome(True)
 
     # ── Ailments (see BATTLE_RULES.md's "Ailments" and "Technical moves" sections) ──
@@ -717,33 +869,40 @@ class Battle:
         return self._combatant_for(character).position
 
     def distance(self, a: DemonCharacter, b: DemonCharacter) -> int | None:
-        """Chebyshev grid distance between the nearest tiles of their bodies (see body_distance). None
-        if either combatant has no position (STRATEGY)."""
-        pa = self.position_of(a)
-        return None if pa is None else self.distance_from(pa, self.size_of(a), b)
+        """Distance between the nearest parts of their bodies, height included (see body_distance).
+        None if either combatant has no position (STRATEGY)."""
+        return self.distance_from(a, b)
 
-    def distance_from(self, anchor: Position, size: int, other: DemonCharacter) -> int | None:
-        """How far a body of `size` with its top-left tile on `anchor` would be from `other`."""
-        pb = self.position_of(other)
-        return None if pb is None else body_distance(anchor, size, pb, self.size_of(other))
+    def distance_from(
+        self, character: DemonCharacter, other: DemonCharacter, *, anchor: Position | None = None,
+        altitude: int | None = None,
+    ) -> int | None:
+        """How far `character` is from `other` — or would be, with its top-left tile on `anchor` and/or
+        at `altitude`."""
+        a, b = self.body_of(character, anchor=anchor, altitude=altitude), self.body_of(other)
+        return None if a is None or b is None else body_distance(a, b)
 
     def tiles_of(self, character: DemonCharacter) -> list[Position]:
-        """Every tile its body covers (none in STRATEGY)."""
-        position = self.position_of(character)
-        return [] if position is None else footprint(position, self.size_of(character))
+        """Every tile its body covers, whatever its altitude (none in STRATEGY)."""
+        body = self.body_of(character)
+        return [] if body is None else body.tiles
 
-    def _tiles_of_everyone_but(self, character: DemonCharacter | None) -> set[Position]:
-        return {tile for c in self.combatants if c.character is not character for tile in self.tiles_of(c.character)}
+    def _others(self, character: DemonCharacter | None) -> list[Body]:
+        return [b for c in self.combatants if c.character is not character for b in [self.body_of(c.character)] if b]
 
-    def _body_refusal(self, character: DemonCharacter, anchor: Position, *, size: int | None = None) -> str | None:
-        """Why its body (of its own size, or `size`) couldn't stand with its top-left tile on `anchor`:
-        out_of_bounds, invalid_tile (void under it) or occupied. None if it could."""
-        tiles = footprint(anchor, self.size_of(character) if size is None else size)
-        if not all(0 <= r < self.grid.rows and 0 <= c < self.grid.cols for r, c in tiles):
+    def _body_refusal(
+        self, character: DemonCharacter, anchor: Position, *, size: tuple | None = None, facing: str | None = None,
+        altitude: int | None = None,
+    ) -> str | None:
+        """Why its body (as it is, or with any of those changed) couldn't be with its top-left tile on
+        `anchor`: out_of_bounds, invalid_tile (on the ground over void) or occupied (overlapping
+        someone, height included — a flyer can hover over a shorter body). None if it could."""
+        body = self.body_of(character, anchor=anchor, size=size, facing=facing, altitude=altitude)
+        if not all(0 <= r < self.grid.rows and 0 <= c < self.grid.cols for r, c in body.tiles):
             return "out_of_bounds"
-        if any(self.grid.get(*tile) == SquareType.EMPTY for tile in tiles):
+        if body.altitude == 0 and any(self.grid.get(*tile) == SquareType.EMPTY for tile in body.tiles):
             return "invalid_tile"
-        if self._tiles_of_everyone_but(character) & set(tiles):
+        if any(body_distance(body, other) == 0 for other in self._others(character)):
             return "occupied"
         return None
 
@@ -782,12 +941,33 @@ class Battle:
         pays 1 a step and can fly over void, a burrower passes under other characters, and neither is
         hurt by Dangerous tiles — but nobody can stop on void or on someone else. When two routes cost
         the same, the one hurting over fewer Dangerous tiles wins. `start` itself isn't in the result.
-        With no `mover`, a 1x1 walker standing on `start`."""
-        mode = self.movement_mode(mover) if mover is not None else WALK
-        size = self.size_of(mover) if mover is not None else 1
+        With no `mover`, a 1x1 walker standing on `start`. It keeps its facing and altitude all the
+        way (see move and change_altitude); a flyer off the ground passes over anyone it clears, and
+        can stop over void."""
         if mover is None:
             mover = next((c.character for c in self.combatants if c.position == start), None)
-        others = self._tiles_of_everyone_but(mover)
+        mode = self.movement_mode(mover) if mover is not None else WALK
+        shape = self.body_of(mover, anchor=start) if mover is not None else Body(*start)
+        # It keeps its height all the way, so the only bodies it can bump into are the ones whose
+        # meters overlap its own: their tiles are what's blocked.
+        blocked = {tile for other in self._others(mover)
+                   if gap(other.altitude, other.height, shape.altitude, shape.height) == 0 for tile in other.tiles}
+
+        offsets = [(dr, dc) for dr in range(shape.rows) for dc in range(shape.cols)]
+        rows, cols, cells = self.grid.rows, self.grid.cols, self.grid  # cells[r][c]: the terrain there
+        looked_at: dict[Position, tuple | None] = {}
+
+        def look(anchor: Position) -> tuple | None:
+            """(its tiles, whether any is void, whether any is blocked) there; None if off the map."""
+            if anchor not in looked_at:
+                tiles = frozenset((anchor[0] + dr, anchor[1] + dc) for dr, dc in offsets)
+                if all(0 <= r < rows and 0 <= c < cols for r, c in tiles):
+                    looked_at[anchor] = (tiles, any(cells[r][c] == SquareType.EMPTY for r, c in tiles),
+                                         not blocked.isdisjoint(tiles))
+                else:
+                    looked_at[anchor] = None
+            return looked_at[anchor]
+
         best: dict[Position, Route] = {}
         queue: list[tuple[int, int, Position, tuple[Position, ...]]] = [(0, 0, start, ())]
         settled = set()
@@ -796,24 +976,20 @@ class Battle:
             if position in settled:
                 continue
             settled.add(position)
-            body = footprint(position, size)
-            if position != start and not others & set(body) and all(self.grid.get(*t) != SquareType.EMPTY for t in body):
+            here = look(position)
+            if position != start and not here[2] and (shape.altitude > 0 or not here[1]):
                 best[position] = Route(cost, hazards, path)
             for dr in (-1, 0, 1):
                 for dc in (-1, 0, 1):
                     step = (position[0] + dr, position[1] + dc)
                     if step in settled:
                         continue
-                    new_body = footprint(step, size)
-                    if not all(0 <= r < self.grid.rows and 0 <= c < self.grid.cols for r, c in new_body):
+                    there = look(step)
+                    if there is None or (mode != FLY and there[1]) or (mode != BURROW and there[2]):
                         continue
-                    if mode != FLY and any(self.grid.get(*t) == SquareType.EMPTY for t in new_body):
-                        continue
-                    if mode != BURROW and others & set(new_body):
-                        continue
-                    entered = [self.grid.get(*t) for t in set(new_body) - set(body)]
+                    entered = [cells[r][c] for r, c in there[0] - here[0]]
                     step_cost = 1 if mode == FLY else max(TERRAIN_MOVE_COST[t] for t in entered)
-                    hurts = mode == WALK and SquareType.DANGEROUS in entered
+                    hurts = mode == WALK and shape.altitude == 0 and SquareType.DANGEROUS in entered
                     heapq.heappush(queue, (cost + step_cost, hazards + hurts, step, (*path, step)))
         return best
 
@@ -857,8 +1033,13 @@ class Battle:
             if character.health <= 0:
                 break
         # Voluntary movement turns you to face the way you walked; being forced to
-        # move (see _apply_forced_move) does not.
-        combatant.facing = self._facing_from_delta(previous_position, combatant.position)
+        # move (see _apply_forced_move) does not. A long body turns with it — if it fits that way.
+        facing = self._facing_from_delta(previous_position, combatant.position)
+        if facing != combatant.facing:
+            if self._body_refusal(character, combatant.position, facing=facing) is None:
+                combatant.facing = facing
+            else:
+                self.log.append(f"{self._name(character)} has no room to turn {facing}.")
         if character.health <= 0:
             self.next_turn()  # the ground finished them off
         return ActionOutcome(True)
@@ -868,15 +1049,18 @@ class Battle:
         form included) minus what the tiles it has moved onto this turn cost."""
         return max(0.0, self.speed_of(character) - self._combatant_for(character).movement_used)
 
-    def _enter_tile(self, character: DemonCharacter, previous: Position, *, by: DemonCharacter | None = None) -> None:
-        """What the ground `character` just stepped onto from `previous` does to them, walking or pushed
-        (`by` = who pushed them): any Dangerous tile its body newly covers deals damage — once a step,
-        however many — unless they're flying over it or burrowing under it. See BATTLE_RULES.md's
-        "Terrain" section."""
-        position = self._combatant_for(character).position
-        size = self.size_of(character)
-        entered = set(footprint(position, size)) - set(footprint(previous, size))
-        if self.movement_mode(character) != WALK or not any(self.grid.get(*t) == SquareType.DANGEROUS for t in entered):
+    def _enter_tile(
+        self, character: DemonCharacter, previous: Position | None, *, by: DemonCharacter | None = None,
+    ) -> None:
+        """What the ground `character` just stepped (or landed) onto from `previous` does to them, walking
+        or pushed (`by` = who pushed them): any Dangerous tile its body newly covers deals damage — once
+        a step, however many — unless they're off the ground, flying over it or burrowing under it.
+        `previous` None means it all counts as new (a landing). See BATTLE_RULES.md's "Terrain" section."""
+        body = self.body_of(character)
+        position = body.anchor
+        entered = set(body.tiles) - set(self.body_of(character, anchor=previous).tiles if previous else ())
+        if body.altitude > 0 or self.movement_mode(character) != WALK \
+                or not any(self.grid.get(*t) == SquareType.DANGEROUS for t in entered):
             return
         was_standing = character.health > 0
         delta, _reflected = self._apply_damage(
@@ -1102,6 +1286,7 @@ class Battle:
         self.knowledge.saw_roll(target)
 
         if not hit:
+            self._note_evasion(target, user, d20)
             counter = None
             if allow_counter:
                 # A natural 1 still gives the target a counter chance -- with advantage
@@ -1141,6 +1326,13 @@ class Battle:
             technical_ailment=technical_ailment, health_delta=delta, reflected_delta=reflected, element=element,
         )
 
+    def _note_evasion(self, evader: DemonCharacter, attacker: DemonCharacter, d20: int) -> None:
+        """A real dodge: an attack (or counter) on `evader` whose to-hit result was over
+        EVASION_ROLL_OVER and still missed earns it EVASION_SPEED_EXP speed exp. A natural 1 (-20) never
+        counts, and nor does a missed heal on a teammate. See BATTLE_RULES.md's "Characters" section."""
+        if d20 > EVASION_ROLL_OVER and not self._is_friendly(attacker, evader):
+            evader.increase_stat("speed", EVASION_SPEED_EXP)
+
     async def _attempt_counter(
         self, defender: DemonCharacter, attacker: DemonCharacter, reused_d100: int, *, advantage: int = 0
     ) -> HitResult | None:
@@ -1154,6 +1346,7 @@ class Battle:
         unmissable = self._unmissable(attacker)
         hit = not natural_one and (critical or unmissable or d20 > effective_evasion)
         if not hit:
+            self._note_evasion(attacker, defender, d20)
             return HitResult(True, hit=False, element="BASIC")
 
         used_d100 = reused_d100 * 2 if critical else reused_d100
@@ -1334,6 +1527,8 @@ class Battle:
             return "prone" if character.has_ailment("PRONE") else "enraged"
         if character.attacks_remaining < character.attack_limit or self._combatant_for(character).used_item_this_turn:
             return "already_acted"
+        if self._combatant_for(character).sprinting:
+            return "sprinting"  # sprinting and guarding don't go together
         return None
 
     def guard(self, character: DemonCharacter) -> ActionOutcome:

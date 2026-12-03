@@ -10,7 +10,7 @@ from pathlib import Path
 
 from tests.support import choices, foe, make, run, slash, strategy, tactics, use_dice
 import core.shapeshifts as S
-from core.battle import Battle, BattleType, body_distance, footprint
+from core.battle import Battle, BattleType, Body, body_distance
 from core.grid import Grid, SquareType
 from core.models import Action, CPUAlly, CPUEnemy, DemonCharacter, DemonEnemy
 from core.shapeshifts import SHAPESHIFT_POOL, Shapeshift, canonical_shapeshift, filter_shapeshifts
@@ -55,12 +55,13 @@ class Pool(unittest.TestCase):
 
     def test_every_shape_is_sound(self):
         for s in SHAPESHIFT_POOL.values():
-            self.assertGreaterEqual(s.size, 1, s.name)
+            self.assertTrue(all(n >= 1 for n in s.dimensions), s.name)
             self.assertTrue(s.attacks, s.name)
             self.assertTrue(all(a.cost >= 1 and not a.is_traversal for a in s.attacks), s.name)
 
     def test_there_are_big_ones_flyers_and_burrowers(self):
-        self.assertTrue(filter_shapeshifts(size=3))
+        self.assertTrue(any(s.dimensions[0] >= 3 for s in SHAPESHIFT_POOL.values()))
+        self.assertTrue(filter_shapeshifts(size=(1, 1, 1)))
         self.assertTrue(filter_shapeshifts(movement="fly"))
         self.assertTrue(filter_shapeshifts(movement="burrow"))
 
@@ -88,6 +89,8 @@ class Pool(unittest.TestCase):
             (Path(tmp) / "a.json").write_text(json.dumps(good), encoding="utf-8")
             self.assertEqual(list(S.load_shapeshift_pool(Path(tmp))), ["A"])
             for bad in ({**good, "name": "B", "size": 0}, {**good, "name": "B", "movement": "teleport"},
+                        {**good, "name": "B", "size": {"x": 1, "y": 0, "z": 1}},
+                        {**good, "name": "B", "size": {"x": 1, "y": 2}},
                         {**good, "name": "B", "attacks": []}, {**good, "name": "B", "kind": "robot"},
                         {**good, "name": "B", "aliases": ["a"]}, {**good, "name": "B", "affinities": {"FIRE": "likes"}},
                         {**good, "name": "B", "attacks": [{"name": "X", "description": "d", "cost": 0}]},
@@ -228,11 +231,11 @@ class BigBodies(unittest.TestCase):
         with_shapes(self, shape("Lump", size=2), shape("Mountain", size=3))
 
     def test_footprint_and_distance(self):
-        self.assertEqual(footprint((1, 1), 2), [(1, 1), (1, 2), (2, 1), (2, 2)])
-        self.assertEqual(body_distance((0, 0), 2, (0, 2), 1), 1)   # touching the side
-        self.assertEqual(body_distance((0, 0), 2, (2, 2), 1), 1)   # touching the corner
-        self.assertEqual(body_distance((0, 0), 2, (0, 3), 1), 2)
-        self.assertEqual(body_distance((0, 0), 3, (1, 1), 1), 0)   # overlapping
+        self.assertEqual(Body(1, 1, 2, 2).tiles, [(1, 1), (1, 2), (2, 1), (2, 2)])
+        self.assertEqual(body_distance(Body(0, 0, 2, 2), Body(0, 2)), 1)   # touching the side
+        self.assertEqual(body_distance(Body(0, 0, 2, 2), Body(2, 2)), 1)   # touching the corner
+        self.assertEqual(body_distance(Body(0, 0, 2, 2), Body(0, 3)), 2)
+        self.assertEqual(body_distance(Body(0, 0, 3, 3), Body(1, 1)), 0)   # overlapping
 
     def test_melee_reaches_from_any_side_of_a_big_body(self):
         sw = walker(shapes=["Mountain"], current="Mountain")
@@ -329,7 +332,7 @@ class CPUShapeshifting(unittest.TestCase):
         moves = [o for o in choices(battle, cpu) if o.kind == "move"]
         self.assertTrue(moves)
         for move in moves:
-            self.assertEqual(body_distance(move.position, 2, (0, 4), 1), 1)  # its body ends up touching
+            self.assertEqual(body_distance(battle.body_of(cpu, anchor=move.position), Body(0, 4)), 1)  # touching
 
     def test_whole_battles_with_skinwalkers_finish(self):
         names = list(SHAPESHIFT_POOL)

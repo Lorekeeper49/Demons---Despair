@@ -2,7 +2,11 @@
     "name": "Lion",
     "description": "PLACEHOLDER description.",
     "kind": "animal",
-    "size": 2,
+    "size": {
+        "x": 2,
+        "y": 2,
+        "z": 2
+    },
     "speed_bonus": 2,
     "movement": "walk",
     "affinities": {},

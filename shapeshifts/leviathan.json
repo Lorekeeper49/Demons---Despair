@@ -2,7 +2,11 @@
     "name": "Leviathan",
     "description": "PLACEHOLDER description.",
     "kind": "mythical",
-    "size": 5,
+    "size": {
+        "x": 5,
+        "y": 5,
+        "z": 5
+    },
     "speed_bonus": 0,
     "movement": "walk",
     "affinities": {

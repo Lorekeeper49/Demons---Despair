@@ -2,7 +2,11 @@
     "name": "Sperm Whale",
     "description": "PLACEHOLDER description.",
     "kind": "animal",
-    "size": 5,
+    "size": {
+        "x": 5,
+        "y": 5,
+        "z": 5
+    },
     "speed_bonus": -1,
     "movement": "walk",
     "affinities": {

@@ -32,7 +32,11 @@ import desktop.state as state
 from core.battle import Battle, BattleType
 from core.constants import ALL_ELEMENTS
 from core.cpu.levels import level_for
-from core.grid import DANGEROUS_DAMAGE_FRACTION, TERRAIN_MOVE_COST, Grid, SquareType
+from core.attack_forms import FLY
+from core.grid import (
+    DANGEROUS_DAMAGE_FRACTION, MAX_ALTITUDE, SPRINT_AP_COST, SPRINT_SPEED_MULTIPLIER, TAKEOFF_SPEED,
+    TERRAIN_MOVE_COST, Grid, SquareType,
+)
 from core.i18n import options
 from core.models import battle_copy
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
@@ -412,6 +416,13 @@ def _battle_screen(refresh_screen) -> None:
         ui.label(f"Attacks: {current.attacks_remaining}").style("color: #aaa; font-size: 12px;")
         ui.label(f"AP: {current.action_points}").style("color: #aaa; font-size: 12px;")
         ui.label(f"Meter: {current.action_meter:.0f}%").style("color: #666; font-size: 11px;")
+        if battle.battle_type is BattleType.TACTICS:
+            altitude = battle.altitude_of(current)
+            ui.label(f"Altitude: {altitude} m" if altitude else "On the ground").style(
+                f"color: {'#66aadd' if altitude else '#666'}; font-size: 11px;"
+            )
+            if battle._combatant_for(current).sprinting:
+                ui.label("Sprinting").style("color: #ddaa44; font-size: 11px; font-weight: bold;")
         if cpu_acting:
             level = level_for((puppeteer or current).CPU_diff)
             ui.label(f"CPU acting — level {level.number}, {level.name}…").style(
@@ -454,6 +465,8 @@ def _battle_screen(refresh_screen) -> None:
         _shapeshift_panel(battle, current, refresh_screen)
     if current.species_data and current.species_data.can_puppeteer:
         _control_panel(battle, current, refresh_screen)
+    if battle.battle_type is BattleType.TACTICS:
+        _movement_panel(battle, current, refresh_screen)
     _guard_button(battle, current, refresh_screen)
 
     _log_panel(battle)
@@ -489,6 +502,8 @@ def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
         ui.label(f"{max(0, c.health):.0f}/{c.max_health} HP").style("color: #888; font-size: 10px;")
         if c.current_shapeshift is not None:
             ui.label(f"as {with_article(c.shapeshift)}").style("color: #aa8844; font-size: 10px;")
+        if battle.battle_type is BattleType.TACTICS and battle.altitude_of(c):
+            ui.label(f"{battle.altitude_of(c)} m up").style("color: #66aadd; font-size: 10px;")
         if c.ailments:
             ui.label(", ".join(a[0] for a in c.ailments)).style("color: #cc8844; font-size: 10px;")
 
@@ -513,19 +528,21 @@ def _grid_panel(battle: Battle, refresh_screen, *, can_move: bool) -> None:
                 "color: #888; font-size: 11px;"
             )
 
-        occupant_at = {c.position: c for c in battle.combatants if c.position is not None}  # by top-left tile
+        occupants_at: dict = {}  # top-left tile -> everyone whose body starts there, lowest first
+        for c in sorted((c for c in battle.combatants if c.position is not None), key=lambda c: c.altitude):
+            occupants_at.setdefault(c.position, []).append(c)
         with ui.element("div").style(
             f"display: grid; grid-template-columns: repeat({grid.cols}, 34px);"
             f"grid-template-rows: repeat({grid.rows}, 34px); gap: 2px; width: fit-content;"
         ):
             for r in range(grid.rows):
                 for col in range(grid.cols):
-                    _grid_cell(battle, (r, col), occupant_at.get((r, col)), mode, grid_ui, refresh_screen)
+                    _grid_cell(battle, (r, col), occupants_at.get((r, col), []), mode, grid_ui, refresh_screen)
 
     grid_ui()
 
 
-def _grid_cell(battle: Battle, position, occupant, mode: dict, grid_ui, refresh_screen) -> None:
+def _grid_cell(battle: Battle, position, occupants: list, mode: dict, grid_ui, refresh_screen) -> None:
     r, col = position
     terrain = battle.grid.get(r, col)
     bg = _TERRAIN_COLORS.get(terrain, "#1a1a1a")
@@ -548,31 +565,40 @@ def _grid_cell(battle: Battle, position, occupant, mode: dict, grid_ui, refresh_
     ).on("click", on_click) as cell:
         if terrain != SquareType.DEFAULT:
             cell.tooltip(_TERRAIN_LABELS[terrain])
-        if occupant:
-            is_current = occupant.character is battle.current.character
-            token_color = "#3c9d3c" if occupant.character.ally else "#cc2222"
-            ring = "2px solid white" if is_current else "1px solid #000"
-            size = battle.size_of(occupant.character)
-            if size == 1:
-                ui.label(_char_name(occupant.character)[:1].upper()).style(
-                    f"width: 24px; height: 24px; border-radius: 50%; background: {token_color};"
-                    f"color: white; font-size: 12px; font-weight: bold; display: flex;"
-                    f"align-items: center; justify-content: center; border: {ring};"
-                )
-            else:
-                # A big body: one token laid over every tile it covers (34px tiles, 2px gaps), letting
-                # clicks through to the tiles underneath.
-                span = size * 34 + (size - 1) * 2 - 10
-                ui.label(_char_name(occupant.character)[:1].upper()).style(
-                    f"position: absolute; top: 4px; left: 4px; width: {span}px; height: {span}px; z-index: 1;"
-                    f"border-radius: 12px; background: {token_color}cc; border: {ring}; pointer-events: none;"
-                    f"color: white; font-size: {10 + 4 * size}px; font-weight: bold; display: flex;"
-                    f"align-items: center; justify-content: center;"
-                ).tooltip(occupant.character.shapeshift or "")
-            ui.label(_FACING_ARROWS[occupant.facing]).style(
-                f"position: absolute; font-size: 9px; color: #ccc; pointer-events: none;"
-                f"{_FACING_OFFSET[occupant.facing]}"
-            ).tooltip(f"Facing {occupant.facing}")
+        for occupant in occupants:
+            _token(battle, occupant)
+
+
+def _token(battle: Battle, occupant) -> None:
+    """One body, laid over every tile it covers (34px tiles, 2px gaps) and letting clicks through to
+    the tiles underneath. A flyer is drawn over anyone under it, nudged aside, with its height."""
+    character = occupant.character
+    body = battle.body_of(character)
+    is_current = character is battle.current.character
+    token_color = "#3c9d3c" if character.ally else "#cc2222"
+    ring = "2px solid white" if is_current else "1px solid #000"
+    if body.altitude:
+        ring = ring.replace("solid", "dashed")
+    width, height = body.cols * 34 + (body.cols - 1) * 2 - 10, body.rows * 34 + (body.rows - 1) * 2 - 10
+    round_ = "50%" if (body.rows, body.cols) == (1, 1) else "12px"
+    nudge = 6 if body.altitude else 0
+    with ui.element("div").style(
+        f"position: absolute; top: {5 - nudge}px; left: {5 + nudge}px; width: {width}px; height: {height}px;"
+        f"z-index: {1 + body.altitude}; border-radius: {round_}; background: {token_color}{'cc' if body.altitude else ''};"
+        f"border: {ring}; pointer-events: none; display: flex; align-items: center; justify-content: center;"
+    ):
+        ui.label(_char_name(character)[:1].upper()).style(
+            f"color: white; font-size: {12 + 3 * (min(body.rows, body.cols) - 1)}px; font-weight: bold;"
+        )
+        if body.altitude:
+            ui.label(f"↑{body.altitude}").style(
+                "position: absolute; bottom: -9px; right: -8px; font-size: 9px; color: #66aadd;"
+                "background: #111; border-radius: 4px; padding: 0 2px;"
+            )
+    ui.label(_FACING_ARROWS[occupant.facing]).style(
+        f"position: absolute; font-size: 9px; color: #ccc; pointer-events: none; z-index: {2 + body.altitude};"
+        f"{_FACING_OFFSET[occupant.facing]}"
+    ).tooltip(f"Facing {occupant.facing}")
 
 
 # ── Attack / Action / Item / Guard panels ───────────────────────────────────────────
@@ -821,6 +847,42 @@ async def _do_control(battle: Battle, user, picked: dict, refresh_screen) -> Non
             f"(Charisma {outcome.roll} vs {outcome.difficulty:g}).", type="warning",
         )
     else:
+        ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
+    refresh_screen()
+
+
+def _movement_panel(battle: Battle, current, refresh_screen) -> None:
+    """Tactics: sprinting, and for a flyer, going up and down. See BATTLE_RULES.md's "Movement & speed"."""
+    ui.label("MOVEMENT").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
+    with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
+        refusal = battle.sprint_refusal(current)
+        sprint = ui.button(
+            f"Sprint ({SPRINT_AP_COST} AP)", on_click=lambda: _do(battle.sprint(current), refresh_screen),
+        ).classes("dnd-btn-ghost").style("padding: 4px 14px; font-size: 12px;").tooltip(
+            f"Speed ×{SPRINT_SPEED_MULTIPLIER} for the rest of the turn, and you can take off however slow you are. "
+            "You can't guard after sprinting."
+        )
+        if refusal:
+            sprint.disable()
+        if battle.movement_mode(current) == FLY:
+            picked = {"altitude": battle.altitude_of(current)}
+            ui.number(
+                "Altitude (m)", value=picked["altitude"], min=0, max=MAX_ALTITUDE, step=1,
+                on_change=lambda e: picked.__setitem__("altitude", int(e.value or 0)),
+            ).style("width: 110px;").props("dense outlined")
+            ui.button(
+                "Fly", on_click=lambda: _do(battle.change_altitude(current, picked["altitude"]), refresh_screen),
+            ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
+    if battle.movement_mode(current) == FLY:
+        speed = battle.base_speed_of(current)
+        ui.label(
+            f"Each meter up or down costs 1 movement. Taking off needs {TAKEOFF_SPEED} speed (yours: {speed}) "
+            "or a sprint." + ("" if battle.altitude_of(current) else (" You can take off now." if battle.can_take_off(current) else ""))
+        ).style("color: #666; font-size: 11px;")
+
+
+def _do(outcome, refresh_screen) -> None:
+    if not outcome.success:
         ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
     refresh_screen()
 

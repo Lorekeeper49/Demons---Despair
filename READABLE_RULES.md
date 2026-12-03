@@ -77,7 +77,14 @@ The map can have different kinds of tile, painted when the battle is set up:
 
 You can walk around void tiles and other characters, but not through them. Your route is the cheapest one available; when two cost the same, it takes the one over fewer Dangerous tiles. To pick a different route, move in shorter steps.
 
-**Big bodies.** Some shapeshifts take up more than one tile (2 is 2x2, 3 is 3x3, and so on). A big body only goes where all of it fits, so it can't squeeze through a gap narrower than itself; it's hurt once per step if it moves onto any dangerous ground; and you reach it from any side, measuring to its nearest tile.
+**Sprinting.** On your turn you can spend **3 action points** to sprint: your speed is **doubled** for the rest of the turn, but you **can't guard** that turn.
+
+**Bodies and size.** Everyone takes up 1 tile and is 1 meter tall, but some shapeshifts are bigger: x tiles across, y tiles long and z meters tall (a 2x3x2, say). The long side runs the way the body faces, so it turns when you turn — unless there's no room, in which case you keep facing the way you were. A big body only goes where all of it fits, so it can't squeeze through a gap narrower than itself, and it's hurt once per step if it moves onto any dangerous ground.
+
+**Height and flying.** Distance counts height too: you can only reach someone if they're within range across the map *and* up or down, so a tall creature can hit a flyer that a short one can't. Everyone's altitude (meters off the ground) is shown in battle.
+- Only something that can fly can leave the ground. To **take off** you need **25 speed** (your flying form's bonus counts) or to be **sprinting**; once you're up, each meter up or down costs 1 movement.
+- A flyer can hover over someone shorter, and over void, and dangerous ground can't hurt it. It can't land on void or on someone.
+- If you stop flying while you're off the ground (switching out of a flying form or shape), you **fall**: you land on the nearest spot you fit and take damage for every meter you fell.
 
 ---
 
@@ -133,6 +140,7 @@ When you attack, you roll **two dice** at once:
    - **Higher than their Evasion → Hit!** Proceed to damage.
    - **Lower than their Evasion → Miss!** The target gets a free **counter-attack** (see below).
    - **Exactly equal → Miss.** (Ties go to the defender.)
+   - **Evading trains your speed:** if an attack on you misses even though its result was **over 10**, you gain **1 speed experience**. (This counts for counter-attacks too. A natural 1 never counts.)
 2. **If you hit, calculate damage:**
 
    > `Damage = Form Damage Multiplier × (Battle Strength × (d100 Result / 100))`

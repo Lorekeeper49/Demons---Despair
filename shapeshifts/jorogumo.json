@@ -2,7 +2,11 @@
     "name": "Jorogumo",
     "description": "PLACEHOLDER description.",
     "kind": "mythical",
-    "size": 2,
+    "size": {
+        "x": 2,
+        "y": 2,
+        "z": 2
+    },
     "speed_bonus": 0,
     "movement": "walk",
     "affinities": {

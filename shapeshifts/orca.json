@@ -2,7 +2,11 @@
     "name": "Orca",
     "description": "PLACEHOLDER description.",
     "kind": "animal",
-    "size": 4,
+    "size": {
+        "x": 4,
+        "y": 4,
+        "z": 4
+    },
     "speed_bonus": 0,
     "movement": "walk",
     "affinities": {

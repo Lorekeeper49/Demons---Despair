@@ -8,7 +8,9 @@ from core.attack_forms import available_forms, is_innate_for
 from core.shapeshifts import SHAPESHIFT_POOL
 from core.species import DEFAULT_CONTROL_COST, KNOWABLE_ELEMENTS
 from desktop.cpu_level_picker import cpu_level_picker
-from desktop.species_ui import chip, form_tooltip, hint, lore_block, shapeshift_summary, small_heading, traversal_effects
+from desktop.species_ui import (
+    chip, form_tooltip, hint, lore_block, shapeshift_summary, size_text, small_heading, traversal_effects,
+)
 
 
 def character_detail_view() -> None:
@@ -452,7 +454,7 @@ def _shapeshift_picker(character: DemonCharacter) -> None:
                 chip(name, active=True, on_click=remove,
                      tooltip=shapeshift_summary(shape) if shape else "not in the shapeshift list any more")
 
-        missing = {name: f"{name} ({shape.kind}, {shape.size}x{shape.size})"
+        missing = {name: f"{name} ({shape.kind}, {size_text(shape)})"
                    for name, shape in SHAPESHIFT_POOL.items() if name not in character.shapeshift_forms}
 
         def add(e) -> None:

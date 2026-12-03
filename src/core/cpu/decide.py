@@ -22,7 +22,8 @@ from typing import TYPE_CHECKING
 from core.ailments import AILMENT_RULES
 from core.cpu.knowledge import KnowledgeView
 from core.cpu.levels import level_for
-from core.grid import SquareType
+from core.geometry import body_distance
+from core.grid import MAX_ALTITUDE, SPRINT_AP_COST, SquareType
 from core.shapeshifts import SHAPESHIFT_POOL
 from core.species import ELEMENT_CHART
 
@@ -56,6 +57,8 @@ _TEAM_KILL_SHARE = 0.5       # how low someone's health has to be to plan a team
 _LOW_HEALTH_WEIGHT = 1.5
 _PUNISH_HEAL_WEIGHT = 0.75
 _COMBO_WEIGHT = 0.5
+_SPRINT_AP_WEIGHT = 2.0       # how dear a sprint's AP is, next to the same AP spent elsewhere
+_AIR_SAFETY_WEIGHT = 0.4      # each opponent it gets out of reach of by flying higher
 _FORM_AFFINITY_WEIGHT = 0.5  # an Origin's traversal form, for how it takes what opponents have been hitting with
 _AILMENT_WEIGHT = 0.8
 _CURE_WEIGHT = 0.8
@@ -81,6 +84,7 @@ class Option:
     route: object = None
     traversal: str | None = None
     shapeshift: str | None = None
+    altitude: int | None = None
     score: float = 0.0
 
 
@@ -92,16 +96,20 @@ async def play_turn(battle: Battle, on_step=None) -> None:
     while battle.turns_taken == turn and not battle.is_over():
         if combatant.cpu_steps >= MAX_STEPS_PER_TURN:
             battle.pass_turn(actor)
-            return
+            break
         combatant.cpu_steps += 1
         for option in Mind(battle, actor).ranked_options():
             if await _carry_out(battle, actor, option):
-                combatant.cpu_moves += option.kind == "move"
+                combatant.cpu_moves += option.kind in ("move", "fly")
+                combatant.cpu_acted |= option.kind in ("attack", "action", "item", "control")
                 break
         else:
             battle.pass_turn(actor)
         if on_step is not None:
             await on_step()
+    if battle.turns_taken != turn:
+        # The turn's over. One where it couldn't get at anyone makes it less fussy next time (see Mind).
+        combatant.cpu_idle_turns = 0 if combatant.cpu_acted else combatant.cpu_idle_turns + 1
 
 
 async def _carry_out(battle: Battle, actor, option: Option) -> bool:
@@ -119,6 +127,10 @@ async def _carry_out(battle: Battle, actor, option: Option) -> bool:
         return battle.move(actor, option.position).success
     if option.kind == "control":
         return (await battle.take_control(actor, option.target)).success
+    if option.kind == "sprint":
+        return battle.sprint(actor).success
+    if option.kind == "fly":
+        return battle.change_altitude(actor, option.altitude).success
     if option.kind == "shift":
         return battle.switch_shapeshift(actor, option.shapeshift).success
     if option.kind == "switch":
@@ -160,8 +172,13 @@ class Mind:
         self.foes = [c for c in others if not battle._is_friendly(actor, c)]
         self.others = others
         self.hit = max(1.0, actor.battle_stat("strength") * _AVERAGE_D100)
+        # Patience: every turn in a row it couldn't attack anyone halves how much it minds walking over
+        # hazards, so two sides that won't cross Dangerous ground to reach each other can't stall forever.
+        self.hazard_weight = _HAZARD_WEIGHT * 0.5 ** battle._combatant_for(actor).cpu_idle_turns
         self.tactics = battle.grid is not None
         self._attack_plans: list | None = None
+        self._plans_from: dict = {}   # (shape, altitude, position) -> _best_plan_from
+        self._reaches: dict = {}      # the state _reach_value was asked about -> its answer
         self._typical_odds: float | None = None
 
     # ── Listing what's legal ────────────────────────────────────────────────────────
@@ -184,6 +201,11 @@ class Mind:
         if self.tactics and battle._combatant_for(me).cpu_moves < MAX_MOVES_PER_TURN and not battle._blocks(me, "move"):
             for position, route in battle.reachable_routes(me).items():
                 options.append(Option("move", position=position, route=route))
+            for altitude in range(0, (MAX_ALTITUDE if MAX_ALTITUDE is not None else 10) + 1):
+                if battle.altitude_refusal(me, altitude) is None:
+                    options.append(Option("fly", altitude=altitude))
+        if battle.sprint_refusal(me) is None:
+            options.append(Option("sprint"))
         species = me.species_data
         if species and species.can_puppeteer:
             for target in battle.control_targets(me):
@@ -277,6 +299,8 @@ class Mind:
             "control": self._score_control,
             "switch": self._score_switch,
             "shift": self._score_shift,
+            "sprint": self._score_sprint,
+            "fly": self._score_fly,
         }[option.kind](option)
 
     # ── Attacks ──────────────────────────────────────────────────────────────────
@@ -633,7 +657,7 @@ class Mind:
         here = self.battle.position_of(self.me)
         plan = self._best_plan_from(option.position)
         better_tile = self._tile_value(option.position) - self._tile_value(here)
-        toll = _HAZARD_WEIGHT * option.route.hazards + 0.01 * option.route.cost
+        toll = self.hazard_weight * option.route.hazards + 0.01 * option.route.cost
         if plan - self._best_plan_from(here) + better_tile - toll <= _WORTH_MOVING:
             return 0.0
         return _MOVE_DISCOUNT * plan + better_tile - toll
@@ -659,25 +683,27 @@ class Mind:
         return self._attack_plans
 
     def _best_plan_from(self, position: tuple) -> float:
-        for score, reach, targets in self._attack_plans_anywhere():
-            if all(self.battle.distance_from(position, self.battle.size_of(self.me), t) <= reach for t in targets):
-                return score
-        return 0.0
+        key = (self.me.shapeshift, self.battle.altitude_of(self.me), position)
+        if key not in self._plans_from:
+            me = self.battle.body_of(self.me, anchor=position)
+            self._plans_from[key] = next(
+                (score for score, reach, targets in self._attack_plans_anywhere()
+                 if all(body_distance(me, self.battle.body_of(t)) <= reach for t in targets)), 0.0)
+        return self._plans_from[key]
 
     def _tile_value(self, position: tuple) -> float:
         """How good a tile is to stand on, knowing what this CPU knows."""
         if not self.foes:
             return 0.0
         reach = max((f.range for f in self.me.attack_forms), default=1)
-        size = self.battle.size_of(self.me)
-        nearest = min(self.battle.distance_from(position, size, foe) for foe in self.foes)
+        nearest = min(self.battle.distance_from(self.me, foe, anchor=position) for foe in self.foes)
         value = -_APPROACH_WEIGHT * max(0, nearest - reach)
         if self._is_chokepoint(position):
             value += _CHOKEPOINT_WEIGHT
         if reach > 1 and nearest <= 1:
             value -= _ADJACENT_WHEN_RANGED_WEIGHT
         for foe in self.foes:
-            distance = self.battle.distance_from(position, size, foe)
+            distance = self.battle.distance_from(self.me, foe, anchor=position)
             for action in self.view.actions(foe):
                 dangerous = action.targets > 1 or (self.knows("inflicts") and action.inflict_ailments)
                 if dangerous and distance <= action.range:
@@ -687,7 +713,7 @@ class Mind:
     def _is_chokepoint(self, position: tuple) -> bool:
         """A tile that's the only way between its neighbours: the open tiles around it fall into
         separate groups, as they do in a corridor or a gap in a wall. Only for a 1x1 body."""
-        if self.battle.size_of(self.me) > 1:
+        if self.battle.size_of(self.me)[:2] != (1, 1):
             return False
         grid = self.battle.grid
         around = {
@@ -741,16 +767,79 @@ class Mind:
                                               - self._incoming(self._shape_affinities(option.shapeshift)))
         return score
 
+    def _score_sprint(self, option: Option) -> float:
+        """Sprinting, from level 2: worth what double speed would let it reach that it can't now,
+        against the AP, counted double since a sprint also rules out guarding and the AP would
+        otherwise go on Actions and imbuing."""
+        if not (self.knows("terrain") and self.me.attacks_remaining > 0):
+            return 0.0
+        now = self._reach_value()
+        with self._hypothetically(sprinting=True):
+            return self._reach_value() - now - _SPRINT_AP_WEIGHT * self._ap_cost(SPRINT_AP_COST)
+
+    def _score_fly(self, option: Option) -> float:
+        """Going up or down, from level 2: worth what it could reach from that height with the movement
+        left after it. From level 4 also how many opponents' known reach it gets out of (or back into):
+        a flyer high enough is safe from melee."""
+        if not self.knows("terrain"):
+            return 0.0
+        now_altitude = self.battle.altitude_of(self.me)
+        score = 0.0
+        if self.me.attacks_remaining > 0:
+            now = self._reach_value()
+            with self._hypothetically(altitude=option.altitude, movement=abs(option.altitude - now_altitude)):
+                score += self._reach_value() - now
+        if self.knows("abilities"):
+            score += _AIR_SAFETY_WEIGHT * (self._threats_at(now_altitude) - self._threats_at(option.altitude))
+        return score - 0.01 * abs(option.altitude - now_altitude)
+
+    def _threats_at(self, altitude: int) -> int:
+        """How many opponents could hit it at all at that height, going by the reach of the forms and
+        Actions it has seen them use (level 4)."""
+        _x, _y, height = self.battle.size_of(self.me)
+        count = 0
+        for foe in self.foes:
+            reaches = [f.range for f in self.battle.knowledge.forms_seen.get(foe, {}).values()]
+            reaches += [a.range for a in self.view.actions(foe)]
+            foe_body = self.battle.body_of(foe)
+            if foe_body is None or not reaches:
+                continue
+            vertical = max(0, altitude - (foe_body.altitude + foe_body.height - 1),
+                           foe_body.altitude - (altitude + height - 1))
+            count += vertical <= max(reaches)
+        return count
+
+    @contextmanager
+    def _hypothetically(self, *, altitude: int | None = None, sprinting: bool | None = None, movement: int = 0):
+        """Look at the battle as if it were at that altitude, sprinting, and/or having spent that much
+        more movement, without doing any of it."""
+        combatant = self.battle._combatant_for(self.me)
+        was = (combatant.altitude, combatant.sprinting, combatant.movement_used)
+        if altitude is not None:
+            combatant.altitude = altitude
+        if sprinting is not None:
+            combatant.sprinting = sprinting
+        combatant.movement_used += movement
+        try:
+            yield
+        finally:
+            combatant.altitude, combatant.sprinting, combatant.movement_used = was
+
     def _reach_value(self) -> float:
         """The best it could do from wherever it can get to this turn, standing still included. With
         no map, just the best thing it could do."""
         if not self.tactics:
             plans = self._attack_plans_anywhere()
             return plans[0][0] if plans else 0.0
-        best = self._best_plan_from(self.battle.position_of(self.me))
-        for tile, route in self.battle.reachable_routes(self.me).items():
-            best = max(best, _MOVE_DISCOUNT * self._best_plan_from(tile) - _HAZARD_WEIGHT * route.hazards)
-        return best
+        combatant = self.battle._combatant_for(self.me)
+        key = (self.me.shapeshift, self.me.traversal_form, combatant.position, combatant.altitude,
+               combatant.sprinting, combatant.movement_used)
+        if key not in self._reaches:
+            best = self._best_plan_from(combatant.position)
+            for tile, route in self.battle.reachable_routes(self.me).items():
+                best = max(best, _MOVE_DISCOUNT * self._best_plan_from(tile) - self.hazard_weight * route.hazards)
+            self._reaches[key] = best
+        return self._reaches[key]
 
     @contextmanager
     def _in_form(self, name: str | None):

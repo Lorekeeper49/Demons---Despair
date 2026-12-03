@@ -41,7 +41,10 @@ every skill (0 = untrained): `skill bonus = ability bonus + proficiency_bonus ×
 between 0 and max), `strength`, `defense`, `speed`, `technique`, `support`. Each stat, ability
 or battle, has its own exp and levels up the same way (`increase_stat`: raising a stat by one
 costs its current value + 1 exp, leftovers carry over; raising `health` also heals by the same
-amount).
+amount). **Evading trains speed:** whenever an attack (or counter) misses a character even though
+its to-hit result was **over 10** (`EVASION_ROLL_OVER`), that character gains **1 speed exp**
+(`EVASION_SPEED_EXP`, `Battle._note_evasion`). A natural 1 (−20) never counts, and nor does a missed
+heal on a teammate.
 
 Every character has a `species` and an optional `secondary_species` — see "Species" below.
 
@@ -202,8 +205,9 @@ character sheet, for a kill made outside a battle.
 
 The pool (`core/shapeshifts.py`, one JSON file per creature in the project's `shapeshifts/` folder) is
 every real animal and mythical creature we could gather, minus dragons, dinosaurs and other extinct
-animals: about 250. Each `Shapeshift` is a whole body: `kind` (animal or mythical), `size` (tiles a
-side: 1 = 1x1, 2 = 2x2...), `speed_bonus` (can be negative), `movement` (`walk`, `fly`, `burrow`, as
+animals: about 250. Each `Shapeshift` is a whole body: `kind` (animal or mythical), `size`
+(`{"x": tiles across, "y": tiles long, "z": meters tall}`; see "Bodies, height and flight"; a plain
+number N in a file means N×N×N), `speed_bonus` (can be negative), `movement` (`walk`, `fly`, `burrow`, as
 for Origin traversal forms), `affinities` and its own `attacks` (ordinary attack forms; a mythical
 one's may have an `element`, as a Dragonborn's do). **All the numbers are placeholders**; sizes,
 speeds and movements are rough guesses. A water creature walks, since there's no water terrain.
@@ -215,8 +219,10 @@ turn's switch. Straight away it attacks with that creature's attacks (instead of
 its speed and in its way, and takes up its size; **its affinities follow when its turn ends**, as an
 Origin's do, and it starts a battle with those of the shape it's in. A bigger body needs room: it
 grows from where it stands, onto the nearest spot where its whole body still covers the tile it was
-on, and if there's nowhere, the switch is refused (`no_room`; Strategy has no map, so no check). The
-shape it's in is its saved `shapeshift`, carried on after the battle like an Origin's traversal form.
+on, and if there's nowhere, the switch is refused (`no_room`; Strategy has no map, so no check). A
+switch that would make it fall with nowhere to land is refused too (see "Bodies, height and
+flight"). The shape it's in is its saved `shapeshift`, carried on after the battle like an Origin's
+traversal form.
 
 ## Initiative
 
@@ -300,16 +306,49 @@ Being pushed onto a Dangerous tile hurts the same as walking onto one, and a kil
 the pusher's. Starting positions skip void and occupied tiles, going down the side's edge column and
 then the next one in. Starting on a Dangerous tile does nothing, since nothing entered it.
 
-### Big bodies
+### Sprinting
 
-A Skinwalker's shapeshift can be bigger than one tile (`Battle.size_of`: 2 = 2x2, 3 = 3x3...). Its
-position is its top-left tile, and its body covers `size × size` tiles from there (`footprint`,
-`Battle.tiles_of`). Nobody else can stand on any of them. **Distance** to or from a big body is
-measured between the nearest tiles of the two bodies (`body_distance`), so a melee attack reaches it
-from any side. It **moves** only where its whole body fits: a 3x3 can't squeeze through a one-tile
-gap, and a step costs the dearest of the tiles its body newly covers. It's **hurt** by Dangerous
-ground once a step if any tile it newly covers is Dangerous, however many. A **push** stops once its
-whole body would hit something. It **starts** a battle wherever its whole body fits.
+On your turn you may **sprint** (`Battle.sprint`) for `SPRINT_AP_COST` (3) action points: your speed
+is doubled (`SPRINT_SPEED_MULTIPLIER`) for the rest of the turn (movement already spent stays spent),
+a flyer may take off however slow it is, and **you can't guard** that turn (`sprinting`). Once a
+turn; Tactics only. The numbers live in `core/grid.py`.
+
+### Bodies, height and flight
+
+Every body has a **size** (`Battle.size_of`): x tiles across, y tiles long and z meters tall —
+`CHARACTER_SIZE` (1×1×1) for everyone, unless a Skinwalker's shapeshift says otherwise. A body is a
+`Body` (`Battle.body_of`): its position is its top-left tile, and **y runs the way it faces**, so a
+2×3 facing up or down covers 2 columns and 3 rows, and facing left or right 3 columns and 2 rows. A
+move that would turn a long body to face somewhere it doesn't fit keeps its old facing ("no room to
+turn"); placing one checks the footprint for the facing it's placed with, and growing into a
+shapeshift does too.
+
+Each combatant also has an **altitude** (`Battle.altitude_of`): meters off the ground, 0 for anyone
+walking, shown on the battle screen. A body covers the meters `altitude` to `altitude + z − 1`.
+**Distance** (`body_distance`) is the Chebyshev distance between the nearest parts of two bodies in
+all three directions — rows, columns and meters — so a melee attack (range 1) reaches a body from any
+side, including from right under it at 1 m, a 3 m-tall body reaches a flyer 2–3 m up, and a 1 m-tall
+one can't hit a flyer 2 m up. Bodies **collide** only where they overlap in all three: nobody can stand
+inside another's footprint at the same height, but **a flyer can hover over a shorter body**, and
+someone can walk under a flyer.
+
+**Moving** a big or long body (`routes`): it goes only where its whole body fits, a step costs the
+dearest of the tiles it newly covers, it keeps its facing and altitude along the way, and it's
+**hurt** by Dangerous ground once a step if any tile it newly covers is Dangerous (only walking, on the
+ground). A **push** stops once its whole body would hit something. It **starts** a battle wherever its
+whole body fits.
+
+**Flight.** Only a flyer (a traversal form or shapeshift with `movement: fly`) can leave the ground —
+so a Skinwalker only in a flying shape. **Taking off** (from 0 m) needs `TAKEOFF_SPEED` (25) speed,
+counting what its form adds, or a sprint that turn; after that, going up or down (`Battle.change_altitude`)
+only costs **1 movement per meter**, any time in the turn, straight up or down from where it is, and
+someone in the way stops it. The ceiling is `MAX_ALTITUDE` (10 m, a **placeholder**; None = none).
+Off the ground a flyer can stop over void, and Dangerous ground doesn't touch it; it can't land on
+void or on someone. **Losing flight** while off the ground — switching out of a flying form or shape —
+drops it at once onto the nearest spot its body fits on the ground, taking `FALL_DAMAGE_FRACTION`
+(5%, a **placeholder**) of its max health per meter fallen, as BASIC damage through Defense, plus
+whatever the ground it lands on does. A switch that would leave it nowhere to land is refused
+(`no_room`). Strategy has no map, so no altitude or sprinting there.
 
 ## Attacks
 
@@ -598,6 +637,10 @@ and per stat, so a CPU misjudges someone the same way all fight long and its mis
 The error starts at up to ±25%. Levels 7 and 8 stay there; level 9 narrows by 3 points per relevant
 thing it watches, down to ±10%; level 10 by 5 points, down to ±5%. Taking damage shows Defense and
 health, dealing it shows Strength, healing shows Support, any attack roll shows Dexterity.
+
+**Patience.** Every one of its turns in a row in which it couldn't attack, use an Action or an item, or
+take control halves how much it minds walking over Dangerous ground, so two sides that won't cross a
+hazard to reach each other don't stall forever.
 
 **How a turn goes.** Each step it lists everything legal (through `Battle`'s own `*_refusal` checks,
 so it can't do anything a person couldn't), scores it, and does the best one through the normal

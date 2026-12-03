@@ -305,5 +305,66 @@ class Refusals(unittest.TestCase):
         self.assertEqual(battle.item_refusal(orc, hero), "already_used_item")
 
 
+class EvadingTrainsSpeed(unittest.TestCase):
+    """An attack that misses although its to-hit result was over 10 gives the target 1 speed exp."""
+
+    def scene(self, d20, dexterity=15, **dodger):
+        use_dice(self, d20=d20)
+        self.dodger = foe("Dodger", dexterity=dexterity, **dodger)
+        self.orc = make(DemonEnemy, "Orc")
+        return strategy([self.dodger], [self.orc], first=self.orc)
+
+    def test_a_miss_over_10_counts(self):
+        battle = self.scene(d20=12)
+        run(battle.attack(self.orc, self.dodger, slash()))
+        self.assertEqual(self.dodger.speed_exp, 1)
+
+    def test_a_tie_over_10_is_a_miss_and_counts(self):
+        battle = self.scene(d20=15)
+        run(battle.attack(self.orc, self.dodger, slash()))
+        self.assertEqual(self.dodger.speed_exp, 1)
+
+    def test_10_or_under_does_not(self):
+        for d20 in (10, 5, -20):  # -20 is a natural 1
+            with self.subTest(d20=d20):
+                battle = self.scene(d20=d20)
+                run(battle.attack(self.orc, self.dodger, slash()))
+                self.assertEqual(self.dodger.speed_exp, 0)
+
+    def test_a_hit_does_not(self):
+        battle = self.scene(d20=16)
+        run(battle.attack(self.orc, self.dodger, slash()))
+        self.assertEqual(self.dodger.speed_exp, 0)
+
+    def test_every_hit_of_an_action_counts(self):
+        battle = self.scene(d20=12)
+        run(battle.use_action(self.orc, [self.dodger], Action("Flurry", "d", 1, hits=3)))
+        self.assertEqual(self.dodger.speed_exp, 3)
+
+    def test_dodging_a_counter_counts_for_the_attacker(self):
+        # Everyone rolls 12: the orc misses the dodger (Dexterity 15), and the dodger's counter misses
+        # the orc too if the orc's Dexterity is at least 12.
+        battle = self.scene(d20=12)
+        self.orc.dexterity = 14
+        run(battle.attack(self.orc, self.dodger, slash()))
+        self.assertEqual((self.dodger.speed_exp, self.orc.speed_exp), (1, 1))
+
+    def test_a_missed_heal_on_a_teammate_does_not(self):
+        use_dice(self, d20=12)
+        healer, patient, orc = foe("Healer"), foe("Patient", dexterity=15), make(DemonEnemy, "Orc")
+        patient.health -= 10
+        battle = strategy([healer, patient], [orc], first=healer)
+        run(battle.attack(healer, patient, slash()))
+        self.assertEqual(patient.speed_exp, 0)
+
+    def test_it_levels_speed_up(self):
+        battle = self.scene(d20=12, speed=1)
+        for _ in range(2):  # raising 1 to 2 costs 2 exp
+            battle.turn_index = battle.turn_order.index(battle._combatant_for(self.orc))
+            battle._begin_turn(battle.current)
+            run(battle.attack(self.orc, self.dodger, slash()))
+        self.assertEqual((self.dodger.speed, self.dodger.speed_exp), (2, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -2,7 +2,11 @@
     "name": "Hydra",
     "description": "PLACEHOLDER description.",
     "kind": "mythical",
-    "size": 3,
+    "size": {
+        "x": 3,
+        "y": 3,
+        "z": 3
+    },
     "speed_bonus": 0,
     "movement": "walk",
     "affinities": {

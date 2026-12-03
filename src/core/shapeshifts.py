@@ -4,7 +4,7 @@ Shapeshift — a form a Skinwalker can take — and the pool of every one there 
 A Skinwalker that kills something gains that creature's shapeshift (see Battle._note_kill and
 DemonCharacter.learn_shapeshift); in battle it can turn into any it has, once per turn, like an
 Origin switching traversal form. A shapeshift is a whole body: its own attacks (which replace the
-Skinwalker's own while it's in that shape), speed, way of moving, affinities and size.
+Skinwalker's own while it's in that shape), speed, way of moving, affinities and size (x by y by z).
 
 Ready-made shapeshifts are JSON files, one per creature, in the project's shapeshifts/ folder (next
 to forms/ and species/): the constructor arguments as keys. `aliases` are other names the same
@@ -24,10 +24,11 @@ KINDS = (ANIMAL, MYTHICAL)
 
 
 class Shapeshift:
-    """`size` is how many tiles a side the body takes up on the grid: 1 is 1x1, 2 is 2x2, and so on.
-    `speed_bonus` is added to the Skinwalker's own speed (it can be negative). `movement` is one of
-    core.attack_forms.MOVEMENTS. `affinities` (element -> affinity; anything unlisted is normal) are
-    taken on as a turn ends in this shape, like an Origin's traversal form."""
+    """`size` is {"x": tiles across, "y": tiles long, "z": meters tall}: x is across the way the body
+    faces and y along it, so it turns with the body (see core.battle.Body); a plain number N means N
+    by N by N. `speed_bonus` is added to the Skinwalker's own speed (it can be negative). `movement` is
+    one of core.attack_forms.MOVEMENTS. `affinities` (element -> affinity; anything unlisted is
+    normal) are taken on as a turn ends in this shape, like an Origin's traversal form."""
 
     def __init__(
         self,
@@ -36,7 +37,7 @@ class Shapeshift:
         kind: str,
         attacks: list,
         *,
-        size: int = 1,
+        size: int | dict = 1,
         speed_bonus: int = 0,
         movement: str = WALK,
         affinities: dict = None,
@@ -44,8 +45,7 @@ class Shapeshift:
     ):
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {KINDS}, not {kind!r}")
-        if isinstance(size, bool) or not isinstance(size, int) or size < 1:
-            raise ValueError(f"size must be a whole number of at least 1, not {size!r}")
+        size = _checked_size(size)
         if movement not in MOVEMENTS:
             raise ValueError(f"movement must be one of {MOVEMENTS}, not {movement!r}")
         if not attacks:
@@ -66,9 +66,26 @@ class Shapeshift:
         self.affinities = affinities
         self.aliases = list(aliases or [])
 
+    @property
+    def dimensions(self) -> tuple[int, int, int]:
+        """(x, y, z)."""
+        return self.size["x"], self.size["y"], self.size["z"]
+
     def __iter__(self):
         for key, value in vars(self).items():
             yield key, [dict(a) for a in value] if key == "attacks" else value
+
+
+def _checked_size(size) -> dict:
+    """{"x", "y", "z"}, each a whole number of at least 1, from that or from a plain number."""
+    if isinstance(size, int) and not isinstance(size, bool):
+        size = {"x": size, "y": size, "z": size}
+    if not isinstance(size, dict) or set(size) != {"x", "y", "z"}:
+        raise ValueError(f'size must be {{"x": .., "y": .., "z": ..}} or a whole number, not {size!r}')
+    for axis, value in size.items():
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"size {axis} must be a whole number of at least 1, not {value!r}")
+    return dict(size)
 
 
 _SHAPESHIFTS_DIR = Path(__file__).parent.parent.parent / "shapeshifts"
@@ -119,11 +136,11 @@ def with_article(name: str) -> str:
     return f"{'an' if name[:1].lower() in 'aeiou' else 'a'} {name}"
 
 
-def filter_shapeshifts(*, kind: str = None, size: int = None, movement: str = None) -> dict[str, Shapeshift]:
+def filter_shapeshifts(*, kind: str = None, size: tuple = None, movement: str = None) -> dict[str, Shapeshift]:
     """The SHAPESHIFT_POOL entries matching every filter given (one left as None doesn't limit
-    anything): `kind` "animal" or "mythical", an exact `size`, a `movement`."""
+    anything): `kind` "animal" or "mythical", an exact `size` (x, y, z), a `movement`."""
     return {
         name: s for name, s in SHAPESHIFT_POOL.items()
-        if (kind is None or s.kind == kind) and (size is None or s.size == size)
+        if (kind is None or s.kind == kind) and (size is None or s.dimensions == tuple(size))
         and (movement is None or s.movement == movement)
     }

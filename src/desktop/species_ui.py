@@ -45,9 +45,14 @@ def form_tooltip(form) -> str:
     return summary
 
 
+def size_text(shape) -> str:
+    """ "2x3x1": tiles across, tiles long, meters tall."""
+    return "x".join(str(n) for n in shape.dimensions)
+
+
 def shapeshift_summary(shape) -> str:
     """A shapeshift in a line: size, speed, movement and attacks."""
-    bits = [f"{shape.kind}", f"{shape.size}x{shape.size}"]
+    bits = [f"{shape.kind}", size_text(shape)]
     if shape.speed_bonus:
         bits.append(f"{shape.speed_bonus:+d} speed")
     if shape.movement == "fly":
