@@ -319,6 +319,24 @@ class CPUPuppeteer(unittest.TestCase):
         self.assertIsNone(self.hero.controlled_by)
 
 
+class StartingActionPoints(unittest.TestCase):
+    """Everyone starts every battle with exactly their Technique in AP: none carried over from a
+    previous battle, none from the action meter."""
+
+    def test_technique_is_the_starting_ap(self):
+        a, b = foe("A", technique=7), make(DemonEnemy, "B", technique=13)
+        strategy([a], [b], first=a)
+        self.assertEqual((a.action_points, b.action_points), (7, 13))
+
+    def test_nothing_carries_over_from_the_last_battle(self):
+        a, b = foe("A", technique=7), make(DemonEnemy, "B")
+        strategy([a], [b], first=a)
+        object.__setattr__(a, "action_points", 2)
+        object.__setattr__(a, "action_meter", 90.0)
+        strategy([a], [b], first=a)
+        self.assertEqual((a.action_points, a.action_meter), (7, 0.0))
+
+
 class Refusals(unittest.TestCase):
     """The refusal helpers are the methods' own checks, not a second copy of them."""
 

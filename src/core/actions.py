@@ -10,9 +10,10 @@ from core.paths import data_path
 ACTION_ELEMENTS = [e for e in ALL_ELEMENTS if e != "BASIC"]
 
 
-# An area Action's circle is around the user's body ("user") or a tile it aims at ("target") — see
+# An area Action's circle is around the user's body ("user"), a tile it aims at ("target"), or the
+# user's body all along its own self_move ("path": a rush that hits whatever it passes) — see
 # BATTLE_RULES.md's "Area Actions".
-AREAS = ("user", "target")
+AREAS = ("user", "target", "path")
 
 
 def area_target_count(radius: float) -> int:
@@ -100,6 +101,8 @@ class Action:
         self.requires_form = requires_form
         self.end_form = end_form
         self.area, self.radius = check_area(area, radius, f"action {name!r}")
+        if self.area == "path" and not self.self_move:
+            raise ValueError(f"action {name!r}: a \"path\" area needs a self_move (the rush it hits along)")
 
     @property
     def target_limit(self) -> int:
@@ -110,9 +113,11 @@ class Action:
     @property
     def reach(self) -> float:
         """How far from the user it can hit anyone: its range, plus the radius around a target spot, or
-        just the radius around the user."""
+        just the radius around the user (plus how far it rushes, for a path)."""
         if self.area == "user":
             return self.radius
+        if self.area == "path":
+            return self.self_move[0] + self.radius
         if self.area == "target":
             return self.range + self.radius
         return self.range
@@ -238,7 +243,7 @@ def filter_actions(
     force_move        — True: forces movement on the user or its targets; False: doesn't
     requires_form     — needs the user to be in this form
     end_form          — leaves the user in this form
-    area              — True: an area Action; False: not one; "user" / "target": that kind of area
+    area              — True: an area Action; False: not one; "user" / "target" / "path": that kind of area
     """
     for name, value in (
         ("hit_count", hit_count), ("hits_greater_than", hits_greater_than), ("hits_less_than", hits_less_than),

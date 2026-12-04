@@ -181,7 +181,7 @@ A negative heal multiplier hurts the ally instead, and a negative damage multipl
 
 ## 6. Action Points & Action Meter
 
-You start every battle with Action Points equal to your **Technique** stat.
+You start every battle with **exactly** as many Action Points as your **Technique** stat. Nothing carries over from a previous battle.
 
 Your **Action Meter** starts at 0. Each time you land a hit, you gain meter as described above. Once the meter hits 100, it converts into **1 Action Point** and resets.
 
@@ -211,7 +211,7 @@ Actions are powerful techniques beyond a basic attack. Each Action has:
 | **Needs Form**               | Optional: the form you have to be in to use it (see "Forms" below).              |
 | **Ends In Form**             | Optional: the form you're in once it's done (see "Forms" below).                 |
 | **Species**                  | Which species can learn it. There are at least 25 for every species.             |
-| **Area**                     | Optional: hits everyone in a circle around you, or around a spot you aim at (see "Area Actions" below). |
+| **Area**                     | Optional: hits everyone in a circle around you, around a spot you aim at, or around you as you rush forward (see "Area Actions" below). |
 | **Radius**                   | For an area Action: how many meters (tiles) the circle reaches.                  |
 
 ### Elements on Actions
@@ -250,6 +250,7 @@ Some Actions don't pick their targets: they hit **everyone in a circle**.
 
 - **Around you:** the circle is centred on you. A big creature's circle starts from the edge of its body.
 - **Around a spot:** you aim at a tile within the Action's range, and the circle is centred there.
+- **A rush:** you charge in a straight line (the Action's own forced movement), and the circle travels with you. Everyone within the radius of you **anywhere along the way**, including where you started, gets hit. The rush stops early at anyone you can't get past, and they get hit too. You move first, then the hits are rolled. If the rush kills you (say, across Dangerous ground), nobody is hit.
 - The **radius** is how many meters (tiles) the circle reaches. A tile is in it if its centre is.
 - **Everyone** with any part of their body in the circle is caught, **except you**, however high they're flying. Your allies get the Action's healing; enemies take its damage. Its ailments, cures and pushes hit everyone caught, allies too, so watch where you aim.
 - Every caught target takes all of the Action's hits, each rolled as usual.
@@ -356,11 +357,61 @@ Everything else—rolling, AP, affinities, Actions, items, Guarding—works iden
 
 ---
 
-## 14. Status Ailments (Overview)
+## 14. Status Ailments
 
-*(To be expanded in a future document.)*
+Ailments are lasting effects put on a character by Actions or Items. Most hurt; a couple (Regeneration, and in a way Enraged) help.
 
-Ailments are negative effects that can be inflicted by Actions or Items. They last until cured or until their duration expires (see duration rules under Items). More detail coming soon.
+### Getting and Losing Them
+
+- **From an Action:** when a hit lands, roll a separate d100 for its ailment (see "Ailment Rolls" in section 7). An ailment from an Action **lasts until cured**.
+- **From an Item:** always applies, and lasts for the number of turns the Item says.
+- **Counting down:** an ailment with a duration loses 1 turn at the start of *its owner's own turn*, and wears off at 0.
+- **Curing:** an Action that cures an ailment removes **every** copy of it from each target it lands a hit on. An Item that cures it removes **one** copy.
+- **Technical hits** also remove the ailment that made them technical (see below).
+- **Stacking:** you can have the same ailment more than once. Each copy works on its own, so two Burns burn twice.
+
+### Damage and Healing Over Time
+
+Burn, Poison, Regeneration and Sleep work **over time**: each time they trigger, they deal or heal **10% of the character's max health** (rounded down).
+
+- **Burn** and **Poison** trigger at the end of the afflicted character's own turn, even a skipped one.
+- **Regeneration** heals at the end of the character's own turn.
+- **Sleep** heals at the end of **everyone's** turn.
+- Damage over time is reduced by **Defense** and follows the character's **affinity** to its element (Fire for Burn, Basic for Poison): resisting Fire halves a Burn, being immune to it stops it, and so on. A Reflect affinity acts as Immune, since there's nobody to reflect it onto.
+
+### The Ailments
+
+| Ailment | What it does | Technical against it |
+|---|---|---|
+| **Growing Weakness** | Every hit that lands on them is a **critical**. | A natural 20. |
+| **Burn** | Fire damage over time. | Wind. |
+| **Poison** | Basic damage over time. | — |
+| **Paralysis** | Their turn is **skipped**. Attacks **can't miss** them (except on a natural 1). Hitting them with a melee weapon has a **50% chance** to pass the Paralysis to the attacker instead, with whatever time it had left. | Ground. |
+| **Frozen** | Their turn is **skipped**. | Any element **except** Ice, Water, Light or Dark. |
+| **Sleep** | Their turn is **skipped**, and they heal at the end of everyone's turn. A hit that lands has a **90% chance** to wake them. | — |
+| **Prone** | They can still move and use Items, but **can't attack, use Actions or guard**. | — |
+| **Locked** | They **can't move**, sprint or fly up or down, and can't use an Action that moves themselves. | Any Action that pushes them. |
+| **Taunted** | They can only attack or use Actions on **whoever taunted them**. | Psychic. |
+| **Forgetfulness** | They **can't use Actions** and **can't imbue** attacks with an element (Basic only). | Psychic. |
+| **Regeneration** | Heals over time, and all healing they receive is **×1.25**. | — |
+| **Enraged** | They **can't guard or use Items**, but deal **×1.25 damage**. | Psychic. |
+
+### Technical Hits
+
+Hitting someone with the right thing for one of their ailments (the right-hand column above) is a **technical hit**:
+
+- It deals **×1.5 damage**, on top of everything else (crits, affinities, guarding and so on).
+- It **removes** that ailment the moment it lands.
+- On a basic attack or counter, it **doubles the Action Meter** you gain. (Actions never give meter.)
+- It gives **1 Technique experience**.
+
+Technical hits only happen when dealing damage, never when healing.
+
+### Fine Print
+
+- A natural 1 still misses a Paralyzed character.
+- Counter-attacks follow all of these rules too (crits, can't-miss, technical hits, waking from Sleep), except Paralysis passing to the attacker.
+- A Taunted character trying to target anyone else is simply not allowed to; nothing gets redirected.
 
 ---
 

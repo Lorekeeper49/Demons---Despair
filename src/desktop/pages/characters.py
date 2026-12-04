@@ -149,6 +149,8 @@ def _make_card(character: DemonCharacter) -> None:
             "color: #888; font-size: 11px; font-style: italic; text-align: center;"
             "max-width: 126px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
         )
+        if character.dead:
+            ui.label("DEAD").style("color: #cc2222; font-size: 11px; font-weight: bold;")
 
 
 def _pick_and_import(grid_container: ui.element) -> None:

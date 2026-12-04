@@ -228,7 +228,7 @@ traversal form.
 **Demons** are only ever **CPU enemies or CPU allies** (`Species.cpu_only`): creating one as a
 player character, DM ally or DM-controlled enemy is refused. Each demon is one **demon type**
 (`DemonCharacter.demon_type`, a name; `set_demon_type` changes it; a new Demon with none named is a
-`Lesser Demon`). Its type gives it its **only two attack forms** — it learns no others, and
+`Tiensie`). Its type gives it its **only two attack forms** — it learns no others, and
 `known_forms` stays empty:
 
 | Attack | Uses | Damage | Support (healing) | Range |
@@ -604,7 +604,7 @@ Actions are the special moves beyond a plain weapon attack:
 | `can_equip` | Optional list of species that can equip the action; empty means every species can. The ready-made pool (`actions/*.json`, at least 25 per species, each for one species) is learned with `DemonCharacter.learn_action`. |
 | `requires_form` | Optional form the user must be in (`Battle.current_form_of`), else `wrong_form`. |
 | `end_form` | Optional form the user is in once it's done; `None` = no change. |
-| `area` | Optional: `"user"` (a circle around the user) or `"target"` (a circle around a spot the user aims at, within `range`). `None` = a normal Action that picks its targets. See "Area Actions". |
+| `area` | Optional: `"user"` (a circle around the user), `"target"` (a circle around a spot the user aims at, within `range`) or `"path"` (a rush: a circle around the user all along its `self_move`, which it then needs). `None` = a normal Action that picks its targets. See "Area Actions". |
 | `radius` | The circle's radius in meters (1 tile = 1 m). Required with `area`, more than 0; refused without one. |
 
 **Elements per hit.** `use_action(..., elements=[...])` gives each hit its own element (one per
@@ -649,6 +649,13 @@ An Action with an `area` doesn't pick its targets: it catches everyone in a circ
   (`out_of_range`; no centre → `no_center`). For `"user"` it's measured from the nearest tile of
   the user's own body (a big body has a big circle) and `range` isn't used. A tile is in the
   circle if its centre is (straight-line distance ≤ `radius`).
+- **A rush (`"path"`).** The circle follows the user along its `self_move` (required for this
+  area; `range` isn't used): `radius` from the nearest tile of its body at every spot of the move,
+  from where it starts to where it stops (`Battle.path_tiles`). The move is an ordinary forced
+  move (`forced_path`): straight ahead relative to its facing, stopping early at a body it can't
+  fit past, a Dangerous tile hurting it on the way. Unlike every other `self_move`, it happens
+  **before** the hits, and only once. Who's caught is worked out from the path before it moves
+  (the same tiles it then moves through); if the move kills it, nobody is hit.
 - **Who's caught.** Everyone still standing with any tile of their body in the circle, **except
   the user**. Height doesn't count: a flyer over a covered tile is caught however high it is.
   Teammates get the Action's support (`heal_multiplier`), everyone else its damage, decided per
@@ -662,9 +669,10 @@ An Action with an `area` doesn't pick its targets: it catches everyone in a circ
   may include teammates (who get the support) but never the user.
 - **Hits.** Each caught target takes the full `hits`, each rolled like any Action hit.
 - **CPU.** For a `"target"` area it tries the tiles of everyone else's bodies as centres (within
-  range) and scores the whole catch, so friendly fire and healing an enemy count against it. For
-  threat estimates an area Action's reach is `Action.reach`: `radius` for `"user"`, `range +
-  radius` for `"target"`.
+  range) and scores the whole catch, so friendly fire and healing an enemy count against it. A rush
+  it only considers in the direction it already faces. For threat estimates an area Action's reach
+  is `Action.reach`: `radius` for `"user"`, `range + radius` for `"target"`, the rush's distance +
+  `radius` for `"path"`.
 
 ### Negative multipliers
 

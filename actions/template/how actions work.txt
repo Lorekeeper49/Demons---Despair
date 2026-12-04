@@ -82,6 +82,11 @@ area                  null: a normal Action, you pick its targets.              
                       "user": hits everyone in a circle around you.
                       "target": hits everyone in a circle around a tile you
                       aim at, within "range".
+                      "path": a rush. You move your self_move first (it needs
+                      one, e.g. [6, "forward"]), and everyone within the
+                      radius of you anywhere along the way gets hit, where
+                      you started included. It stops early at anyone in the
+                      way, who gets hit too.
                       Everyone in the circle is caught except you: teammates
                       get the healing, enemies the damage, and its ailments,
                       cures and pushes reach everyone caught.

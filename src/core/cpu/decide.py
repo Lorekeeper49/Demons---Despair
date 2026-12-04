@@ -172,7 +172,11 @@ class Mind:
         others = [c.character for c in battle.combatants if c.character.health > 0 and c.character is not actor]
         self.friends = [c for c in others if battle._is_friendly(actor, c)]
         self.foes = [c for c in others if not battle._is_friendly(actor, c)]
-        self.others = others
+        # Knocked-out teammates: worth healing back up (and nothing else). A knocked-out opponent it
+        # leaves alone: it can't act, so it's no threat.
+        self.downed = [c.character for c in battle.combatants if c.character is not actor
+                       and battle.is_knocked_out(c.character) and battle._is_friendly(actor, c.character)]
+        self.others = others + self.downed
         self.hit = max(1.0, actor.battle_stat("strength") * _AVERAGE_D100)
         # Patience: every turn in a row it couldn't attack anyone halves how much it minds walking over
         # hazards, so two sides that won't cross Dangerous ground to reach each other can't stall forever.
@@ -245,7 +249,7 @@ class Mind:
         catches whoever's in its circle: around itself, or aimed at a tile of anyone's body (the
         spots worth aiming at) — teammates and all."""
         if action.area and self.tactics:
-            if action.area == "user":
+            if action.area in ("user", "path"):  # nothing to aim: around itself, or along its rush
                 caught = self.battle.area_targets(self.me, action)
                 return [(caught, None)] if caught else []
             sets, seen = [], set()
@@ -260,7 +264,7 @@ class Mind:
                         sets.append((caught, tile))
             return sets[:_MAX_TARGET_SETS]
         sets: list[tuple[list, None]] = []
-        for group in (self.foes, self.friends):
+        for group in (self.foes, self.friends + self.downed):
             for size in range(min(action.target_limit, len(group)), 0, -1):
                 sets.extend((list(chosen), None) for chosen in combinations(group, size))
         return sets[:_MAX_TARGET_SETS]

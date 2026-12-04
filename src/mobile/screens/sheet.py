@@ -78,6 +78,12 @@ class SheetScreen(Page):
             if c.CPU_diff not in levels:
                 levels[c.CPU_diff] = f"Level {c.CPU_diff} (plays as {MAX_CPU_LEVEL})"
             body.add_widget(Picker(levels, c.CPU_diff, lambda level: setattr(c, "CPU_diff", level)))
+        if not c.ally:
+            body.add_widget(Picker({"explode": "Explodes at 0 health", "knock_out": "Knocked out at 0 health"},
+                                   c.on_defeat, lambda value: setattr(c, "on_defeat", value)))
+        if c.dead:
+            body.add_widget(Text("DEAD — died in battle; can't fight any more", color=theme.RED, size=theme.SMALL,
+                                 bold=True))
         species = c.species + (f" / {c.secondary_species}" if c.secondary_species else "")
         section(body, t("species"), species)
         if c.secondary_species:

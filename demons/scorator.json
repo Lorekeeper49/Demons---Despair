@@ -11,7 +11,7 @@
         "strength": 150,
         "defense": 65,
         "speed": 17,
-        "technique": 10,
+        "technique": 15,
         "support": 90
     },
     "ability_scores": {
@@ -47,7 +47,8 @@
     "attack_limit": 5,
     "known_elements": [
         "FIRE",
-        "DARK"
+        "DARK",
+        "ICE"
     ],
     "element_affinities": {
         "BASIC": "resist",
@@ -55,7 +56,8 @@
         "WATER": "weak",
         "ELECTRIC": "weak",
         "WIND": "weak",
-        "PSYCHIC": "immune"
+        "PSYCHIC": "immune",
+        "GROUND": "reflect"
     },
     "control_cost": 2,
     "puppet_difficulty": 15,
@@ -65,14 +67,14 @@
         "range": 5,
         "bonus": 4,
         "damage_multiplier": 1.0,
-        "heal_multiplier": 1.0,
+        "heal_multiplier": -1.0,
         "cost": 1,
         "element": null,
-        "melee_damage_multiplier": 1.0
+        "melee_damage_multiplier": 1.25
     },
     "strong": {
         "name": "Tail Strike",
-        "description": "Its strong attack: uses 2 attacks.",
+        "description": "Attacks with its long ass tail",
         "range": 5,
         "bonus": 3,
         "damage_multiplier": 2.5,
@@ -82,27 +84,32 @@
         "melee_damage_multiplier": 1.0
     },
     "actions": [
-        "Hellfire Lash",
-        "frozen_hell.json",
         {
-            "name": "Template Demon's Own Action",
-            "description": "An Action only this type has.",
-            "cost": 3,
-            "hits": 2,
+            "name": "Template Action",
+            "description": "What this Action does. Shown on the sheet and in battle.",
+            "cost": 4,
             "attacks": 1,
+            "hits": 2,
             "targets": 1,
-            "range": 3,
+            "range": 1,
             "damage_multiplier": 1.2,
             "heal_multiplier": 1.0,
             "available_elements": [
                 "FIRE",
-                "DARK"
+                "ICE"
             ],
             "inflict_ailments": [
                 [
                     "BURN",
-                    50,
+                    75,
                     "ALL"
+                ],
+                [
+                    "FROZEN",
+                    60,
+                    [
+                        1
+                    ]
                 ]
             ],
             "cure_ailments": [],
@@ -112,7 +119,9 @@
                 "back"
             ],
             "requires_form": null,
-            "end_form": null
+            "end_form": null,
+            "area": null,
+            "radius": null
         }
     ]
 }

@@ -171,6 +171,7 @@ def _setup_screen(refresh_screen, test: bool = False) -> None:
     picks = {
         "type": "TACTICS", "allies": set(), "enemies": set(), "rows": 6, "cols": 6,
         "terrain": {}, "brush": SquareType.DIFFICULT,  # the painted tiles (the rest are Default)
+        "fallen_leave": False,
     }
 
     def toggle(group: str, character, checked: bool) -> None:
@@ -226,13 +227,19 @@ def _setup_screen(refresh_screen, test: bool = False) -> None:
             map_painter()
 
         ui.element("div").style("height: 8px;")
+        ui.checkbox(
+            "Fallen party members leave until the battle ends (back at full health afterwards), "
+            "instead of being knocked out",
+            value=picks["fallen_leave"], on_change=lambda e: picks.__setitem__("fallen_leave", bool(e.value)),
+        ).style("color: #ccc; font-size: 12px;")
 
         with ui.row().style("gap: 24px; width: 100%;"):
             for group, title, side in (("allies", "ALLIES", True), ("enemies", "ENEMIES", False)):
                 with ui.column().style("gap: 2px; flex: 1;"):
                     ui.label(title).style("color: #555; font-size: 10px; font-weight: bold;")
                     # A real battle's teams are fixed by each character's class; a test battle's aren't.
-                    on_side = list(characters) if test else [c for c in characters if c.ally is side]
+                    # The dead can't fight (not even in a test battle).
+                    on_side = [c for c in characters if not c.dead and (test or c.ally is side)]
                     if not on_side:
                         ui.label(
                             "No saved characters." if test
@@ -259,7 +266,7 @@ async def _start_battle(picks: dict, refresh_screen, test: bool = False) -> None
     enemies = [c for c in characters if c in picks["enemies"]]
     battle_type = BattleType.TACTICS if picks["type"] == "TACTICS" else BattleType.STRATEGY
     try:
-        battle = new_battle(battle_type, allies, enemies, test=test,
+        battle = new_battle(battle_type, allies, enemies, test=test, fallen_leave=picks["fallen_leave"],
                             grid=painted_grid(picks["rows"], picks["cols"], picks["terrain"]))
         await battle.start()
     except ValueError as exc:
@@ -385,7 +392,8 @@ def _battle_screen(refresh_screen) -> None:
         _log_panel(battle)  # the player's controls come back when it's a person's turn
         return
 
-    others = [c.character for c in battle.combatants if c.character is not current and c.character.health > 0]
+    # Anyone still in the fight, knocked-out party members included (to heal them up, or finish them).
+    others = [c.character for c in battle.combatants if c.character is not current and battle.in_fight(c.character)]
     if not others:
         ui.label("No valid targets remain.").style("color: #555; font-style: italic; font-size: 12px;")
     else:
@@ -411,12 +419,15 @@ def _battle_screen(refresh_screen) -> None:
 def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
     c = combatant.character
     alive = c.health > 0
+    standing = battle.standing_of(c)
+    status = {"knocked_out": "  (knocked out)", "out": "  (out)", "dead": "  (dead)"}.get(standing, "")
     border = "#cc2222" if is_current else "#333"
     with ui.element("div").classes("dnd-card").style(
-        f"padding: 6px 10px; border-color: {border}; opacity: {1.0 if alive else 0.4}; min-width: 140px;"
+        f"padding: 6px 10px; border-color: {border}; opacity: {1.0 if alive else 0.6 if standing == 'knocked_out' else 0.35};"
+        " min-width: 140px;"
     ):
         with ui.row().classes("items-center").style("gap: 4px;"):
-            ui.label(f"{_char_name(c)}{'  (down)' if not alive else ''}").style(
+            ui.label(f"{_char_name(c)}{status}").style(
                 f"color: {'#77dd77' if c.ally else '#ff8888'}; font-size: 12px; font-weight: bold;"
                 "white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"
             )
@@ -436,6 +447,10 @@ def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
             pct = (max(0, c.health) / c.max_health * 100) if c.max_health else 0
             ui.element("div").classes("stat-bar-fill").style(f"width: {pct:.0f}%;")
         ui.label(f"{max(0, c.health):.0f}/{c.max_health} HP").style("color: #888; font-size: 10px;")
+        if standing == "knocked_out" and battle.death_gauge_of(c) is not None:
+            ui.label(f"death gauge {battle.death_gauge_of(c):.0f}/{c.max_health / 2:.0f}").style(
+                "color: #cc4444; font-size: 10px;"
+            ).tooltip("Healing gets them back up. Damage comes off this instead; at 0 they die.")
         if c.current_shapeshift is not None:
             ui.label(f"as {with_article(c.shapeshift)}").style("color: #aa8844; font-size: 10px;")
         if battle.battle_type is BattleType.TACTICS and battle.altitude_of(c):
@@ -536,6 +551,8 @@ def _token(battle: Battle, occupant) -> None:
     body = battle.body_of(character)
     is_current = character is battle.current.character
     token_color = "#3c9d3c" if character.ally else "#cc2222"
+    if battle.is_knocked_out(character):
+        token_color = "#2a4a2a"  # knocked out: still there, still targetable
     ring = "2px solid white" if is_current else "1px solid #000"
     if body.altitude:
         ring = ring.replace("solid", "dashed")
@@ -685,7 +702,7 @@ def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None
                 hint_text = "Not aimed yet."
             else:
                 caught = battle.area_targets(current, action, picked["center"])
-                where = ("around you" if action.area == "user"
+                where = ("around you" if action.area == "user" else "along your rush" if action.area == "path"
                          else f"around row {picked['center'][0] + 1}, column {picked['center'][1] + 1}")
                 hint_text = (f"{action.radius:g}m {where}: catches "
                              + (", ".join(_char_name(c) for c in caught) if caught else "nobody")
@@ -698,7 +715,7 @@ def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None
         with ui.row().style("gap: 10px; flex-wrap: wrap;"):
             for badge in [
                 *([area_text(action)] if action.area else []),
-                *([] if action.area == "user" else [f"range {action.range}"]),
+                *([] if action.area in ("user", "path") else [f"range {action.range}"]),
                 *([f"needs {action.requires_form}"] if action.requires_form else []),
                 *([f"ends in {action.end_form}"] if action.end_form else []),
                 *([f"pushes self {action.self_move[0]} {action.self_move[1]}"] if action.self_move else []),
@@ -931,6 +948,8 @@ async def _end_turn(battle: Battle, refresh_screen) -> None:
 
 
 def _end_battle(refresh_screen) -> None:
+    if state.current_battle is not None and not state.current_battle_is_test:
+        state.current_battle.aftermath()  # the dead stay dead; those who left come back (real battles only)
     state.current_battle = None
     state.action_pick = None
     state.current_battle_is_test = False

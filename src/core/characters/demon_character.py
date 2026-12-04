@@ -96,7 +96,7 @@ def _base_state_defaults() -> dict:
         "action_points": 0, "action_meter": 0.0, "attacks_remaining": 0, "guarding": False,
         "ailments": [], "stat_modifiers": [], "discovered_elements": set(), "taunted_by": None,
         "secondary_species": None, "shapeshift_forms": [], "control_cost": DEFAULT_CONTROL_COST, "puppet_difficulty": DEFAULT_PUPPET_DIFFICULTY, "traversal_form": None, "shapeshift": None,
-        "active_element": None, "affinity_form": None, "controlled_by": None,
+        "active_element": None, "affinity_form": None, "controlled_by": None, "dead": False,
         "demon_type": None,
     }
 
@@ -197,6 +197,7 @@ class DemonCharacter:
         shapeshift_forms: list = None,          # Skinwalkers only: forms gained from kills
         shapeshift: str = None,                 # Skinwalkers only: the one of those it's in, if any
         demon_type: str = None,                 # Demons only: its core.demons type (default DEFAULT_DEMON_TYPE)
+        dead: bool = False,                     # died in a real battle (its death gauge ran out): for good
         puppet_difficulty: int = DEFAULT_PUPPET_DIFFICULTY,  # the Charisma roll a Puppeteer must meet to take this over
         control_cost: int | None = DEFAULT_CONTROL_COST,  # AP for a Puppeteer to take this over; None = can't be
         # presentation / identity
@@ -293,6 +294,8 @@ class DemonCharacter:
         _set("controlled_by", None)   # Puppeteer that has taken over this character's next turn
 
         _set("locked_tabs", [])       # sheet tabs the DM has locked, see set_tab_locked; saved but not exported
+        # Died in a real battle — set by Battle.aftermath, never undone: a dead character can't fight.
+        _set("dead", bool(dead))
 
         self._check_species_rules()  # raises before the character is registered anywhere
 
@@ -417,7 +420,7 @@ class DemonCharacter:
             "shapeshift_forms": list(self.shapeshift_forms), "control_cost": self.control_cost,
             "puppet_difficulty": self.puppet_difficulty,
             "traversal_form": self.traversal_form, "shapeshift": self.shapeshift,
-            "demon_type": self.demon_type,
+            "demon_type": self.demon_type, "dead": self.dead,
         }
         for stat in ABILITY_SCORES + BATTLE_STATS:
             if stat != "health":

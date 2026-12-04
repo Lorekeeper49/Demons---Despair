@@ -22,7 +22,8 @@ class RosterScreen(Page):
             entry = card(padding=dp(4))
             entry.add_widget(Btn(display_name(character), lambda c=character: self.app.go("sheet", character=c)))
             species = character.species + (f" / {character.secondary_species}" if character.secondary_species else "")
-            entry.add_widget(Text(f"  {species} — {character.role}", color=theme.DIM, size=theme.SMALL, italic=True))
+            dead = " — DEAD" if character.dead else ""
+            entry.add_widget(Text(f"  {species} — {character.role}{dead}", color=theme.DIM, size=theme.SMALL, italic=True))
             body.add_widget(entry)
         body.add_widget(Text(t("autosave_warning"), color=theme.rgba("#ffffff", 0.25), size=theme.SMALL,
                              italic=True, align="center"))

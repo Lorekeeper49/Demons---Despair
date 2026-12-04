@@ -11,7 +11,7 @@
         "strength": 120,
         "defense": 80,
         "speed": 12,
-        "technique": 10,
+        "technique": 7,
         "support": 60
     },
     "ability_scores": {
@@ -79,37 +79,128 @@
         "melee_damage_multiplier": 1.0
     },
     "actions": [
-        "Hellfire Lash",
-        "frozen_hell.json",
         {
-            "name": "Template Demon's Own Action",
-            "description": "An Action only this type has.",
-            "cost": 3,
-            "hits": 2,
-            "attacks": 1,
+            "name": "Big Jump",
+            "description": "Jump in the air and land on the ground, creating a powerful shockwave.",
+            "cost": 5,
+            "attacks": 3,
+            "hits": 1,
             "targets": 1,
-            "range": 3,
-            "damage_multiplier": 1.2,
-            "heal_multiplier": 1.0,
+            "range": 1,
+            "damage_multiplier": 1.5,
+            "heal_multiplier": -1.0,
             "available_elements": [
-                "FIRE",
-                "DARK"
+                "GROUND"
+            ],
+            "inflict_ailments": [],
+            "cure_ailments": [],
+            "self_move": null,
+            "target_move": [],
+            "requires_form": null,
+            "end_form": null,
+            "area": "user",
+            "radius": 6
+        },
+        {
+            "name": "Primal Rush",
+            "description": "Charge straight ahead, smashing everyone it runs past or into.",
+            "cost": 5,
+            "attacks": 2,
+            "hits": 1,
+            "targets": 1,
+            "range": 1,
+            "damage_multiplier": 1.75,
+            "heal_multiplier": 0.0,
+            "available_elements": [
+                "GROUND"
+            ],
+            "inflict_ailments": [],
+            "cure_ailments": [],
+            "self_move": [
+                6,
+                "forward"
+            ],
+            "target_move": null,
+            "requires_form": null,
+            "end_form": null,
+            "area": "path",
+            "radius": 1
+        },
+        {
+            "name": "Flare Meteor",
+            "description": "Launch a massive meteor from the hand at the targetted area, dealing damage and inflicting burn.",
+            "cost": 8,
+            "attacks": 1,
+            "hits": 1,
+            "targets": 1,
+            "range": 10,
+            "damage_multiplier": 1.25,
+            "heal_multiplier": -1.0,
+            "available_elements": [
+                "FIRE"
             ],
             "inflict_ailments": [
                 [
                     "BURN",
-                    50,
+                    75,
                     "ALL"
                 ]
             ],
             "cure_ailments": [],
             "self_move": null,
+            "target_move": [],
+            "requires_form": null,
+            "end_form": null,
+            "area": "target",
+            "radius": 6
+        },
+        {
+            "name": "Bongo Pounding",
+            "description": "PUNCH PUNCH PUNCH PUNCH PUNCH PUNCH!",
+            "cost": 7,
+            "attacks": 3,
+            "hits": 6,
+            "targets": 2,
+            "range": 2,
+            "damage_multiplier": 0.45,
+            "heal_multiplier": 0.0,
+            "available_elements": [
+                "GROUND",
+                "FIRE"
+            ],
+            "inflict_ailments": [],
+            "cure_ailments": [],
+            "self_move": null,
+            "target_move": [],
+            "requires_form": null,
+            "end_form": null,
+            "area": null,
+            "radius": null
+        },
+        {
+            "name": "Liveball Pitch",
+            "description": "Throw a single target at the ground with great force.",
+            "cost": 6,
+            "attacks": 1,
+            "hits": 1,
+            "targets": 1,
+            "range": 2,
+            "damage_multiplier": 1.6,
+            "heal_multiplier": 0.0,
+            "available_elements": [
+                "GROUND"
+            ],
+            "inflict_ailments": [],
+            "cure_ailments": [],
+            "self_move": null,
             "target_move": [
-                1,
-                "back"
+                8,
+                "forward"
             ],
             "requires_form": null,
-            "end_form": null
+            "end_form": null,
+            "area": null,
+            "radius": null
         }
     ]
 }

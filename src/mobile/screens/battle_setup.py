@@ -90,7 +90,7 @@ class BattleSetupScreen(Page):
 
     def reset(self) -> None:
         self.picks = {"type": BattleType.TACTICS, "allies": [], "enemies": [], "rows": 6, "cols": 6,
-                      "terrain": {}, "brush": SquareType.DIFFICULT}
+                      "terrain": {}, "brush": SquareType.DIFFICULT, "fallen_leave": False}
 
     def refresh(self) -> None:
         self.title_text = "TEST BATTLE" if self.test else "BATTLE"
@@ -98,7 +98,7 @@ class BattleSetupScreen(Page):
         # Forget picks of characters that are gone, and (for a real battle) on the wrong side.
         for group, side in (("allies", True), ("enemies", False)):
             self.picks[group] = [c for c in self.picks[group]
-                                 if c in characters and (self.test or c.ally is side)]
+                                 if c in characters and not c.dead and (self.test or c.ally is side)]
         super().refresh()
 
     def build_body(self, body: Column) -> None:
@@ -135,9 +135,14 @@ class BattleSetupScreen(Page):
             body.add_widget(brushes)
             body.add_widget(MapPainter(picks))
 
+        body.add_widget(Chip("Fallen party leave till the end",
+                             active=picks["fallen_leave"],
+                             on_press=lambda: self.set_pick("fallen_leave", not picks["fallen_leave"])))
+
         for group, title, side in (("allies", "Allies", True), ("enemies", "Enemies", False)):
             body.add_widget(heading(title))
-            on_side = list(characters) if self.test else [c for c in characters if c.ally is side]
+            # The dead can't fight (not even in a test battle).
+            on_side = [c for c in characters if not c.dead and (self.test or c.ally is side)]
             if not on_side:
                 body.add_widget(hint("No saved characters." if self.test
                                      else f"No saved {'party-side' if side else 'enemy'} characters."))
@@ -171,7 +176,7 @@ class BattleSetupScreen(Page):
         allies = [c for c in characters if c in picks["allies"]]
         enemies = [c for c in characters if c in picks["enemies"]]
         try:
-            battle = new_battle(picks["type"], allies, enemies, test=self.test,
+            battle = new_battle(picks["type"], allies, enemies, test=self.test, fallen_leave=picks["fallen_leave"],
                                 grid=painted_grid(picks["rows"], picks["cols"], picks["terrain"]))
             app.battle, app.battle_is_test = battle, self.test  # claimed now, so a second tap can't start another
             await battle.start()

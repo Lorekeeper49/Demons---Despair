@@ -60,7 +60,7 @@ LIGHT_DEFAULTS = {"cost": 1, "damage_multiplier": 1.0, "heal_multiplier": 1.0, "
 STRONG_DEFAULTS = {"cost": 2, "damage_multiplier": 2.5, "heal_multiplier": 0.5, "range": 1}
 
 # The type a Demon is given when none is named (it has to be one of them).
-DEFAULT_DEMON_TYPE = "Lesser Demon"
+DEFAULT_DEMON_TYPE = "Tiensie"
 
 # A type's stats when its file leaves them out: the same as a new character's (the character
 # creator's) — placeholders, like every number here.

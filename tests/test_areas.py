@@ -232,6 +232,88 @@ class Cpu(unittest.TestCase):
         self.assertFalse(any(o.kind == "action" for o in choices(battle, cpu)))
 
 
+def rush(distance=3, radius=1, **kw) -> Action:
+    return blast("path", radius=radius, name="Rush", self_move=(distance, "forward"), **kw)
+
+
+class Rush(unittest.TestCase):
+    """A "path" area: the user rushes its self_move first, then everyone within the radius of its body
+    anywhere along the way (where it started included) takes the hits."""
+
+    def setUp(self):
+        store.characters.clear()
+        use_dice(self, d20=15, d100=100)
+        self.hero = make(DemonCharacter, "Hero", strength=10)
+        self.friend = make(DemonAlly, "Friend", health=60)
+        self.orc = make(DemonEnemy, "Orc", health=200)
+        self.troll = make(DemonEnemy, "Troll", health=200)
+
+    def battle(self, positions, **kw):
+        return tactics([self.hero, self.friend], [self.orc, self.troll], positions, rows=9, cols=9,
+                       first=self.hero, facing={self.hero: "right"}, **kw)
+
+    def test_it_needs_a_self_move(self):
+        with self.assertRaisesRegex(ValueError, "self_move"):
+            blast("path", radius=1)
+        self.assertEqual(rush(distance=3, radius=1).reach, 4)
+
+    def test_it_hits_whoever_it_passes_and_ends_where_it_stops(self):
+        battle = self.battle({self.hero: (4, 0), self.orc: (3, 2), self.troll: (4, 5), self.friend: (6, 1)})
+        action = rush()
+        self.assertEqual(battle.path_tiles(self.hero, action), {(4, 0), (4, 1), (4, 2), (4, 3)})
+        self.assertEqual(battle.area_targets(self.hero, action), [self.orc])  # the troll and friend are 2 away
+        outcome = run(battle.use_action(self.hero, [], action))
+        self.assertTrue(outcome.success, outcome.reason)
+        self.assertEqual(battle.position_of(self.hero), (4, 3))
+        self.assertLess(self.orc.health, 200)
+        self.assertEqual(self.troll.health, 200)
+
+    def test_it_stops_at_a_body_and_hits_it(self):
+        battle = self.battle({self.hero: (4, 0), self.troll: (4, 3), self.orc: (0, 8), self.friend: (8, 8)})
+        run(battle.use_action(self.hero, [], rush()))
+        self.assertEqual(battle.position_of(self.hero), (4, 2))
+        self.assertLess(self.troll.health, 200)
+
+    def test_it_moves_once_not_again_after_the_hits(self):
+        battle = self.battle({self.hero: (4, 0), self.orc: (4, 8), self.troll: (0, 8), self.friend: (8, 8)})
+        run(battle.use_action(self.hero, [], rush(distance=7)))
+        self.assertEqual(battle.position_of(self.hero), (4, 7))
+
+    def test_nobody_on_the_way_is_refused(self):
+        battle = self.battle({self.hero: (4, 0), self.orc: (0, 8), self.troll: (8, 8), self.friend: (8, 0)})
+        self.assertEqual(battle.action_refusal(self.hero, [], rush()), "nobody_caught")
+
+    def test_locked_cannot_rush(self):
+        battle = self.battle({self.hero: (4, 0), self.orc: (4, 2), self.troll: (8, 8), self.friend: (8, 0)})
+        battle._add_ailment(self.hero, "LOCKED", 2)
+        self.assertEqual(battle.action_refusal(self.hero, [], rush()), "locked")
+
+    def test_a_rush_that_kills_the_user_hits_nobody(self):
+        battle = self.battle({self.hero: (4, 0), self.orc: (3, 2), self.troll: (8, 8), self.friend: (8, 0)},
+                             terrain={(4, 1): SquareType.DANGEROUS})
+        self.hero.health = 1
+        run(battle.use_action(self.hero, [], rush()))
+        self.assertEqual((self.hero.health, self.orc.health), (0, 200))
+
+    def test_with_no_map_it_picks_targets_like_any_area(self):
+        battle = strategy([self.hero, self.friend], [self.orc, self.troll], first=self.hero)
+        self.assertEqual(battle.action_refusal(self.hero, [self.orc, self.troll], rush(radius=1)),
+                         "invalid_target_count")
+        self.assertTrue(run(battle.use_action(self.hero, [self.orc], rush(radius=1))).success)
+        self.assertLess(self.orc.health, 200)
+
+    def test_the_cpu_rushes_through_a_line_of_foes(self):
+        store.characters.clear()
+        charge = rush(distance=4, radius=1, damage_multiplier=2.0, heal_multiplier=0.0)
+        cpu = make(CPUEnemy, "Cpu", level=10, actions=[charge], known_forms=[], strength=20)
+        foes = [make(DemonCharacter, f"Foe {n}", health=100) for n in range(3)]
+        positions = {cpu: (4, 0), foes[0]: (3, 1), foes[1]: (5, 2), foes[2]: (3, 3)}
+        battle = tactics(foes, [cpu], positions, rows=9, cols=9, first=cpu, facing={cpu: "right"})
+        option = choices(battle, cpu)[0]
+        self.assertEqual((option.kind, option.action), ("action", charge))
+        self.assertEqual(set(option.targets), set(foes))
+
+
 class CpuBattles(unittest.TestCase):
     def test_cpu_battles_with_area_actions_finish(self):
         for kind in (BattleType.TACTICS, BattleType.STRATEGY):

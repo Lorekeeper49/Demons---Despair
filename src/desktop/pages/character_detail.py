@@ -190,6 +190,16 @@ def _render_overview(character: DemonCharacter) -> None:
                 "Health bar visible in battle", value=character.veins_shown,
                 on_change=lambda e: setattr(character, "veins_shown", bool(e.value)),
             ).style("color: white; margin-bottom: 8px;")
+            ui.select(
+        {"explode": "Explodes at 0 health", "knock_out": "Knocked out at 0 health (leaves the battle)"},
+                value=character.on_defeat, on_change=lambda e: setattr(character, "on_defeat", e.value),
+            ).props("dense outlined dark").style("min-width: 260px; margin-bottom: 8px;").tooltip(
+                "Exploding heals its own side and damages the other, in a sphere twice its size."
+            )
+        if character.dead:
+            ui.label("DEAD — died in battle; can't fight any more").style(
+                "color: #cc2222; font-size: 12px; font-weight: bold; margin-bottom: 8px;"
+            )
 
     species_line = character.species + (f" / {character.secondary_species}" if character.secondary_species else "")
     _section(t("species"), species_line)

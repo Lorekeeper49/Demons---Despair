@@ -16,9 +16,11 @@ FULL = bool(os.environ.get("CPU_BATTLES_FULL"))
 MAX_TURNS = 1500
 
 
-def team(cls, level: int, prefix: str) -> list:
-    """Four characters between them with a bit of everything."""
-    common = dict(level=level, health=70, strength=14, technique=12, support=12, speed=4)
+def team(cls, level: int, prefix: str, on_defeat: str = "explode") -> list:
+    """Four characters between them with a bit of everything. `on_defeat`: what an enemy team's
+    members do at 0 health (see BATTLE_RULES.md's "Falling")."""
+    side = {} if cls._IS_ALLY else dict(on_defeat=on_defeat)
+    common = dict(level=level, **side, health=70, strength=14, technique=12, support=12, speed=4)
     affinities = {"FIRE": "weak", "ICE": "resist", "WIND": "immune", "DARK": "reflect", "LIGHT": "absorb"}
     return [
         make(cls, prefix + " Fighter", **common, known_elements=["FIRE", "ICE"], element_affinities=affinities,
@@ -52,10 +54,10 @@ def a_map() -> Grid:
     return grid
 
 
-async def play(level_a: int, level_b: int, tactics: bool, seed: int) -> Battle:
+async def play(level_a: int, level_b: int, tactics: bool, seed: int, on_defeat: str = "explode") -> Battle:
     random.seed(seed)
     store.characters.clear()  # every character made registers itself in the roster
-    allies, enemies = team(CPUAlly, level_a, "A"), team(CPUEnemy, level_b, "B")
+    allies, enemies = team(CPUAlly, level_a, "A"), team(CPUEnemy, level_b, "B", on_defeat)
     if tactics:
         battle = Battle(BattleType.TACTICS, allies, enemies, grid=a_map())
         for row, character in enumerate(allies):
@@ -74,9 +76,22 @@ async def play(level_a: int, level_b: int, tactics: bool, seed: int) -> Battle:
     return battle
 
 
-def win_rate(level_a: int, level_b: int, tactics: bool, games: int) -> float:
-    wins = sum(asyncio.run(play(level_a, level_b, tactics, seed)).winner() == "allies" for seed in range(games))
+def win_rate(level_a: int, level_b: int, tactics: bool, games: int, on_defeat: str = "explode") -> float:
+    """How often the party (at level_a) wins."""
+    wins = sum(asyncio.run(play(level_a, level_b, tactics, seed, on_defeat)).winner() == "allies"
+               for seed in range(games))
     return wins / games
+
+
+def skill_rate(high: int, low: int, tactics: bool, games: int) -> float:
+    """How often `high` beats `low`, playing each side half the time. The two sides don't play by the
+    same rules (a party member is knocked out at 0 health, an enemy leaves or explodes — see
+    BATTLE_RULES.md's "Falling"), so a level is measured from both. The enemies leave rather than
+    explode here: in Strategy every blast catches everyone, which decides most games on its own
+    whatever the levels (the party wins about 1 in 5 at equal levels on this kit)."""
+    as_party = win_rate(high, low, tactics, games // 2, "knock_out")
+    as_enemy = 1 - win_rate(low, high, tactics, games // 2, "knock_out")
+    return (as_party + as_enemy) / 2
 
 
 class EveryPairing(unittest.TestCase):
@@ -99,10 +114,10 @@ class BetterLevelsWin(unittest.TestCase):
 
     def test_the_top_level_beats_the_bottom_one(self):
         for tactics in (True, False):
-            self.assertGreaterEqual(win_rate(10, 1, tactics, self.games), 0.85, f"tactics={tactics}")
+            self.assertGreaterEqual(skill_rate(10, 1, tactics, self.games), 0.85, f"tactics={tactics}")
 
     def test_the_bottom_level_is_no_better_than_itself(self):
-        rate = win_rate(1, 1, False, self.games)
+        rate = win_rate(1, 1, False, self.games, "knock_out")
         self.assertTrue(0.2 <= rate <= 0.8, rate)
 
     def test_climbing_the_ladder_keeps_paying_off(self):
@@ -111,7 +126,7 @@ class BetterLevelsWin(unittest.TestCase):
         for tactics in (True, False):
             for high, low in ((4, 1), (7, 4), (10, 4)):
                 with self.subTest(high=high, low=low, tactics=tactics):
-                    self.assertGreater(win_rate(high, low, tactics, self.games), 0.5)
+                    self.assertGreater(skill_rate(high, low, tactics, self.games), 0.5)
 
 
 if __name__ == "__main__":

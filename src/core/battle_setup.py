@@ -59,7 +59,7 @@ def starting_spots(battle: Battle, character, columns):
 
 
 def new_battle(battle_type: BattleType, allies: list, enemies: list, *, test: bool = False,
-               grid: Grid | None = None) -> Battle:
+               grid: Grid | None = None, fallen_leave: bool = False) -> Battle:
     """A battle ready to start(): for a test battle everyone is a battle_copy (nothing that happens is
     saved; the same character on both teams gets numbered copies), and on a map allies start on the
     left edge facing right, enemies on the right edge facing left. Raises ValueError if the teams
@@ -80,7 +80,8 @@ def new_battle(battle_type: BattleType, allies: list, enemies: list, *, test: bo
         allies = [battle_copy(c, ally=True, name_suffix=suffix(c)) for c in allies]
         enemies = [battle_copy(c, ally=False, name_suffix=suffix(c)) for c in enemies]
 
-    battle = Battle(battle_type, allies, enemies, grid=grid if battle_type is BattleType.TACTICS else None)
+    battle = Battle(battle_type, allies, enemies, grid=grid if battle_type is BattleType.TACTICS else None,
+                    fallen_leave=fallen_leave)
     if battle_type is BattleType.TACTICS:
         for side, columns, facing in (
             (allies, range(grid.cols), "right"), (enemies, range(grid.cols - 1, -1, -1), "left"),

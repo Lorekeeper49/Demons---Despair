@@ -158,7 +158,7 @@ async def sheet_steps() -> None:
     press(sheet, "Actions")
     await settle()
     shot("demon_sheet")
-    assert buttons(sheet, "Lesser Demon", exact=True), "no demon type picker"
+    assert buttons(sheet, "Tiensie", exact=True), "no demon type picker"
     press(sheet, "Walk Imp", exact=True)
     await settle()
     assert saved("WalkDemon").demon_type == "Walk Imp"

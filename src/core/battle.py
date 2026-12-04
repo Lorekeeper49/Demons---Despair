@@ -18,6 +18,7 @@ normal attribute assignment on purpose, so those changes do get saved.
 from __future__ import annotations
 
 import heapq
+import math
 import random
 from dataclasses import dataclass, field
 from enum import Enum, auto
@@ -82,6 +83,11 @@ class Combatant:
     sprinting: bool = False  # sprinted this turn: double speed, may take off, can't guard
     cpu_acted: bool = False   # the CPU attacked, used an Action, an item or took control this turn
     cpu_idle_turns: int = 0   # CPU turns in a row it couldn't do any of that (core.cpu.decide's patience)
+    # "up"; "knocked_out" (a party member at 0 health: still on the map, can be targeted, healed back
+    # up, or finished off through its death gauge); "out" (left the battle until it's over: off the
+    # map, can't be targeted); "dead" (off the map for good). See Battle._fall / BATTLE_RULES.md.
+    standing: str = "up"
+    death_gauge: float | None = None  # a knocked-out party member's other health; set at its first knockout
 
 
 @dataclass
@@ -140,7 +146,10 @@ class Battle:
         enemies: list[DemonCharacter],
         *,
         grid: Grid | None = None,
+        fallen_leave: bool = False,
     ) -> None:
+        """`fallen_leave`: a party member who drops to 0 health leaves the battle until it's over (and
+        comes back at full health — see aftermath) instead of being knocked out."""
         if battle_type is BattleType.TACTICS and grid is None:
             raise ValueError("TACTICS battles require a grid")
         if not allies or not enemies:
@@ -148,6 +157,10 @@ class Battle:
 
         self.battle_type = battle_type
         self.grid = grid if battle_type is BattleType.TACTICS else None
+        self.fallen_leave = fallen_leave
+        for character in (*allies, *enemies):
+            if getattr(character, "dead", False):
+                raise ValueError(f"{self._name(character)} is dead and can't fight")
 
         # Which side a character fights for is fixed by its class (DemonCharacter/DemonAlly/
         # CPUAlly are the party's, DemonEnemy/CPUEnemy are against it) — a battle can't
@@ -208,9 +221,14 @@ class Battle:
                 raise ValueError(f"not all combatants are placed on the grid: {[self._name(c) for c in unplaced]}")
 
         for combatant in self.combatants:
+            if combatant.character.health <= 0:  # down from before (a real battle saves health)
+                self._fall(combatant.character, 100, explode=False)
+        for combatant in self.combatants:
             [combatant.initiative] = await prompt_roll(20, combatant.character.initiative_bonus, combatant.character)
         self.turn_order = await self._resolve_initiative_order()
         self.turn_index = 0
+        while self.turn_order[self.turn_index].character.health <= 0 and self.turn_index < len(self.turn_order) - 1:
+            self.turn_index += 1  # nobody who's down goes first
         self.round = 1
         self._started = True
         self._begin_turn(self.current)
@@ -390,7 +408,7 @@ class Battle:
         )
 
     def _maybe_end_turn(self, user: DemonCharacter) -> None:
-        if user.attacks_remaining <= 0:
+        if self.current.character is user and (user.attacks_remaining <= 0 or not self.is_up(user)):
             self.next_turn()
 
     # ── Puppeteers (see BATTLE_RULES.md's "Species" section) ───────────────────────
@@ -666,12 +684,12 @@ class Battle:
             return
         combatant = self._combatant_for(character)
         meters = combatant.altitude
-        combatant.position = self._landing_spot(character)
+        landing = combatant.position = self._landing_spot(character)
         combatant.altitude = 0
         delta, _reflected = self._apply_damage(
             character, 1.0, character.max_health * FALL_DAMAGE_FRACTION * meters, 100, FALL_DAMAGE_ELEMENT,
         )
-        self.log.append(f"{self._name(character)} falls {meters} m to {combatant.position}: {delta:+.0f} HP.")
+        self.log.append(f"{self._name(character)} falls {meters} m to {landing}: {delta:+.0f} HP.")
         self._enter_tile(character, None)
         if character.health <= 0 and character is self.current.character:
             self.next_turn()
@@ -925,12 +943,19 @@ class Battle:
 
     def area_tiles(self, user: DemonCharacter, action: Action, center: Position | None = None) -> set[Position]:
         """The map tiles an area Action covers (TACTICS): a circle, `action.radius` meters (tiles) from
-        the centre of the tile it's aimed at (`center`, area "target") or from the nearest tile of the
-        user's body (area "user"). A tile is in it if its centre is. Height doesn't count: anyone over
-        a covered tile is in it, however high. See BATTLE_RULES.md's "Area Actions"."""
+        the centre of the tile it's aimed at (`center`, area "target"), from the nearest tile of the
+        user's body (area "user"), or from the nearest tile of the user's body anywhere along its
+        self_move, from where it starts to where it stops (area "path": the rush). A tile is in it if
+        its centre is. Height doesn't count: anyone over a covered tile is in it, however high. See
+        BATTLE_RULES.md's "Area Actions"."""
         if self.grid is None or not action.area:
             return set()
-        sources = self.tiles_of(user) if action.area == "user" else ([center] if center is not None else [])
+        if action.area == "path":
+            sources = self.path_tiles(user, action)
+        elif action.area == "user":
+            sources = self.tiles_of(user)
+        else:
+            sources = [center] if center is not None else []
         if not sources:
             return set()
         reach = int(action.radius)
@@ -943,12 +968,21 @@ class Battle:
                         tiles.add((r, c))
         return tiles
 
+    def path_tiles(self, user: DemonCharacter, action: Action) -> set[Position]:
+        """Every tile the user's body covers on a "path" Action's rush: where it is now, and each step
+        of its self_move (forced_path: it stops early where its body wouldn't fit)."""
+        if self.grid is None or not action.self_move or self.position_of(user) is None:
+            return set()
+        facing = self._combatant_for(user).facing
+        anchors = [self.position_of(user), *self.forced_path(user, facing, action.self_move)]
+        return {tile for anchor in anchors for tile in self.body_of(user, anchor=anchor).tiles}
+
     def area_targets(self, user: DemonCharacter, action: Action, center: Position | None = None) -> list[DemonCharacter]:
         """Who an area Action catches (TACTICS): everyone still standing with any tile of their body in
         area_tiles, except the user — teammates included (they get its support, enemies its damage)."""
         tiles = self.area_tiles(user, action, center)
         return [c.character for c in self.combatants
-                if c.character is not user and c.character.health > 0 and c.position is not None
+                if c.character is not user and self.in_fight(c.character) and c.position is not None
                 and tiles.intersection(self.tiles_of(c.character))]
 
     def _distance_to_tile(self, user: DemonCharacter, tile: Position) -> int:
@@ -1083,7 +1117,8 @@ class Battle:
                 break
         # Voluntary movement turns you to face the way you walked; being forced to
         # move (see _apply_forced_move) does not. A long body turns with it — if it fits that way.
-        facing = self._facing_from_delta(previous_position, combatant.position)
+        # (Not one the ground killed: it's off the map.)
+        facing = self._facing_from_delta(previous_position, combatant.position) if combatant.position else combatant.facing
         if facing != combatant.facing:
             if self._body_refusal(character, combatant.position, facing=facing) is None:
                 combatant.facing = facing
@@ -1105,6 +1140,8 @@ class Battle:
         or pushed (`by` = who pushed them): any Dangerous tile its body newly covers deals damage — once
         a step, however many — unless they're off the ground, flying over it or burrowing under it.
         `previous` None means it all counts as new (a landing). See BATTLE_RULES.md's "Terrain" section."""
+        if not self.in_fight(character):
+            return  # it died on the way down: it isn't on the map any more
         body = self.body_of(character)
         position = body.anchor
         entered = set(body.tiles) - set(self.body_of(character, anchor=previous).tiles if previous else ())
@@ -1136,7 +1173,7 @@ class Battle:
         dr, dc = _FACING_VECTORS[_RELATIVE_TURNS[mover_facing][direction]]
         position = self._combatant_for(character).position
         path = []
-        while len(path) < distance:
+        while position is not None and len(path) < distance:
             position = (position[0] + dr, position[1] + dc)
             if self._body_refusal(character, position) is not None:
                 break
@@ -1151,8 +1188,8 @@ class Battle:
         Dangerous tile hurts like walking onto one; a push doesn't turn the character to face the
         direction they were pushed. `by` = who's doing the pushing.
         """
-        if self.battle_type is not BattleType.TACTICS:
-            return
+        if self.battle_type is not BattleType.TACTICS or not self.in_fight(character):
+            return  # (one the hit killed or sent off isn't on the map to push)
         combatant = self._combatant_for(character)
         path = self.forced_path(character, mover_facing, spec)
         moved = 0
@@ -1179,6 +1216,8 @@ class Battle:
             return "prone"
         if form.is_traversal:
             return "traversal_form"  # for getting around the map, not for attacking
+        if not self.in_fight(target):
+            return "not_in_battle"
         if user.taunted_by is not None and user.taunted_by.health > 0 and target is not user.taunted_by:
             return "taunted"
         if user.attacks_remaining < form.cost:
@@ -1378,6 +1417,8 @@ class Battle:
         if on_map:
             if not targets:
                 return "nobody_caught"
+        elif any(not self.in_fight(t) for t in targets):
+            return "not_in_battle"
         elif not targets or len(targets) > action.target_limit or (action.area and user in targets):
             return "invalid_target_count"
         elif not action.area and not ignore_range and not self._in_range_action(user, targets, action):
@@ -1400,7 +1441,8 @@ class Battle:
             return MultiHitOutcome(False, reason=refusal)
         if action.area and self.battle_type is BattleType.TACTICS:
             targets = self.area_targets(user, action, center)
-            where = "around them" if action.area == "user" else f"around row {center[0] + 1}, column {center[1] + 1}"
+            where = ("around them" if action.area == "user" else "as they rush" if action.area == "path"
+                     else f"around row {center[0] + 1}, column {center[1] + 1}")
             self.log.append(f"{self._name(user)} uses {action.name} {where}, catching "
                             f"{', '.join(self._name(t) for t in targets)}.")
 
@@ -1410,11 +1452,21 @@ class Battle:
         object.__setattr__(user, "attacks_remaining", user.attacks_remaining - action.attacks)
         self._combatant_for(user).element_used = chosen[-1]
         user_facing = self._combatant_for(user).facing
+        # A rush ("path" area) moves first and then hits everyone it passed; any other self_move comes
+        # after the hits. If the rush kills the user (a Dangerous tile), nobody gets hit.
+        rush = action.area == "path" and self.battle_type is BattleType.TACTICS
+        if rush:
+            self._apply_forced_move(user, user_facing, action.self_move)
+            if user.health <= 0:
+                targets = []
 
         results: dict[DemonCharacter, list[HitResult]] = {}
         for target in targets:
             target_results: list[HitResult] = []
             for hit_index in range(action.hits):
+                # A user that goes down (a Reflect, an explosion) stops; a target that's gone takes no more.
+                if not self.is_up(user) or not self.in_fight(target):
+                    break
                 str_bonus = user.get_stat_bonus("strength")
                 [d20] = await prompt_roll(20, str_bonus, self._roller(user))
                 d100 = await self._roll_d100(user)
@@ -1435,7 +1487,7 @@ class Battle:
                 if action.target_move:
                     self._apply_forced_move(target, user_facing, action.target_move, by=user)
 
-        if action.self_move:
+        if action.self_move and not rush:
             self._apply_forced_move(user, user_facing, action.self_move)
         if action.end_form is not None and user.health > 0:
             self._apply_end_form(user, action.end_form)
@@ -1476,7 +1528,7 @@ class Battle:
         if not hit:
             self._note_evasion(target, user, d20)
             counter = None
-            if allow_counter:
+            if allow_counter and self.is_up(target):  # someone knocked out can't hit back
                 # A natural 1 still gives the target a counter chance -- with advantage
                 # on their counter roll. See BATTLE_RULES.md.
                 counter = await self._attempt_counter(target, user, d100, advantage=1 if natural_one else 0)
@@ -1607,17 +1659,14 @@ class Battle:
         elif affinity == "immune":
             raw = 0.0
         elif affinity == "absorb":
-            before = target.health
-            target.health += int(raw * 0.5)  # health caps itself at max_health
-            return target.health - before, 0.0
+            return self._change_health(target, int(raw * 0.5)), 0.0  # health caps itself at max_health
         elif affinity == "reflect":
             damage = self._after_defense(reflect_to, raw)
-            reflect_to.health -= damage
+            self._change_health(reflect_to, -damage, d100=used_d100)
             return 0.0, -damage
 
         damage = self._after_defense(target, raw)
-        target.health -= damage
-        return -damage, 0.0
+        return self._change_health(target, -damage, d100=used_d100), 0.0
 
     @staticmethod
     def _after_defense(victim: DemonCharacter, raw: float) -> int:
@@ -1647,9 +1696,7 @@ class Battle:
         """Heal `target` by multiplier × the user's `stat` (Support, or Strength for a negative-damage
         hit) × d100/100. No Defense or affinities: it's a heal."""
         raw = multiplier * (user.battle_stat(stat) * (used_d100 / 100.0))
-        before = target.health
-        target.health += int(raw)  # health caps itself at max_health
-        return target.health - before
+        return self._change_health(target, int(raw))  # health caps itself at max_health
 
     def _gain_action_meter(self, character: DemonCharacter, gain: float) -> None:
         character.action_meter += gain
@@ -1698,6 +1745,8 @@ class Battle:
             return "enraged"
         if self._combatant_for(user).used_item_this_turn:
             return "already_used_item"
+        if not self.in_fight(target):
+            return "not_in_battle"
         if user.attacks_remaining < 1:
             return "not_enough_attacks"
         if not self._in_melee_range(user, target):
@@ -1782,6 +1831,151 @@ class Battle:
                 affinity = "normal"
             report[element] = affinity
         return report
+
+    # ── Knocked out, death and explosions (see BATTLE_RULES.md's "Falling") ────────
+
+    def is_up(self, character: DemonCharacter) -> bool:
+        """Still standing: above 0 health and in the battle."""
+        return self._combatant_for(character).standing == "up"
+
+    def is_knocked_out(self, character: DemonCharacter) -> bool:
+        """A party member at 0 health: on the map, can be targeted, healed back up or finished off."""
+        return self._combatant_for(character).standing == "knocked_out"
+
+    def in_fight(self, character: DemonCharacter) -> bool:
+        """Can be targeted (and takes up space): up, or knocked out. Not once it's left or died."""
+        return self._combatant_for(character).standing in ("up", "knocked_out")
+
+    def standing_of(self, character: DemonCharacter) -> str:
+        """"up", "knocked_out", "out" (left until the battle's over) or "dead"."""
+        return self._combatant_for(character).standing
+
+    def death_gauge_of(self, character: DemonCharacter) -> float | None:
+        """A party member's death gauge, once it's been knocked out this battle (None before)."""
+        return self._combatant_for(character).death_gauge
+
+    def _change_health(self, character: DemonCharacter, delta: float, *, d100: int = 100) -> float:
+        """The one way a hit, a heal or anything else changes health in battle; returns what it did.
+        Up: health changes, and dropping to 0 is a fall (_fall). Knocked out: any healing gets it
+        back up from 0, and damage comes off its death gauge instead, which never refills this battle;
+        when that runs out, it dies. Left or dead: nothing. `d100`: the d100 of the hit doing it (100
+        for anything without one), which sizes an explosion."""
+        combatant = self._combatant_for(character)
+        if combatant.standing in ("out", "dead"):
+            return 0.0
+        if combatant.standing == "knocked_out":
+            if delta > 0:
+                character.health += delta  # (it was 0)
+                if character.health > 0:
+                    combatant.standing = "up"
+                    self.log.append(f"{self._name(character)} gets back up with {character.health:.0f} HP.")
+                return character.health
+            if delta < 0:
+                combatant.death_gauge = max(0.0, combatant.death_gauge + delta)
+                self.log.append(f"{self._name(character)}'s death gauge: {combatant.death_gauge:.0f} left.")
+                if combatant.death_gauge <= 0:
+                    self._die(character, d100)
+            return delta
+        before = character.health
+        character.health += delta  # health clamps itself to 0..max
+        if before > 0 and character.health <= 0:
+            self._fall(character, d100)
+        return character.health - before
+
+    def _fall(self, character: DemonCharacter, d100: int, *, explode: bool = True) -> None:
+        """Down to 0 health. A party member is knocked out (its death gauge starts at half its max
+        health, the first time this battle) — or, in a battle where the fallen leave, leaves until it's
+        over. An enemy explodes (dies), or leaves if its `on_defeat` is "knock_out". `explode` False:
+        it was already down when the battle started, so nothing goes off."""
+        combatant = self._combatant_for(character)
+        object.__setattr__(character, "guarding", False)
+        if character.ally:
+            if self.fallen_leave:
+                self._leave(character, "is out of the fight until the battle's over")
+                return
+            combatant.standing = "knocked_out"
+            if combatant.death_gauge is None:
+                combatant.death_gauge = character.max_health / 2
+            self.log.append(f"{self._name(character)} is knocked out! "
+                            f"(death gauge {combatant.death_gauge:.0f}/{character.max_health / 2:.0f})")
+        elif getattr(character, "on_defeat", "explode") == "knock_out" or not explode:
+            self._leave(character, "is knocked out and leaves the battle")
+        else:
+            self._die(character, d100)
+
+    def _leave(self, character: DemonCharacter, why: str) -> None:
+        combatant = self._combatant_for(character)
+        combatant.standing = "out"
+        combatant.position = None  # it doesn't take up space any more
+        self.log.append(f"{self._name(character)} {why}.")
+
+    def _die(self, character: DemonCharacter, d100: int) -> None:
+        """Dead: gone from the map, and it explodes (see _explode). A party member stays dead after a
+        real battle (aftermath)."""
+        combatant = self._combatant_for(character)
+        body = self.body_of(character)
+        combatant.standing = "dead"
+        combatant.position = None
+        self.log.append(f"{self._name(character)} dies!")
+        self._explode(character, body, d100)
+
+    @staticmethod
+    def blast_radius(size: tuple) -> float:
+        """The radius of a sphere twice the volume of an x×y×z body (meters)."""
+        x, y, z = size
+        return (3 * 2 * x * y * z / (4 * math.pi)) ** (1 / 3)
+
+    def blast_targets(self, character: DemonCharacter, body: Body | None) -> list[DemonCharacter]:
+        """Who an explosion of `character` catches: on the map, everyone still in the fight with any
+        part of their body inside a sphere twice its body's volume, centred on its body; with no map,
+        everyone still in the fight (every attack is in range in Strategy)."""
+        others = [c.character for c in self.combatants if c.character is not character and self.in_fight(c.character)]
+        if body is None:
+            return others
+        radius = self.blast_radius((body.rows, body.cols, body.height))
+        centre = (body.row + body.rows / 2, body.col + body.cols / 2, body.altitude + body.height / 2)
+        caught = []
+        for other in others:
+            box = self.body_of(other)
+            if box is None:
+                continue
+            spans = ((box.row, box.row + box.rows), (box.col, box.col + box.cols),
+                     (box.altitude, box.altitude + box.height))
+            distance = math.sqrt(sum(max(low - point, 0.0, point - high) ** 2
+                                     for point, (low, high) in zip(centre, spans)))
+            if distance <= radius:
+                caught.append(other)
+        return caught
+
+    def _explode(self, character: DemonCharacter, body: Body | None, d100: int) -> None:
+        """Half its max health × the d100 of the hit that finished it (as a percentage): its own side
+        is healed that much, the other side takes that much BASIC damage (through affinities and
+        Defense), everyone in the blast at once. It can finish others, who explode in turn."""
+        amount = character.max_health / 2 * d100 / 100
+        caught = self.blast_targets(character, body)
+        if not caught:
+            self.log.append(f"{self._name(character)} explodes, catching nobody.")
+            return
+        self.log.append(f"{self._name(character)} explodes ({amount:.0f}), catching "
+                        f"{', '.join(self._name(c) for c in caught)}.")
+        for other in caught:
+            if other.ally is character.ally:
+                self._change_health(other, int(amount))
+            else:
+                self._apply_damage(other, 1.0, amount, 100, "BASIC")
+
+    def aftermath(self) -> None:
+        """Once a REAL battle (never a test one) is over: a party member who died stays dead (saved),
+        and in a battle where the fallen leave, those who left are back at full health. A knocked-out
+        one stays at 0 health. Death gauges are per battle, so they're gone with it."""
+        for combatant in self.combatants:
+            character = combatant.character
+            if not character.ally:
+                continue
+            if combatant.standing == "dead":
+                character.dead = True
+            elif combatant.standing == "out":
+                character.health = character.max_health
 
     # ── State ─────────────────────────────────────────────────────────────────
 

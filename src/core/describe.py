@@ -76,6 +76,10 @@ def shapeshift_summary(shape) -> str:
 
 def area_text(a: Action) -> str:
     """ "area: 3m around the user" — what an area Action covers (and, with no map, how many it picks)."""
+    if a.area == "path":
+        distance, direction = a.self_move
+        return (f"area: {a.radius:g}m around the user as it rushes {distance} {direction} "
+                f"(Strategy: up to {a.target_limit} target(s))")
     where = "the user" if a.area == "user" else "a spot in range"
     return f"area: {a.radius:g}m around {where} (Strategy: up to {a.target_limit} target(s))"
 
@@ -84,7 +88,7 @@ def action_badges(a: Action) -> list[str]:
     return [
         f"{a.hits} hit(s)", f"dmg ×{a.damage_multiplier}", f"heal ×{a.heal_multiplier}",
         f"{a.cost} AP", f"{a.attacks} attack(s)", *([area_text(a)] if a.area else [f"{a.targets} target(s)"]),
-        *([] if a.area == "user" else [f"range {a.range}"]),
+        *([] if a.area in ("user", "path") else [f"range {a.range}"]),
         *([f"elements: {', '.join(a.available_elements)}"] if a.available_elements else ["no element — can't be used"]),
         *([f"needs {a.requires_form}"] if a.requires_form else []),
         *([f"ends in {a.end_form}"] if a.end_form else []),

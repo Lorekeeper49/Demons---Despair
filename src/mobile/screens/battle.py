@@ -91,7 +91,7 @@ class Board(Widget):
                     if (r, c) in in_area:  # the picked area Action's circle
                         Color(*theme.rgba("#ddaa44", 0.35))
                         Rectangle(pos=(x + 1, y + 1), size=(size - 2, size - 2))
-            for combatant in sorted((c for c in battle.combatants if c.position is not None and c.character.health > 0),
+            for combatant in sorted((c for c in battle.combatants if c.position is not None and battle.in_fight(c.character)),
                                     key=lambda c: c.altitude):
                 self._draw_body(battle, combatant, size)
 
@@ -106,7 +106,8 @@ class Board(Widget):
         top = self.top - body.row * size - dp(4) + nudge
         w, h = body.cols * size - dp(8), body.rows * size - dp(8)
         y = top - h
-        Color(*(theme.rgba("#3c9d3c") if character.ally else theme.RED))
+        knocked_out = battle.is_knocked_out(character)  # still there, still targetable: drawn dark
+        Color(*(theme.rgba("#2a4a2a") if knocked_out else theme.rgba("#3c9d3c") if character.ally else theme.RED))
         if (body.rows, body.cols) == (1, 1):
             Ellipse(pos=(x, y), size=(w, h))
         else:
@@ -193,7 +194,8 @@ class BattleScreen(Page):
             self.log_panel(body, battle)  # the controls come back when it's a person's turn
             return
 
-        others = [c.character for c in battle.combatants if c.character is not current and c.character.health > 0]
+        # Anyone still in the fight, knocked-out party members included (to heal them up, or finish them).
+        others = [c.character for c in battle.combatants if c.character is not current and battle.in_fight(c.character)]
         if not others:
             body.add_widget(hint("No valid targets remain."))
         else:
@@ -244,17 +246,22 @@ class BattleScreen(Page):
 
     def combatant_card(self, battle: Battle, c, is_current: bool) -> Column:
         alive = c.health > 0
+        standing = battle.standing_of(c)
+        status = {"knocked_out": "  (knocked out)", "out": "  (out)", "dead": "  (dead)"}.get(standing, "")
         entry = card(padding=dp(8), spacing=dp(2), border=theme.RED if is_current else theme.BORDER_LIGHT)
         entry.size_hint_x = None
         entry.width = dp(150)
-        entry.opacity = 1.0 if alive else 0.4
+        entry.opacity = 1.0 if alive else 0.6 if standing == "knocked_out" else 0.35
         marks = (" [color=4488cc](guarding)[/color]" if c.guarding else "") + \
                 (" [color=aa66cc](controlled)[/color]" if c.controlled_by is not None else "")
-        entry.add_widget(Text(f"{escape_markup(display_name(c))}{'  (down)' if not alive else ''}{marks}",
+        entry.add_widget(Text(f"{escape_markup(display_name(c))}{status}{marks}",
                               color=theme.ALLY if c.ally else theme.ENEMY, size=theme.SMALL + 1, bold=True,
                               markup=True))
         entry.add_widget(Bar((max(0, c.health) / c.max_health) if c.max_health else 0))
         entry.add_widget(Text(f"{max(0, c.health):.0f}/{c.max_health} HP", color=theme.DIM, size=theme.SMALL))
+        if standing == "knocked_out" and battle.death_gauge_of(c) is not None:
+            entry.add_widget(Text(f"death gauge {battle.death_gauge_of(c):.0f}/{c.max_health / 2:.0f}",
+                                  color=theme.rgba("#cc4444"), size=theme.SMALL))
         if c.current_shapeshift is not None:
             entry.add_widget(Text(f"as {with_article(c.shapeshift)}", color=theme.rgba("#aa8844"), size=theme.SMALL))
         if battle.battle_type is BattleType.TACTICS and battle.altitude_of(c):
@@ -373,7 +380,7 @@ class BattleScreen(Page):
         if action.description:
             body.add_widget(Text(action.description, color=theme.rgba("#666666"), size=theme.SMALL))
         badges = [*([area_text(action)] if action.area else [f"up to {action.targets} target(s)"]),
-                  *([] if action.area == "user" else [f"range {action.range}"]), f"{action.hits} hit(s)",
+                  *([] if action.area in ("user", "path") else [f"range {action.range}"]), f"{action.hits} hit(s)",
                   *([f"needs {action.requires_form}"] if action.requires_form else []),
                   *([f"ends in {action.end_form}"] if action.end_form else [])]
         body.add_widget(Text("   ".join(badges), color=theme.DIMMER, size=theme.SMALL))
@@ -571,6 +578,8 @@ class BattleScreen(Page):
 
     def end_battle(self) -> None:
         app = self.app
+        if app.battle is not None and not app.battle_is_test:
+            app.battle.aftermath()  # the dead stay dead; those who left come back (real battles only)
         if app.cpu_loop is not None:
             app.cpu_loop.cancel()
             app.cpu_loop = None

@@ -72,6 +72,7 @@ def character_creator_view() -> None:
         "role": "DemonCharacter",  # a key of core.models.CHARACTER_TYPES
         "cpu_diff": 2,
         "veins_shown": True,
+        "on_defeat": "explode",
         "known_elements": set(),
     }
 
@@ -346,6 +347,12 @@ def character_creator_view() -> None:
                     ).style("color: white;").tooltip(
                         "Cosmetic only. Whether this enemy's health bar shows during battle."
                     )
+                    ui.select(
+                        {"explode": "Explodes at 0 health", "knock_out": "Knocked out at 0 health (leaves the battle)"},
+                        value=form["on_defeat"], on_change=set_field("on_defeat", str),
+                    ).props("dense outlined dark").style("min-width: 260px;").tooltip(
+                        "Exploding heals its own side and damages the other, in a sphere twice its size."
+                    )
 
         role_row()
 
@@ -406,6 +413,7 @@ def _create(form: dict) -> None:
         kwargs["CPU_diff"] = form["cpu_diff"]
     if not chosen._IS_ALLY:
         kwargs["veins_shown"] = form["veins_shown"]
+        kwargs["on_defeat"] = form["on_defeat"]
 
     try:
         character = chosen(**kwargs)
