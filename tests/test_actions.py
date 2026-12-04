@@ -1,13 +1,18 @@
 """Actions: the pool in actions/, an element on every hit (never BASIC; the first is free, each other
 different one costs 1 AP), the form an Action needs and the one it leaves you in, and learning them."""
 import asyncio
+import inspect
+import json
 import pickle
 import random
 import unittest
+from pathlib import Path
 
 from tests.support import make, run, strategy, tactics, use_dice
 from tests.test_shapeshifts import VOID, shape, walker, with_shapes
 from core.actions import ACTION_POOL, ACTION_ELEMENTS, Action, filter_actions
+from core.ailments import AILMENT_RULES
+from core.paths import DATA_DIR
 from core.attack_forms import ATTACK_FORM_POOL, ORIGIN_FORM_POOL, OriginForm
 from core.battle import Battle, BattleType
 from core.models import CPUAlly, CPUEnemy, DemonCharacter, DemonEnemy
@@ -51,8 +56,10 @@ class Pool(unittest.TestCase):
     def test_multipliers_go_up_to_five(self):
         multipliers = [a.damage_multiplier for a in ACTION_POOL.values()]
         self.assertEqual(max(multipliers), 5.0)
-        self.assertTrue(all(0 < m <= 5 for m in multipliers))
-        self.assertTrue(all(a.heal_multiplier <= 5 for a in ACTION_POOL.values()))
+        # Negative ones turn around (negative damage heals an enemy; see test_areas.py), and a
+        # support-only area Action deals 0.
+        self.assertTrue(all(-5 <= m <= 5 for m in multipliers))
+        self.assertTrue(all(-5 <= a.heal_multiplier <= 5 for a in ACTION_POOL.values()))
 
     def test_every_form_named_is_one_that_species_can_be_in(self):
         for action in ACTION_POOL.values():
@@ -78,9 +85,24 @@ class Pool(unittest.TestCase):
         for action in ACTION_POOL.values():
             for name, chance, hits in action.inflict_ailments:
                 self.assertTrue(0 < chance <= 100, action.name)
+                self.assertIn(name, AILMENT_RULES, action.name)
                 self.assertTrue(hits == "ALL" or all(0 <= h < action.hits for h in hits), action.name)
             for move in filter(None, (action.self_move, action.target_move)):
                 self.assertIn(move[1], ("forward", "back", "left", "right"), action.name)
+            for name in action.cure_ailments:
+                self.assertIn(name, AILMENT_RULES, action.name)
+
+    def test_the_template_has_every_field_and_loads(self):
+        path = Path(DATA_DIR) / "actions" / "template" / "template.json"
+        data = json.loads(path.read_text(encoding="utf-8"))
+        fields = set(inspect.signature(Action.__init__).parameters) - {"self"}
+        self.assertEqual(set(data), fields)
+        template = Action(**data)
+        self.assertEqual(template.target_move, (1, "back"))
+        for name, chance, hits in template.inflict_ailments:
+            self.assertIn(name, AILMENT_RULES)
+            self.assertTrue(hits == "ALL" or all(0 <= h < template.hits for h in hits))
+        self.assertNotIn(template.name, ACTION_POOL)  # template/ isn't loaded into the pool
 
     def test_filter_by_form(self):
         self.assertIn("Dive Bomb", filter_actions(requires_form="Origin Flyer"))
@@ -334,7 +356,9 @@ class Learning(unittest.TestCase):
     def test_what_it_can_equip(self):
         for species in SPECIES:
             character = of_species(DemonCharacter, species, species)
-            self.assertEqual(set(character.equippable_actions()), set(pool_of(species)), species)
+            # a Demon learns none: its Actions are its demon type's (tests/test_demons.py)
+            expected = set() if species == "Demon" else set(pool_of(species))
+            self.assertEqual(set(character.equippable_actions()), expected, species)
 
 
 class CpuUsesThePool(unittest.TestCase):
@@ -342,6 +366,10 @@ class CpuUsesThePool(unittest.TestCase):
     crashes, and no Action hit is ever BASIC."""
 
     def test_every_species_plays_its_actions(self):
+        from core.demons import DEMON_TYPES, demon_type_from_dict
+        DEMON_TYPES["Test Demon"] = demon_type_from_dict(  # a demon's Actions come from its type
+            {"name": "Test Demon", "light": {}, "strong": {}, "actions": list(pool_of("Demon"))})
+        self.addCleanup(DEMON_TYPES.pop, "Test Demon", None)
         for tactics_battle in (True, False):
             for seed in range(2):
                 with self.subTest(tactics=tactics_battle, seed=seed):
@@ -363,8 +391,11 @@ class CpuUsesThePool(unittest.TestCase):
                     character.learn_form("Origin Flyer")
                 if species == "Skinwalker":
                     character.shapeshift_forms = ["Wolf", "Eagle"]
-                for name in pool_of(species):
-                    character.learn_action(name)
+                if species == "Demon":
+                    character.set_demon_type("Test Demon")
+                else:
+                    for name in pool_of(species):
+                        character.learn_action(name)
                 team.append(character)
             teams.append(team)
         allies, enemies = teams

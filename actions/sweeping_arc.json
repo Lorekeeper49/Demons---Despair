@@ -1,0 +1,16 @@
+{
+    "name": "Sweeping Arc",
+    "description": "Spin with the blade out: everyone close takes the edge.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 4,
+    "area": "user",
+    "radius": 1.5,
+    "damage_multiplier": 1.2,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "WIND",
+        "GROUND"
+    ]
+}

@@ -1,0 +1,24 @@
+{
+    "name": "Grave Burst",
+    "description": "The ground splits and the dead claw at everyone above them.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 5,
+    "area": "target",
+    "radius": 2,
+    "range": 6,
+    "damage_multiplier": 1.4,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "DARK",
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "POISON",
+            30,
+            "ALL"
+        ]
+    ]
+}

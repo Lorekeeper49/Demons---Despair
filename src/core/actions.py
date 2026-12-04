@@ -10,6 +10,30 @@ from core.paths import data_path
 ACTION_ELEMENTS = [e for e in ALL_ELEMENTS if e != "BASIC"]
 
 
+# An area Action's circle is around the user's body ("user") or a tile it aims at ("target") — see
+# BATTLE_RULES.md's "Area Actions".
+AREAS = ("user", "target")
+
+
+def area_target_count(radius: float) -> int:
+    """How many targets an area Action picks in a Strategy battle (no map): one per meter of radius,
+    rounded down, at least 1."""
+    return max(1, int(radius))
+
+
+def check_area(area, radius, what: str) -> tuple:
+    """An Action's (area, radius): both None, or one of AREAS and a radius in meters above 0."""
+    if area is None:
+        if radius is not None:
+            raise ValueError(f"{what}: a radius needs an area ({' or '.join(map(repr, AREAS))})")
+        return None, None
+    if area not in AREAS:
+        raise ValueError(f"{what}: area must be one of {', '.join(map(repr, AREAS))}, not {area!r}")
+    if isinstance(radius, bool) or not isinstance(radius, (int, float)) or not radius > 0:
+        raise ValueError(f"{what}: an area Action needs a radius (meters) above 0, not {radius!r}")
+    return area, radius
+
+
 def check_action_elements(elements, what: str) -> list[str]:
     """An Action's available_elements: at least one, each a real element other than BASIC."""
     elements = list(elements or [])
@@ -49,6 +73,8 @@ class Action:
         target_move: tuple = None,  # (distance, direction) forced movement on each hit target
         requires_form: str = None,  # the form the user has to be in to use it (None = any)
         end_form: str = None,       # the form the user is in once it's done (None = no change)
+        area: str = None,           # "user" / "target": hits everyone in a circle (see AREAS); None = picked targets
+        radius: float = None,       # an area's radius, in meters (tiles)
     ):
         self.name = name
         self.description = description
@@ -73,6 +99,23 @@ class Action:
         # form or a Skinwalker's shapeshift, by name.
         self.requires_form = requires_form
         self.end_form = end_form
+        self.area, self.radius = check_area(area, radius, f"action {name!r}")
+
+    @property
+    def target_limit(self) -> int:
+        """The most targets it can have where targets are picked: `targets`, or for an area Action (in
+        a Strategy battle) one per meter of radius."""
+        return area_target_count(self.radius) if self.area else self.targets
+
+    @property
+    def reach(self) -> float:
+        """How far from the user it can hit anyone: its range, plus the radius around a target spot, or
+        just the radius around the user."""
+        if self.area == "user":
+            return self.radius
+        if self.area == "target":
+            return self.range + self.radius
+        return self.range
 
     @staticmethod
     def extra_cost(elements) -> int:
@@ -121,6 +164,8 @@ class Action:
         state["available_elements"] = [e for e in state.get("available_elements", []) if e != "BASIC"]
         state.setdefault("requires_form", None)
         state.setdefault("end_form", None)
+        state.setdefault("area", None)
+        state.setdefault("radius", None)
         self.__dict__.update(state)
 
     def __iter__(self):
@@ -174,6 +219,7 @@ def filter_actions(
     hit_count: int = None, hits_greater_than: int = None, hits_less_than: int = None,
     target_count: int = None, targets_greater_than: int = None, targets_less_than: int = None,
     ranged: bool = None, force_move: bool = None, requires_form: str = None, end_form: str = None,
+    area: bool | str = None,
 ) -> dict[str, Action]:
     """The ACTION_POOL entries matching every filter given (a filter left as None / empty doesn't
     limit anything). Returns a dict of actions by name.
@@ -192,6 +238,7 @@ def filter_actions(
     force_move        — True: forces movement on the user or its targets; False: doesn't
     requires_form     — needs the user to be in this form
     end_form          — leaves the user in this form
+    area              — True: an area Action; False: not one; "user" / "target": that kind of area
     """
     for name, value in (
         ("hit_count", hit_count), ("hits_greater_than", hits_greater_than), ("hits_less_than", hits_less_than),
@@ -220,6 +267,8 @@ def filter_actions(
         if requires_form is not None and action.requires_form != requires_form:
             return False
         if end_form is not None and action.end_form != end_form:
+            return False
+        if area is not None and (action.area != area if isinstance(area, str) else bool(action.area) != area):
             return False
         return True
 

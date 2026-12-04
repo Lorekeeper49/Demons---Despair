@@ -1,0 +1,15 @@
+{
+    "name": "Profane Communion",
+    "description": "The demons around drink from the dark and mend.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 4,
+    "area": "user",
+    "radius": 3,
+    "damage_multiplier": 0.0,
+    "heal_multiplier": 1.2,
+    "available_elements": [
+        "DARK"
+    ]
+}

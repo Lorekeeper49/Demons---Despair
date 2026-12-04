@@ -1,0 +1,17 @@
+{
+    "name": "Artillery Barrage",
+    "description": "Call in the siege engines on a spot.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 9,
+    "area": "target",
+    "radius": 3,
+    "range": 10,
+    "damage_multiplier": 2.0,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "FIRE",
+        "GROUND"
+    ]
+}

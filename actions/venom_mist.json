@@ -1,0 +1,24 @@
+{
+    "name": "Venom Mist",
+    "description": "Sprays venom over a spot.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 5,
+    "area": "target",
+    "radius": 2,
+    "range": 5,
+    "damage_multiplier": 0.8,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "DARK",
+        "WATER"
+    ],
+    "inflict_ailments": [
+        [
+            "POISON",
+            50,
+            "ALL"
+        ]
+    ]
+}

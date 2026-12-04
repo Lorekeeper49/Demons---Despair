@@ -1,0 +1,15 @@
+{
+    "name": "Dragonheart Pulse",
+    "description": "The dragon's heartbeat steadies everyone on your side nearby.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 5,
+    "area": "user",
+    "radius": 3,
+    "damage_multiplier": 0.0,
+    "heal_multiplier": 1.3,
+    "available_elements": [
+        "LIGHT"
+    ]
+}

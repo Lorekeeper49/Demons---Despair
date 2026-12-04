@@ -41,6 +41,13 @@ skin.set_tab_locked("locker", True)
 foe = CPUEnemy(names={"English": "WalkFoe"}, species="Human", health=120, strength=10, technique=5, support=5,
                speed=3, defense=0)
 foe.learn_form("Bare Hands")
+from core.demons import DEMON_TYPES, demon_type_from_dict  # noqa: E402
+
+# A demon type of the walkthrough's own, so it doesn't lean on the placeholder ones in demons/.
+DEMON_TYPES["Walk Imp"] = demon_type_from_dict({
+    "name": "Walk Imp", "light": {"name": "Walk Flick"}, "strong": {"name": "Walk Jab"},
+    "actions": ["Hellfire Lash", {"name": "Walk Trick", "description": "d", "cost": 2, "available_elements": ["FIRE"]}],
+})
 imp = CPUEnemy(names={"English": "WalkDemon"}, species="Demon", health=60, strength=10, technique=5, support=5,
                speed=3, defense=0, attack_limit=2)
 
@@ -152,14 +159,13 @@ async def sheet_steps() -> None:
     await settle()
     shot("demon_sheet")
     assert buttons(sheet, "Lesser Demon", exact=True), "no demon type picker"
-    press(sheet, "Imp", exact=True)
+    press(sheet, "Walk Imp", exact=True)
     await settle()
-    assert saved("WalkDemon").demon_type == "Imp"
-    assert [f.name for f in saved("WalkDemon").attack_forms] == ["Ember Flick", "Pitchfork Jab"]
+    assert saved("WalkDemon").demon_type == "Walk Imp"
+    assert [f.name for f in saved("WalkDemon").attack_forms] == ["Walk Flick", "Walk Jab"]
+    assert [a.name for a in saved("WalkDemon").actions] == ["Hellfire Lash", "Walk Trick"]  # its type's
     assert not buttons(sheet, "Double Cut"), "a Demon was offered a Human's Action"
-    press(sheet, "Hellfire Lash", exact=True)
-    await settle()
-    assert [a.name for a in saved("WalkDemon").actions] == ["Hellfire Lash"]
+    assert not buttons(sheet, "Torment", exact=True), "a Demon was offered an Action to learn"
     shot("demon_type_picked")
     app.back()
     await settle()

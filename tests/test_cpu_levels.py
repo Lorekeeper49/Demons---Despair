@@ -38,10 +38,11 @@ class Odds(unittest.TestCase):
         self.assertEqual(control_odds(0, 60), 0)        # nothing reaches it
         self.assertEqual(control_odds(0, -100), 19 / 20)
 
-    def test_ailment_odds_follow_the_d100_being_50_to_100(self):
-        self.assertEqual(ailment_odds(30), 0)
+    def test_ailment_odds_are_the_chance_on_their_own_d100(self):
+        self.assertEqual(ailment_odds(30), 0.3)
         self.assertEqual(ailment_odds(100), 1.0)
-        self.assertEqual(ailment_odds(50), 0.01)
+        self.assertEqual(ailment_odds(50), 0.5)
+        self.assertEqual(ailment_odds(0), 0.0)
 
 
 class Level1Random(unittest.TestCase):

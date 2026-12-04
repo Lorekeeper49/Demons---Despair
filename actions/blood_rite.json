@@ -1,0 +1,16 @@
+{
+    "name": "Blood Rite",
+    "description": "Feeds on everyone nearby, friend or foe: allies are drained too (negative support).",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 6,
+    "area": "user",
+    "radius": 2,
+    "damage_multiplier": 2.2,
+    "heal_multiplier": -0.6,
+    "available_elements": [
+        "DARK",
+        "FIRE"
+    ]
+}

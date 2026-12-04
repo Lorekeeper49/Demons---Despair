@@ -237,22 +237,49 @@ player character, DM ally or DM-controlled enemy is refused. Each demon is one *
 | **Strong** | 2 attacks | ×2.5 | ×0.5 | melee (1) |
 
 Those are the defaults; a type can change any of them (range, bonus, multipliers, even the attacks
-used). The types are JSON files in the project's `demons/` folder, one per type (`core/demons.py`,
-`DEMON_TYPES`): `{"name", "description", "light": {...}, "strong": {...}}`, the two attacks taking
-the attack form fields, with anything left out getting the defaults above. A demon stores only its
+used). **Each type also has its own body size** (`size`, `{"x": tiles across, "y": tiles long, "z":
+meters tall}` or a plain number N for N×N×N, exactly as a shapeshift's; left out, 1×1×1), which is
+the demon's body in battle (`Battle.size_of`): it needs room to be placed, collides with its whole
+body, and reaches from its nearest edge (see "Bodies, height and flight"). The types are JSON files
+in the project's `demons/` folder, one per type (`core/demons.py`, `DEMON_TYPES`): `{"name",
+"description", "size", "light": {...}, "strong": {...}, "actions": [...]}`, the two attacks taking the attack form
+fields, with anything left out getting the defaults above. A demon stores only its
 type's name, so editing a type's file changes every demon of that type; a type that's gone from the
 folder is kept on an old save but gives no attacks until another is picked. A bad file raises a
-`ValueError` naming it when the app starts. **The types (Lesser Demon, Imp, Brute, Hellhound,
-Wraith) and all their numbers are placeholders.**
+`ValueError` naming it when the app starts. `demons/template/template.json` is a type with every
+field written out, to copy (the loader only reads `demons/*.json`, so the template is never a
+type), and `demons/template/how demon types work.txt` explains each field. **The types in
+`demons/` and all their numbers, sizes, stats and Actions are placeholders.**
 
-The strong attack uses two of the turn's attacks, so a demon with the default 1 attack per turn
-(`attack_limit`) can never use it (`not_enough_attacks`); give demons at least 2.
+A demon's **stats are its type's** as well: everything a character has except exp — the six
+battle stats (`"stats"`), the six ability scores (`"ability_scores"`), skill ranks (`"skills"`),
+`proficiency_bonus`, `initiative_bonus`, `attack_limit`, `known_elements` (up to the Demon's 3),
+`element_affinities`, `control_cost` and `puppet_difficulty` (`DemonType.stats`, as the character
+fields in `core.demons.STAT_FIELDS`; left out, `STAT_DEFAULTS`: a new character's). They're copied
+onto the demon like its Actions — on creation (whatever was passed), by `set_demon_type` (with full
+health) and on every load (keeping its current health, within the new max) — and can't be changed
+on the demon: assigning one, or its exp, raises (`DemonCharacter.__setattr__`). **Demons don't
+level up**: their exp stays 0 and `increase_stat` does nothing (so the technique exp of a technical
+hit and the speed exp of a dodge go nowhere). The rest of a demon is its own: names, background,
+appearance, pictures, credits, CPU level and current health.
 
-Demons use **Actions of their own**: the ones whose `can_equip` names Demon (`exclusive_actions`).
-They can't learn any other species' Actions, nor even one with an empty `can_equip` (which every
-other species can), and no other species can learn theirs. There are 26 (placeholder numbers, up to
-×5). Demons can know elements like anyone (up to 3, placeholder) and are never a Skinwalker's
-shapeshift. A *secondary* species of Demon is lineage only, as always, and changes nothing.
+The strong attack uses two of the turn's attacks, so a type with 1 attack per turn
+(`attack_limit`, which is also the default when its file leaves it out) can never use it
+(`not_enough_attacks`).
+
+A demon's **Actions are its type's**, too: every demon of a type has exactly the Actions in its
+type's `actions` list (`DemonType.actions`, copied onto `DemonCharacter.actions` on creation, by
+`set_demon_type`, and again on every load, so editing the file changes every saved demon of that
+type), and none other — a demon learns nothing (`equippable_actions` is empty; `learn_action` and
+`forget_action` refuse). A type without `actions` has none. Each entry of the list is either
+**an Action's name or its file in `actions/`** (`"Hellfire Lash"`, `"hellfire_lash.json"` or
+`"actions/hellfire_lash.json"`), which several types can share, or **an Action written out in
+full** (the Action fields), which only that type has: it isn't in `ACTION_POOL`, its `can_equip`
+is `["Demon"]` if left out, and its name can't be one in `actions/` or another type's written-out
+one. Either way it has to be a Demon Action (its `can_equip` names Demon, `exclusive_actions`): no
+other species' Actions, nor one with an empty `can_equip`, and no other species can learn the
+Demon ones. There are 26 shared ones in `actions/` (placeholder numbers, up to ×5). Demons are
+never a Skinwalker's shapeshift. A *secondary* species of Demon is lineage only, as always, and changes nothing.
 
 ## Initiative
 
@@ -346,7 +373,8 @@ turn; Tactics only. The numbers live in `core/grid.py`.
 ### Bodies, height and flight
 
 Every body has a **size** (`Battle.size_of`): x tiles across, y tiles long and z meters tall —
-`CHARACTER_SIZE` (1×1×1) for everyone, unless a Skinwalker's shapeshift says otherwise. A body is a
+`CHARACTER_SIZE` (1×1×1) for everyone, unless a Skinwalker's shapeshift or a Demon's type says
+otherwise. A body is a
 `Body` (`Battle.body_of`): its position is its top-left tile, and **y runs the way it faces**, so a
 2×3 facing up or down covers 2 columns and 3 rows, and facing left or right 3 columns and 2 rows. A
 move that would turn a long body to face somewhere it doesn't fit keeps its old facing ("no room to
@@ -569,13 +597,15 @@ Actions are the special moves beyond a plain weapon attack:
 | `targets` | Number of targets you may choose. |
 | `range` | Tiles the action can reach, checked the same way an `AttackForm`'s is. |
 | `available_elements` | The elements its hits can have: at least one, never `BASIC` (`core.actions.check_action_elements`; constructing one that breaks this is a `ValueError`, while an old save keeps loading with BASIC dropped, and an Action left with none is refused in battle as `no_element`). |
-| `inflict_ailments` | Optional list of `(ailment, chance, hits)` — `hits` is either a list of which of the action's hits can apply the ailment, or `ALL`. |
+| `inflict_ailments` | Optional list of `(ailment, chance, hits)` — `hits` is either a list of which of the action's hits can apply the ailment (counting from 0), or `ALL`. `chance` is out of 100, on the ailment's own d100 (see below). |
 | `cure_ailments` | Optional list of ailment names the action cures: every copy of them comes off a target if at least one of the action's hits lands on that target, whichever side it's on. A complete miss cures nothing. |
 | `self_move` | Optional `(distance, direction)` forcing the user to move as part of using the action. |
 | `target_move` | Optional `(distance, direction)` forcing each hit target to move. |
 | `can_equip` | Optional list of species that can equip the action; empty means every species can. The ready-made pool (`actions/*.json`, at least 25 per species, each for one species) is learned with `DemonCharacter.learn_action`. |
 | `requires_form` | Optional form the user must be in (`Battle.current_form_of`), else `wrong_form`. |
 | `end_form` | Optional form the user is in once it's done; `None` = no change. |
+| `area` | Optional: `"user"` (a circle around the user) or `"target"` (a circle around a spot the user aims at, within `range`). `None` = a normal Action that picks its targets. See "Area Actions". |
+| `radius` | The circle's radius in meters (1 tile = 1 m). Required with `area`, more than 0; refused without one. |
 
 **Elements per hit.** `use_action(..., elements=[...])` gives each hit its own element (one per
 hit, each from `available_elements`); `element=` gives every hit the same one; neither means the
@@ -598,17 +628,62 @@ an Action is two form changes in one turn. `_settle_affinities` then takes the a
 Every hit of a multi-hit action is resolved exactly like its own attack — its own d20 roll,
 its own d100 roll, same hit/miss/crit rules — with one exception: a missed action-hit does
 not give the target a counter attempt. Only a missed plain weapon attack can be countered.
-That hit's d100 result is also what determines whether its ailment (if any) triggers.
+**Ailment roll.** When a hit lands and at least one of the Action's `inflict_ailments` can come from
+that hit, the user rolls a **separate d100** for it (`prompt_roll(100, 0, user)`, through `_roller`
+like every other roll): a plain 1-100, never raised to 50 like the hit's d100 and not doubled by a
+crit. The first entry whose `chance` it's at or under applies (`Battle._maybe_apply_ailment`), so
+a chance of 30 is 30%. A missed hit, or a hit none of its ailments can come from, rolls nothing.
 
 `hits` and `targets` are independent numbers — every selected target receives the full
 `hits` count (total resolutions = `hits × len(targets)`); the hits aren't split across
 targets.
 
+### Area Actions
+
+An Action with an `area` doesn't pick its targets: it catches everyone in a circle
+(`Battle.area_tiles` / `area_targets`).
+
+- **The circle (Tactics).** `radius` meters (tiles) from the centre of a tile. For `"target"`
+  that's the tile the user aims at (`use_action(..., center=(row, col))`), which must be on the
+  map (`out_of_bounds`) and within `range` of the user's body, height included like any range
+  (`out_of_range`; no centre → `no_center`). For `"user"` it's measured from the nearest tile of
+  the user's own body (a big body has a big circle) and `range` isn't used. A tile is in the
+  circle if its centre is (straight-line distance ≤ `radius`).
+- **Who's caught.** Everyone still standing with any tile of their body in the circle, **except
+  the user**. Height doesn't count: a flyer over a covered tile is caught however high it is.
+  Teammates get the Action's support (`heal_multiplier`), everyone else its damage, decided per
+  target by `_is_friendly` like any hit. So one area Action can heal the user's allies and hurt
+  the enemies at once. Its ailments, cures and pushes reach whoever's caught, allies included.
+  Every pushed target goes the same way, relative to the user's facing, as with any `target_move`.
+- **Refusals.** A circle that catches nobody is refused (`nobody_caught`). A `TAUNTED` user's area
+  Action must catch the taunter (`taunted`), as a normal Action must target it.
+- **Strategy.** No map, so no circle: the user picks targets like a multi-target Action, up to
+  `Action.target_limit` = `area_target_count(radius)` = the radius rounded down, at least 1. They
+  may include teammates (who get the support) but never the user.
+- **Hits.** Each caught target takes the full `hits`, each rolled like any Action hit.
+- **CPU.** For a `"target"` area it tries the tiles of everyone else's bodies as centres (within
+  range) and scores the whole catch, so friendly fire and healing an enemy count against it. For
+  threat estimates an area Action's reach is `Action.reach`: `radius` for `"user"`, `range +
+  radius` for `"target"`.
+
+### Negative multipliers
+
+`damage_multiplier` and `heal_multiplier` (on Actions and attack forms) may be negative, which
+turns them around (`Battle._resolve_hit`):
+
+- **Negative support on a teammate deals damage:** `|heal_multiplier| × Support × d100/100`, run
+  through the target's affinity for the hit's element and its Defense like any damage (Reflect
+  sends it back at the user). It's never technical.
+- **Negative damage on anyone else heals them:** `|damage_multiplier| × Strength × d100/100`, as a
+  heal (no affinity, no Defense, never technical).
+- A multiplier of 0 still does nothing. The hit still has to land first: the d20 against evasion,
+  crits and the rest work as usual.
+
 ### Facing & forced movement (Tactics only)
 
 Every combatant has a `facing` — one of up/down/left/right on the grid. `direction` for
 `self_move`/`target_move` is one of `forward` / `back` / `left` / `right`, relative to the
-**user's** facing (not the target's) — e.g. `("forward", 2)` on `target_move` shoves the
+**user's** facing (not the target's) — e.g. `(2, "forward")` on `target_move` shoves the
 target 2 tiles in the direction the user themselves is currently facing, regardless of
 which way the target is facing.
 

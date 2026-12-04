@@ -86,6 +86,7 @@ class Option:
     traversal: str | None = None
     shapeshift: str | None = None
     altitude: int | None = None
+    center: tuple | None = None  # where an area Action around a target spot is aimed (TACTICS)
     score: float = 0.0
 
 
@@ -119,7 +120,8 @@ async def _carry_out(battle: Battle, actor, option: Option) -> bool:
     if option.kind == "attack":
         return (await battle.attack(actor, option.target, option.form, element=option.element)).success
     if option.kind == "action":
-        return (await battle.use_action(actor, option.targets, option.action, element=option.element)).success
+        return (await battle.use_action(actor, option.targets, option.action, element=option.element,
+                                        center=option.center)).success
     if option.kind == "item":
         return battle.use_item(actor, option.target, option.item).success
     if option.kind == "guard":
@@ -152,10 +154,9 @@ def control_odds(bonus: int, difficulty: float) -> float:
 
 
 def ailment_odds(chance: int) -> float:
-    """The chance an Action's "d100 <= chance" lands, with the d100 being 50-100 (see _roll_d100)."""
-    if chance < 50:
-        return 0.0
-    return min(1.0, (1 + 2 * (chance - 50)) / 100)
+    """The chance an Action's ailment lands once its hit has: its own d100 (1-100) at or under
+    `chance` (see Battle._maybe_apply_ailment)."""
+    return min(1.0, max(0, chance) / 100)
 
 
 class Mind:
@@ -190,9 +191,10 @@ class Mind:
         for form, target, element in self._attack_choices():
             if battle.attack_refusal(me, target, form, element) is None and not self._pointless_on(target, form.heal_multiplier):
                 options.append(Option("attack", target=target, form=form, element=element))
-        for action, targets, element in self._action_choices():
-            if battle.action_refusal(me, targets, action, element) is None and not self._pointless_action(action, targets):
-                options.append(Option("action", targets=targets, action=action, element=element))
+        for action, targets, element, center in self._action_choices():
+            if battle.action_refusal(me, targets, action, element, center=center) is None \
+                    and not self._pointless_action(action, targets):
+                options.append(Option("action", targets=targets, action=action, element=element, center=center))
         for item in me.locker:
             for target in (me, *self.others):
                 if battle.item_refusal(me, target) is None and not self._pointless_item(item, target):
@@ -228,21 +230,39 @@ class Mind:
                 for element in elements:
                     yield form, target, element
 
-    def _action_choices(self):
+    def _action_choices(self, *, ignore_range: bool = False):
+        """(action, targets, element, center) for everything it could aim its Actions at."""
         for action in self.me.actions:
-            for targets in self._target_sets(action):
+            for targets, center in self._target_sets(action, ignore_range=ignore_range):
                 # Every hit with one element (the first is free; mixing them per hit costs AP and
                 # buys the CPU nothing it can see — see BATTLE_RULES.md's "Actions").
                 for element in action.available_elements:
-                    yield action, targets, element
+                    yield action, targets, element, center
 
-    def _target_sets(self, action) -> list[list]:
-        """Who an Action could go at: any group of opponents or any group of teammates up to its
-        target count, the biggest groups first."""
-        sets: list[list] = []
+    def _target_sets(self, action, *, ignore_range: bool = False) -> list[tuple[list, tuple | None]]:
+        """Who an Action could go at, as (targets, center): any group of opponents or any group of
+        teammates up to its target count, the biggest groups first. On the map, an area Action
+        catches whoever's in its circle: around itself, or aimed at a tile of anyone's body (the
+        spots worth aiming at) — teammates and all."""
+        if action.area and self.tactics:
+            if action.area == "user":
+                caught = self.battle.area_targets(self.me, action)
+                return [(caught, None)] if caught else []
+            sets, seen = [], set()
+            for other in self.others:
+                for tile in self.battle.tiles_of(other):
+                    if self.battle._area_aim_refusal(self.me, action, tile, ignore_range=ignore_range) is not None:
+                        continue
+                    caught = self.battle.area_targets(self.me, action, tile)
+                    key = frozenset(map(id, caught))
+                    if caught and key not in seen:
+                        seen.add(key)
+                        sets.append((caught, tile))
+            return sets[:_MAX_TARGET_SETS]
+        sets: list[tuple[list, None]] = []
         for group in (self.foes, self.friends):
-            for size in range(min(action.targets, len(group)), 0, -1):
-                sets.extend(list(chosen) for chosen in combinations(group, size))
+            for size in range(min(action.target_limit, len(group)), 0, -1):
+                sets.extend((list(chosen), None) for chosen in combinations(group, size))
         return sets[:_MAX_TARGET_SETS]
 
     def _pointless_on(self, target, heal_multiplier: float) -> bool:
@@ -250,6 +270,8 @@ class Mind:
         return self.battle._is_friendly(self.me, target) and (target.health >= target.max_health or heal_multiplier <= 0)
 
     def _pointless_action(self, action, targets: list) -> bool:
+        if action.area and self.tactics:
+            return False  # it catches whoever's there: _score_action weighs each of them
         if not self.battle._is_friendly(self.me, targets[0]):
             return False
         cures_something = any(t.has_ailment(name) for t in targets for name in action.cure_ailments)
@@ -475,7 +497,7 @@ class Mind:
 
     @staticmethod
     def _burst(action) -> float:
-        return action.hits * action.damage_multiplier * max(action.targets, 1)
+        return action.hits * action.damage_multiplier * max(action.target_limit, 1)
 
     def _could_set_up_a_combo(self, target) -> bool:
         """Level 10: `target` has shown an ailment, and someone on its side has shown the element
@@ -642,7 +664,7 @@ class Mind:
         return score
 
     def _can_reach_me(self, foe, action) -> bool:
-        return not self.tactics or self.battle.distance(foe, self.me) <= action.range
+        return not self.tactics or self.battle.distance(foe, self.me) <= action.reach
 
     def _could_be_killed_next(self) -> bool:
         """From level 7: could anyone it can estimate plausibly finish it off with what it's seen?"""
@@ -676,12 +698,13 @@ class Mind:
                     score = self._score_attack(Option("attack", target=target, form=form, element=element))
                     if score > 0:
                         plans.append((score, form.range, [target]))
-            for action, targets, element in self._action_choices():
-                if self.battle.action_refusal(self.me, targets, action, element, ignore_range=True) is None \
-                        and not self._pointless_action(action, targets):
+            for action, targets, element, center in self._action_choices(ignore_range=True):
+                if self.battle.action_refusal(self.me, targets, action, element, ignore_range=True,
+                                              center=center) is None and not self._pointless_action(action, targets):
                     score = self._score_action(Option("action", targets=targets, action=action, element=element))
                     if score > 0:
-                        plans.append((score, action.range, targets))
+                        # (an area one: roughly, it needs everyone it catches within its reach)
+                        plans.append((score, action.reach if action.area else action.range, targets))
             plans.sort(key=lambda plan: plan[0], reverse=True)
             self._attack_plans = plans
         return self._attack_plans
@@ -709,8 +732,8 @@ class Mind:
         for foe in self.foes:
             distance = self.battle.distance_from(self.me, foe, anchor=position)
             for action in self.view.actions(foe):
-                dangerous = action.targets > 1 or (self.knows("inflicts") and action.inflict_ailments)
-                if dangerous and distance <= action.range:
+                dangerous = action.target_limit > 1 or (self.knows("inflicts") and action.inflict_ailments)
+                if dangerous and distance <= action.reach:
                     value -= _DANGER_ZONE_WEIGHT
         return value
 
@@ -804,7 +827,7 @@ class Mind:
         count = 0
         for foe in self.foes:
             reaches = [f.range for f in self.battle.knowledge.forms_seen.get(foe, {}).values()]
-            reaches += [a.range for a in self.view.actions(foe)]
+            reaches += [a.reach for a in self.view.actions(foe)]
             foe_body = self.battle.body_of(foe)
             if foe_body is None or not reaches:
                 continue

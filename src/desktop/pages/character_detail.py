@@ -87,7 +87,7 @@ def character_detail_view() -> None:
                 ui.icon("lock").style("color: #555; font-size: 20px;")
                 ui.label("The DM has locked this tab.").style("color: #666; font-style: italic;")
             return
-        _render_content(state.page_subroute, character)
+        _render_content(state.page_subroute, character, content_ref.refresh)
 
     with ui.scroll_area().style("flex: 1; padding: 16px 16px;"):
         content_ref()
@@ -119,14 +119,14 @@ def _make_tab(tab: str, active: str, is_locked_fn, select_tab_fn) -> None:
             ui.icon("lock").style("color: #444; font-size: 14px;")
 
 
-def _render_content(active: str, character: DemonCharacter) -> None:
+def _render_content(active: str, character: DemonCharacter, refresh) -> None:
     match active:
         case "stats":
             _render_stats(character)
         case "skills":
             _render_skills(character)
         case "actions":
-            _render_actions(character)
+            _render_actions(character, refresh)
         case "locker":
             _render_locker(character)
         case _:
@@ -143,8 +143,9 @@ def _section(label: str, value: str) -> None:
         ui.label(value or "—").style("color: white; font-size: 14px;")
 
 
-def _stat_row(label: str, value: int, exp: int, current: int | None = None) -> None:
-    progress = min(exp / value, 1.0) if value > 0 else 0.0
+def _stat_row(label: str, value: int, exp: int | None, current: int | None = None) -> None:
+    """A stat, with its exp bar (exp None: none, for a demon, which doesn't level up)."""
+    progress = min(exp / value, 1.0) if exp is not None and value > 0 else 0.0
     val_text = f"{current}/{value}" if current is not None else str(value)
 
     with ui.element("div").style(
@@ -153,6 +154,8 @@ def _stat_row(label: str, value: int, exp: int, current: int | None = None) -> N
     ):
         ui.label(label).style("color: white; font-size: 13px; width: 130px; flex-shrink: 0;")
         ui.label(val_text).style("color: #cc2222; font-weight: bold; font-size: 13px; width: 52px;")
+        if exp is None:
+            return
         with ui.element("div").classes("stat-bar").style("flex: 1;"):
             ui.element("div").classes("stat-bar-fill").style(f"width: {progress*100:.1f}%;")
         ui.label(f"{exp}/{value}").style("color: #555; font-size: 10px; width: 60px; text-align: right;")
@@ -195,8 +198,19 @@ def _render_overview(character: DemonCharacter) -> None:
     lore_block(character.species_data)
     _section(t("background"), getattr(character, "background", ""))
     _section(t("appearance"), getattr(character, "appearance", ""))
+    if character.current_demon_type is not None:
+        _section("Attacks per turn", str(character.attack_limit))
+        _section("Puppeteer control cost", "can't be controlled" if character.control_cost is None
+                 else f"{character.control_cost} AP")
+        _section("Puppeteer roll difficulty (Charisma)", str(character.puppet_difficulty))
+        hint(_DEMON_STATS_HINT.format(character.demon_type))
+        return
     _attack_limit_editor(character)
     _control_cost_editor(character)
+
+
+_DEMON_STATS_HINT = ("A demon's stats, skills, elements and these settings are its type's ({}): they're set in "
+                     "its file in demons/, and demons don't level up.")
 
 
 def _attack_limit_editor(character: DemonCharacter) -> None:
@@ -252,16 +266,20 @@ def _control_cost_editor(character: DemonCharacter) -> None:
 
 def _render_stats(character: DemonCharacter) -> None:
     c = character
+    demon = c.current_demon_type is not None
+    if demon:
+        hint(_DEMON_STATS_HINT.format(c.demon_type))
+
+    def exp(stat: str) -> int | None:
+        return None if demon else getattr(c, f"{stat}_exp")
+
     _group_label(t("battle_stats").upper())
-    _stat_row(t("health"),       c.max_health,   c.health_exp,       current=c.health)
-    _stat_row(t("strength"),     c.strength,     c.strength_exp)
-    _stat_row(t("defense"),      c.defense,      c.defense_exp)
-    _stat_row(t("speed"),        c.speed,        c.speed_exp)
-    _stat_row(t("technique"),    c.technique,    c.technique_exp)
-    _stat_row(t("support"),      c.support,      c.support_exp)
+    _stat_row(t("health"), c.max_health, exp("health"), current=c.health)
+    for stat in ("strength", "defense", "speed", "technique", "support"):
+        _stat_row(t(stat), getattr(c, stat), exp(stat))
     _group_label(t("ability_scores").upper())
     for stat in ABILITY_SCORES:
-        _stat_row(t(stat), getattr(c, stat), getattr(c, f"{stat}_exp"))
+        _stat_row(t(stat), getattr(c, stat), exp(stat))
 
 
 def _render_skills(character: DemonCharacter) -> None:
@@ -270,6 +288,9 @@ def _render_skills(character: DemonCharacter) -> None:
     ui.label(f"Proficiency bonus: +{character.proficency_bonus} per rank").style(
         "color: #555; font-size: 11px; font-style: italic; margin-bottom: 6px;"
     )
+    demon = character.current_demon_type is not None
+    if demon:
+        hint(_DEMON_STATS_HINT.format(character.demon_type))
 
     def set_rank(skill: str, value) -> None:
         # Assigning a fresh dict (rather than editing in place) is what triggers the autosave.
@@ -286,13 +307,17 @@ def _render_skills(character: DemonCharacter) -> None:
             bonus_labels[skill] = ui.label(f"{character.get_skill_bonus(skill):+d}").style(
                 "color: #cc2222; font-weight: bold; font-size: 13px; width: 32px; text-align: right;"
             )
+            if demon:
+                rank = character.proficencies[skill]
+                ui.label(f"rank {rank}" if rank else "").style("color: #666; font-size: 11px; width: 64px;")
+                continue
             ui.number(
                 value=character.proficencies[skill], min=0, step=1,
                 on_change=lambda e, skill=skill: set_rank(skill, e.value),
             ).style("width: 64px; background: #1e1e1e; color: white;").props("dense outlined").tooltip("Rank")
 
 
-def _render_actions(character: DemonCharacter) -> None:
+def _render_actions(character: DemonCharacter, refresh_tab) -> None:
     @ui.refreshable
     def forms_section() -> None:
         forms = [f for f in getattr(character, "known_forms", []) if isinstance(f, AttackForm)]
@@ -325,7 +350,7 @@ def _render_actions(character: DemonCharacter) -> None:
                         ui.label(badge).style("color: #aaa; font-size: 11px;")
         _form_picker(character, forms_section.refresh)
         _traversal_picker(character, forms_section.refresh)
-        _demon_type_picker(character, forms_section.refresh)
+        _demon_type_picker(character, refresh_tab)  # a demon's type changes its elements and Actions too
 
     forms_section()
     _element_picker(character)
@@ -355,6 +380,9 @@ def _actions_section(character: DemonCharacter) -> None:
                     for badge in action_badges(a):
                         ui.label(badge).style("color: #aaa; font-size: 11px;")
 
+        if character.current_demon_type is not None:
+            hint(f"A demon has its type's Actions ({character.demon_type}): they're set in its file in demons/.")
+            return
         pool = character.equippable_actions()
         if not pool:
             return
@@ -382,6 +410,16 @@ def _element_picker(character: DemonCharacter) -> None:
     can imbue an attack with, instead of only ever seeing a read-only list."""
     small_heading("KNOWN ELEMENTS")
     species = character.species_data
+    if character.current_demon_type is not None:
+        hint(f"A demon knows its type's elements ({character.demon_type}): they're set in its file in demons/.")
+        with ui.row().style("gap: 8px; flex-wrap: wrap;"):
+            for element in character.known_elements:
+                chip(element, active=True, on_click=lambda: None)
+        if not character.known_elements:
+            hint("None.")
+        if character.element_affinities:
+            hint("Affinities: " + ", ".join(f"{e} {a}" for e, a in character.element_affinities.items()) + ".")
+        return
     if species and species.innate_elements:
         hint(f"A {species.name} knows every element.")
     elif species:
@@ -439,8 +477,9 @@ def _form_picker(character: DemonCharacter, refresh_forms) -> None:
             chip(name, active=name in owned, on_click=toggle, tooltip=form_tooltip(pool_form))
 
 
-def _demon_type_picker(character: DemonCharacter, refresh_forms) -> None:
-    """Demons only: which demon type it is (core/demons.py), which decides its two attacks."""
+def _demon_type_picker(character: DemonCharacter, refresh_tab) -> None:
+    """Demons only: which demon type it is (core/demons.py), which decides its two attacks, size,
+    stats and Actions."""
     species = character.species_data
     if not (species and species.uses_demon_types):
         return
@@ -454,10 +493,13 @@ def _demon_type_picker(character: DemonCharacter, refresh_forms) -> None:
         for name, demon_type in DEMON_TYPES.items():
             def pick(name=name) -> None:
                 character.set_demon_type(name)
-                refresh_forms()
+                refresh_tab()
 
             chip(name, active=character.demon_type == name, on_click=pick,
                  tooltip=f"{demon_type.description} {demon_type_summary(demon_type, sep="; ")}".strip())
+    current = character.current_demon_type
+    if current is not None:
+        hint(f"{current.description} Body: {size_text(current)} (tiles across x tiles long x meters tall).".strip())
 
 
 def _traversal_picker(character: DemonCharacter, refresh_forms) -> None:

@@ -1,0 +1,96 @@
+HOW ACTIONS WORK
+================
+
+Each Action is one .json file directly in the actions/ folder (not in this template/ folder, which
+the game never loads). To make a new one, copy template.json into actions/, rename the copy (e.g.
+frost_cleave.json) and change what's in it. Characters learn Actions from their sheet; the app
+reads the folder when it starts.
+
+You can leave out any field except "name", "description", "cost" and "available_elements". A
+left-out field gets the value in the right-hand column. If a file has a mistake the app checks for
+(a bad cost, element, area or radius, or a name used twice), the app won't start, and the error
+names the file. A misspelled ailment, species or form name isn't caught at startup, but the tests
+(tests/test_actions.py) catch it.
+
+FIELD                 WHAT IT IS                                                 IF LEFT OUT
+-----                 ----------                                                 -----------
+name                  The Action's name. Must not match another Action's,        (required)
+                      including one written out in a demon type's file.
+description           Shown on the sheet and in battle.                          (required)
+can_equip             The species that can learn it: Human, Dragonborn,          every species
+                      Necrowitch, Origin, Puppeteer, Skinwalker or Demon. Name
+                      exactly one: every Action in the pool belongs to one
+                      species. A Demon Action is only used by the demon types
+                      whose files list it.
+
+cost                  Action points it costs. At least 1.                        (required)
+attacks               How many of the turn's attacks it uses. At least 1.        1
+hits                  How many hits it makes on each target. Each hit is         1
+                      rolled on its own (d20 and d100).
+targets               How many targets you pick. Every target gets all the       1
+                      hits (hits 2 and targets 3 = 6 rolls). Ignored by an
+                      area Action.
+range                 How far it reaches, in tiles (1 = next to you). For an     1
+                      area Action around a spot, how far away you can aim.
+
+damage_multiplier     Damage per hit to an enemy: multiplier x Strength x        1.0
+                      d100/100. Negative heals the enemy instead. 0 = none.
+heal_multiplier       Healing per hit to a teammate: multiplier x Support x      1.0
+                      d100/100. Negative hurts the teammate instead. 0 = none.
+                      Using it on an ally gets this, on an enemy the damage.
+
+available_elements    The elements its hits can have: FIRE, ICE, WATER,         (required)
+                      ELECTRIC, WIND, GROUND, LIGHT, DARK, PSYCHIC. At least
+                      one, never BASIC. You pick one per hit when using it:
+                      the first is free, and each different one after that
+                      costs 1 more AP.
+
+inflict_ailments      Ailments its hits can cause. Each entry is                 none
+                        ["AILMENT", chance, which hits]
+                      AILMENT: GROWING_WEAKNESS, BURN, POISON, PARALYSIS,
+                      FROZEN, SLEEP, PRONE, LOCKED, TAUNTED, FORGETFULNESS,
+                      REGENERATION or ENRAGED. chance: out of 100. When a hit
+                      lands, the user rolls a separate d100 for its ailments,
+                      and one applies if that roll is at or under its chance
+                      (30 = 30%).
+                      which hits: "ALL", or a list of hit numbers COUNTING
+                      FROM 0 ([0] = the first hit, [1] = the second). An
+                      Action's ailments last until cured.
+cure_ailments         Ailment names it removes from a target that at least one   none
+                      of its hits lands on, e.g. ["BURN", "POISON"].
+
+self_move             Moves you after the hits: [distance, direction].           null (no move)
+target_move           Pushes each target that's hit: [distance, direction].      null (no push)
+                      direction: "forward", "back", "left" or "right", always
+                      counted from the way YOU face (["forward", ...] is not
+                      valid: the number comes first). Tactics only.
+
+requires_form         The form you must be in to use it (null = any). Only for   null
+                      species with forms:
+                        Origin       "Origin Runner", "Origin Flyer",
+                                     "Origin Swimmer", "Origin Digger",
+                                     "Origin Light"
+                        Dragonborn   "Dragon Fire", "Dragon Ice", ... (one
+                                     per element)
+                        Skinwalker   a shapeshift's name, e.g. "Brown Bear"
+                      Anyone else can never use an Action that needs a form.
+end_form              The form you're in once it's done (same names). null =     null
+                      no change (a Dragonborn then ends on the element of its
+                      last hit).
+
+area                  null: a normal Action, you pick its targets.               null
+                      "user": hits everyone in a circle around you.
+                      "target": hits everyone in a circle around a tile you
+                      aim at, within "range".
+                      Everyone in the circle is caught except you: teammates
+                      get the healing, enemies the damage, and its ailments,
+                      cures and pushes reach everyone caught.
+radius                The circle's radius in meters (1 tile = 1 meter). Needed   null
+                      with an area, more than 0. In Strategy (no map) you pick
+                      up to the radius rounded down in targets instead.
+
+An area example, to replace the last two lines of the template:
+    "area": "target",
+    "radius": 2
+
+See BATTLE_RULES.md's "Actions" section (or READABLE_RULES.md's section 7) for the full rules.

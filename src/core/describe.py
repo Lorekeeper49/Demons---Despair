@@ -42,8 +42,18 @@ def demon_attack_text(form) -> str:
 
 
 def demon_type_summary(demon_type, sep: str = chr(10)) -> str:
-    """A demon type's two attacks, one per line (or joined by `sep`)."""
-    return sep.join(demon_attack_text(f) for f in demon_type.forms)
+    """A demon type's size, stats, two attacks and Actions, one per line (or joined by `sep`)."""
+    st = demon_type.stats
+    actions = ", ".join(a.name for a in demon_type.actions) or "none"
+    stats = (f"{st['max_health']} health, {st['strength']} strength, {st['defense']} defense, {st['speed']} speed, "
+             f"{st['technique']} technique, {st['support']} support, {st['attack_limit']} attack(s) per turn")
+    lines = [f"size {size_text(demon_type)} (across x long x tall)", stats,
+             *(demon_attack_text(f) for f in demon_type.forms), f"Actions: {actions}"]
+    if st["known_elements"]:
+        lines.append(f"Elements: {', '.join(st['known_elements'])}")
+    if st["element_affinities"]:
+        lines.append("Affinities: " + ", ".join(f"{e} {a}" for e, a in st["element_affinities"].items()))
+    return sep.join(lines)
 
 
 def size_text(shape) -> str:
@@ -64,10 +74,17 @@ def shapeshift_summary(shape) -> str:
     return "; ".join(bits)
 
 
+def area_text(a: Action) -> str:
+    """ "area: 3m around the user" — what an area Action covers (and, with no map, how many it picks)."""
+    where = "the user" if a.area == "user" else "a spot in range"
+    return f"area: {a.radius:g}m around {where} (Strategy: up to {a.target_limit} target(s))"
+
+
 def action_badges(a: Action) -> list[str]:
     return [
         f"{a.hits} hit(s)", f"dmg ×{a.damage_multiplier}", f"heal ×{a.heal_multiplier}",
-        f"{a.cost} AP", f"{a.attacks} attack(s)", f"{a.targets} target(s)", f"range {a.range}",
+        f"{a.cost} AP", f"{a.attacks} attack(s)", *([area_text(a)] if a.area else [f"{a.targets} target(s)"]),
+        *([] if a.area == "user" else [f"range {a.range}"]),
         *([f"elements: {', '.join(a.available_elements)}"] if a.available_elements else ["no element — can't be used"]),
         *([f"needs {a.requires_form}"] if a.requires_form else []),
         *([f"ends in {a.end_form}"] if a.end_form else []),

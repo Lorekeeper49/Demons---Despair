@@ -1,0 +1,15 @@
+{
+    "name": "Encore",
+    "description": "The show must go on: everyone on your side nearby gets back up.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 5,
+    "area": "user",
+    "radius": 3,
+    "damage_multiplier": 0.0,
+    "heal_multiplier": 1.1,
+    "available_elements": [
+        "LIGHT"
+    ]
+}

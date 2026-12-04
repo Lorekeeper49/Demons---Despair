@@ -1,0 +1,15 @@
+{
+    "name": "Wing Gust",
+    "description": "A beat of the wings that batters everyone close.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 3,
+    "area": "user",
+    "radius": 2,
+    "damage_multiplier": 0.8,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "WIND"
+    ]
+}

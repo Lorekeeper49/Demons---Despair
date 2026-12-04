@@ -1,0 +1,17 @@
+{
+    "name": "Mercy Strings",
+    "description": "Soothing threads that mend everyone they touch, enemies a little too (negative damage).",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 4,
+    "area": "target",
+    "radius": 2,
+    "range": 6,
+    "damage_multiplier": -0.5,
+    "heal_multiplier": 1.4,
+    "available_elements": [
+        "LIGHT",
+        "WATER"
+    ]
+}

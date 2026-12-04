@@ -116,6 +116,8 @@ def character_creator_view() -> None:
                 form["role"] = "CPUEnemy"  # e.g. a Demon: only the CPU roles can be one
             species_fields.refresh()
             species_section.refresh()
+            battle_stats.refresh()
+            other_stats.refresh()
             role_row.refresh()
 
         with ui.row().style("gap: 12px; flex-wrap: wrap; width: 100%; align-items: flex-start;"):
@@ -152,7 +154,9 @@ def character_creator_view() -> None:
             lore_block(primary)
 
             _section_label("KNOWN ELEMENTS")
-            if primary and primary.innate_elements:
+            if primary and primary.uses_demon_types:
+                hint(f"A {primary.name} knows its demon type's elements (below).")
+            elif primary and primary.innate_elements:
                 hint(f"A {primary.name} knows every element.")
             else:
                 cap = primary.max_elements if primary else None
@@ -207,8 +211,9 @@ def character_creator_view() -> None:
             elif primary and primary.uses_demon_types:
                 _section_label("DEMON TYPE")
                 hint(f"A {primary.name}'s only attacks are its type's: a light one that uses one attack and a "
-                     f"strong one that uses two (so give it at least 2 attacks per turn to ever use the strong "
-                     f"one). Hover over a type to see its attacks. It can only be a CPU enemy or a CPU ally.")
+                     f"strong one that uses two. Its size, stats, skills, elements and Actions are its type's "
+                     f"too (set in its file in demons/), and it doesn't level up. Hover over a type to see "
+                     f"what it is. It can only be a CPU enemy or a CPU ally.")
                 with ui.row().style("gap: 8px; flex-wrap: wrap;"):
                     for type_name, demon_type in DEMON_TYPES.items():
                         def pick_type(type_name=type_name) -> None:
@@ -227,65 +232,84 @@ def character_creator_view() -> None:
                     form["forms"] = set(sorted(form["forms"])[:limit])
                 species_section.refresh()
 
-        _section_label("BATTLE STATS")
-        with ui.row().style("gap: 10px; flex-wrap: wrap; width: 100%;"):
-            for key, label in _BATTLE_STATS:
-                ui.number(
-                    label, value=form[key], min=1 if key == "health" else 0,
-                    on_change=on_strength if key == "strength" else set_field(key, float if key == "speed" else int),
-                ).style(_FIELD_STYLE + "width: 130px;").props("dense outlined")
+        def is_demon() -> bool:
+            primary = find_species(form["species"])
+            return bool(primary and primary.uses_demon_types)
 
+        @ui.refreshable
+        def battle_stats() -> None:
+            if is_demon():
+                return  # its type's (see the demon type hint)
+            _section_label("BATTLE STATS")
+            with ui.row().style("gap: 10px; flex-wrap: wrap; width: 100%;"):
+                for key, label in _BATTLE_STATS:
+                    ui.number(
+                        label, value=form[key], min=1 if key == "health" else 0,
+                        on_change=on_strength if key == "strength" else set_field(key, float if key == "speed" else int),
+                    ).style(_FIELD_STYLE + "width: 130px;").props("dense outlined")
+
+        battle_stats()
         species_section()
 
-        _section_label("ABILITY SCORES")
-        with ui.row().style("gap: 10px; flex-wrap: wrap; width: 100%;"):
-            for key, label in _ABILITY_SCORES:
-                ui.number(label, value=form[key], min=0, on_change=set_field(key, int)).style(
-                    _FIELD_STYLE + "width: 130px;"
-                ).props("dense outlined")
-
-        _section_label("SKILLS")
-        ui.label("Rank 0 = untrained, 1 = proficient, 2 = expertise.").style(
-            "color: #555; font-size: 11px; font-style: italic; margin-bottom: 4px;"
-        )
-        with ui.row().style("gap: 10px; flex-wrap: wrap; width: 100%;"):
-            for skill in ALL_SKILLS:
+        @ui.refreshable
+        def other_stats() -> None:
+            if is_demon():  # its type's, all but its credits
+                _section_label("BATTLE SETTINGS")
                 ui.number(
-                    f"{skill} ({SKILL_ABILITIES[skill][:3].upper()})", value=0, min=0, step=1,
-                    on_change=lambda e, skill=skill: form["skills"].__setitem__(skill, int(e.value or 0)),
-                ).style(_FIELD_STYLE + "width: 150px;").props("dense outlined")
+                    "Starting credits", value=form["credits"], min=0, on_change=set_field("credits", int)
+                ).style(_FIELD_STYLE + "width: 140px;").props("dense outlined")
+                return
+            _section_label("ABILITY SCORES")
+            with ui.row().style("gap: 10px; flex-wrap: wrap; width: 100%;"):
+                for key, label in _ABILITY_SCORES:
+                    ui.number(label, value=form[key], min=0, on_change=set_field(key, int)).style(
+                        _FIELD_STYLE + "width: 130px;"
+                    ).props("dense outlined")
 
-        _section_label("BATTLE SETTINGS")
-        with ui.row().style("gap: 10px; flex-wrap: wrap; width: 100%;"):
-            ui.number(
-                "Proficiency bonus", value=form["proficiency_bonus"], on_change=set_field("proficiency_bonus", int)
-            ).style(_FIELD_STYLE + "width: 140px;").props("dense outlined")
-            ui.number(
-                "Initiative bonus", value=form["initiative_bonus"], on_change=set_field("initiative_bonus", int)
-            ).style(_FIELD_STYLE + "width: 140px;").props("dense outlined")
-            ui.number(
-                "Attacks per turn", value=form["attack_limit"], min=1, on_change=set_field("attack_limit", int)
-            ).style(_FIELD_STYLE + "width: 140px;").tooltip(
-                "See BATTLE_RULES.md — each character has their own attack_limit."
-            ).props("dense outlined")
-            ui.number(
-                "Starting credits", value=form["credits"], min=0, on_change=set_field("credits", int)
-            ).style(_FIELD_STYLE + "width: 140px;").props("dense outlined")
-            ui.number(
-                "Puppeteer control cost (AP)", value=form["control_cost"], min=0, step=1,
-                on_change=set_field("control_cost", int),
-            ).style(_FIELD_STYLE + "width: 190px;").tooltip(
-                "Action points a Puppeteer pays to take over this character's turn."
-            ).props("dense outlined")
-            ui.number(
-                "Puppeteer roll difficulty (Charisma)", value=form["puppet_difficulty"], step=1,
-                on_change=set_field("puppet_difficulty", int),
-            ).style(_FIELD_STYLE + "width: 240px;").tooltip(
-                "The Charisma roll a Puppeteer has to meet to take over this character."
-            ).props("dense outlined")
-            ui.checkbox(
-                "Can't be controlled", value=form["uncontrollable"], on_change=set_field("uncontrollable", bool),
-            ).style("color: white;").tooltip("e.g. a plant — Puppeteers can't take it over at all.")
+            _section_label("SKILLS")
+            ui.label("Rank 0 = untrained, 1 = proficient, 2 = expertise.").style(
+                "color: #555; font-size: 11px; font-style: italic; margin-bottom: 4px;"
+            )
+            with ui.row().style("gap: 10px; flex-wrap: wrap; width: 100%;"):
+                for skill in ALL_SKILLS:
+                    ui.number(
+                        f"{skill} ({SKILL_ABILITIES[skill][:3].upper()})", value=form["skills"][skill], min=0, step=1,
+                        on_change=lambda e, skill=skill: form["skills"].__setitem__(skill, int(e.value or 0)),
+                    ).style(_FIELD_STYLE + "width: 150px;").props("dense outlined")
+
+            _section_label("BATTLE SETTINGS")
+            with ui.row().style("gap: 10px; flex-wrap: wrap; width: 100%;"):
+                ui.number(
+                    "Proficiency bonus", value=form["proficiency_bonus"], on_change=set_field("proficiency_bonus", int)
+                ).style(_FIELD_STYLE + "width: 140px;").props("dense outlined")
+                ui.number(
+                    "Initiative bonus", value=form["initiative_bonus"], on_change=set_field("initiative_bonus", int)
+                ).style(_FIELD_STYLE + "width: 140px;").props("dense outlined")
+                ui.number(
+                    "Attacks per turn", value=form["attack_limit"], min=1, on_change=set_field("attack_limit", int)
+                ).style(_FIELD_STYLE + "width: 140px;").tooltip(
+                    "See BATTLE_RULES.md — each character has their own attack_limit."
+                ).props("dense outlined")
+                ui.number(
+                    "Starting credits", value=form["credits"], min=0, on_change=set_field("credits", int)
+                ).style(_FIELD_STYLE + "width: 140px;").props("dense outlined")
+                ui.number(
+                    "Puppeteer control cost (AP)", value=form["control_cost"], min=0, step=1,
+                    on_change=set_field("control_cost", int),
+                ).style(_FIELD_STYLE + "width: 190px;").tooltip(
+                    "Action points a Puppeteer pays to take over this character's turn."
+                ).props("dense outlined")
+                ui.number(
+                    "Puppeteer roll difficulty (Charisma)", value=form["puppet_difficulty"], step=1,
+                    on_change=set_field("puppet_difficulty", int),
+                ).style(_FIELD_STYLE + "width: 240px;").tooltip(
+                    "The Charisma roll a Puppeteer has to meet to take over this character."
+                ).props("dense outlined")
+                ui.checkbox(
+                    "Can't be controlled", value=form["uncontrollable"], on_change=set_field("uncontrollable", bool),
+                ).style("color: white;").tooltip("e.g. a plant — Puppeteers can't take it over at all.")
+
+        other_stats()
 
         _section_label("ROLE")
         ui.label(

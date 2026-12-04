@@ -22,7 +22,7 @@ from core.battle_setup import (
     first_elements, hit_messages, refusal_message,
 )
 from core.cpu.levels import level_for
-from core.describe import shapeshift_summary, traversal_effects
+from core.describe import area_text, shapeshift_summary, traversal_effects
 from core.grid import MAX_ALTITUDE, SPRINT_AP_COST, TAKEOFF_SPEED
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
 from mobile import theme
@@ -77,6 +77,7 @@ class Board(Widget):
         grid, size = battle.grid, self.tile_size()
         self.height = grid.rows * size
         reachable = self.reachable() if self.screen.moving else set()
+        in_area = self.screen.area_preview(battle)
         self.canvas.clear()
         with self.canvas:
             for r in range(grid.rows):
@@ -86,6 +87,9 @@ class Board(Widget):
                     Rectangle(pos=(x + 1, y + 1), size=(size - 2, size - 2))
                     if (r, c) in reachable:
                         Color(*theme.rgba("#4488cc", 0.35))
+                        Rectangle(pos=(x + 1, y + 1), size=(size - 2, size - 2))
+                    if (r, c) in in_area:  # the picked area Action's circle
+                        Color(*theme.rgba("#ddaa44", 0.35))
                         Rectangle(pos=(x + 1, y + 1), size=(size - 2, size - 2))
             for combatant in sorted((c for c in battle.combatants if c.position is not None and c.character.health > 0),
                                     key=lambda c: c.altitude):
@@ -125,12 +129,13 @@ class Board(Widget):
             Rectangle(texture=up, pos=(x + w - up.width / 2, y - up.height / 2), size=up.size)
 
     def on_touch_down(self, touch):
-        if not self.collide_point(*touch.pos) or not self.screen.moving:
+        aiming = self.screen.aiming()
+        if not self.collide_point(*touch.pos) or not (self.screen.moving or aiming):
             return super().on_touch_down(touch)
         size = self.tile_size()
         col, row = int((touch.x - self.x) // size), int((self.top - touch.y) // size)
         if 0 <= row < self.battle.grid.rows and 0 <= col < self.battle.grid.cols:
-            self.screen.move_to((row, col))
+            self.screen.aim_at((row, col)) if aiming else self.screen.move_to((row, col))
         return True
 
 
@@ -268,9 +273,29 @@ class BattleScreen(Page):
         row.add_widget(Text(f"{battle.movement_remaining(current):.1f}m left this turn", color=theme.DIM,
                             size=theme.SMALL + 1))
         body.add_widget(row)
-        if self.moving:
+        if self.aiming():
+            body.add_widget(hint(f"Tap a tile to aim {self._action_pick['action'].name} "
+                                 f"(up to {self._action_pick['action'].range} away)."))
+        elif self.moving:
             body.add_widget(hint("Tap a highlighted tile to move there."))
         body.add_widget(Board(self))
+
+    def aiming(self) -> bool:
+        """Whether the next tap on the map aims the picked area Action."""
+        pick = getattr(self, "_action_pick", None)
+        return bool(pick and pick.get("aiming"))
+
+    def aim_at(self, position) -> None:
+        self._action_pick.update(center=position, aiming=False)
+        self.refresh()
+
+    def area_preview(self, battle: Battle) -> set:
+        """The tiles the picked area Action would cover (none if it isn't one, or isn't aimed yet)."""
+        pick = getattr(self, "_action_pick", None)
+        current = battle.current.character
+        if not pick or pick["user"] is not current or not pick["action"].area:
+            return set()
+        return battle.area_tiles(current, pick["action"], pick.get("center"))
 
     def toggle_moving(self) -> None:
         self.moving = not self.moving
@@ -334,39 +359,54 @@ class BattleScreen(Page):
         if state is None or state["user"] is not current or state["action"] not in current.actions:
             action = current.actions[0]
             state = self._action_pick = {"user": current, "action": action, "targets": [others[0]],
-                                         "elements": first_elements(action)}
+                                         "elements": first_elements(action), "center": None, "aiming": False}
         action = state["action"]
         state["targets"] = [t for t in state["targets"] if t in others]
+        on_map = bool(action.area) and battle.battle_type is BattleType.TACTICS
+        limit = action.target_limit
 
         def pick_action(chosen) -> None:
-            state.update(action=chosen, targets=[], elements=first_elements(chosen))
+            state.update(action=chosen, targets=[], elements=first_elements(chosen), center=None, aiming=False)
             self.refresh()
 
         body.add_widget(Picker({a: a.name for a in current.actions}, action, pick_action))
         if action.description:
             body.add_widget(Text(action.description, color=theme.rgba("#666666"), size=theme.SMALL))
-        badges = [f"range {action.range}", f"{action.hits} hit(s)", f"up to {action.targets} target(s)",
+        badges = [*([area_text(action)] if action.area else [f"up to {action.targets} target(s)"]),
+                  *([] if action.area == "user" else [f"range {action.range}"]), f"{action.hits} hit(s)",
                   *([f"needs {action.requires_form}"] if action.requires_form else []),
                   *([f"ends in {action.end_form}"] if action.end_form else [])]
         body.add_widget(Text("   ".join(badges), color=theme.DIMMER, size=theme.SMALL))
 
-        body.add_widget(hint(f"Targets (up to {action.targets}):"))
-        chips = Flow()
-        for c in others:
-            def toggle(c=c) -> None:
-                targets = state["targets"]
-                if c in targets:
-                    targets.remove(c)
-                elif action.targets == 1:
-                    targets[:] = [c]
-                elif len(targets) < action.targets:
-                    targets.append(c)
-                else:
-                    self.app.notify(f"{action.name} hits at most {action.targets} targets.", "warning")
-                self.refresh()
+        if on_map:
+            if action.area == "target":
+                body.add_widget(Btn("Cancel aiming" if state["aiming"] else
+                                    ("Re-aim" if state["center"] else "Aim on the map"),
+                                    lambda: (state.update(aiming=not state["aiming"]), self.refresh())))
+            if action.area == "target" and state["center"] is None:
+                body.add_widget(hint("Not aimed yet: tap Aim on the map, then a tile."))
+            else:
+                caught = battle.area_targets(current, action, state["center"])
+                body.add_widget(hint("Catches: " + (", ".join(display_name(c) for c in caught) or "nobody")
+                                     + ". Teammates get its support, enemies its damage."))
+        else:
+            body.add_widget(hint(f"Targets (up to {limit}):"))
+            chips = Flow()
+            for c in others:
+                def toggle(c=c) -> None:
+                    targets = state["targets"]
+                    if c in targets:
+                        targets.remove(c)
+                    elif limit == 1:
+                        targets[:] = [c]
+                    elif len(targets) < limit:
+                        targets.append(c)
+                    else:
+                        self.app.notify(f"{action.name} hits at most {limit} targets.", "warning")
+                    self.refresh()
 
-            chips.add_widget(Chip(display_name(c), active=c in state["targets"], on_press=toggle))
-        body.add_widget(chips)
+                chips.add_widget(Chip(display_name(c), active=c in state["targets"], on_press=toggle))
+            body.add_widget(chips)
 
         # Every Action has an element (never BASIC); a multi-hit one with several can have one per hit —
         # the first is free, each other different one costs 1 more AP.
@@ -391,11 +431,17 @@ class BattleScreen(Page):
         body.add_widget(cost)
 
         async def use() -> None:
-            if not state["targets"]:
+            if not on_map and not state["targets"]:
                 self.app.notify("Pick at least one target.", "negative")
                 return
-            outcome = await battle.use_action(current, list(state["targets"]), action, elements=state["elements"])
+            if on_map and action.area == "target" and state["center"] is None:
+                self.app.notify("Aim it first: tap Aim on the map, then a tile.", "negative")
+                return
+            outcome = await battle.use_action(current, [] if on_map else list(state["targets"]), action,
+                                              elements=state["elements"], center=state["center"])
             self.app.notify_all(action_messages(action, outcome))
+            if outcome.success:
+                self._action_pick = None
 
         body.add_widget(Btn("Use Action", lambda: self.run(use())))
 

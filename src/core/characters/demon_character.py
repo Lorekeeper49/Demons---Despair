@@ -9,7 +9,7 @@ import copy
 
 from core.actions import ACTION_POOL, Action
 from core.attack_forms import available_forms, form_from_dict, form_from_pool, innate_forms, is_innate_for
-from core.demons import DEFAULT_DEMON_TYPE, DemonType, find_demon_type
+from core.demons import DEFAULT_DEMON_TYPE, EXP_FIELDS, STAT_FIELDS, DemonType, find_demon_type
 from core.constants import ABILITY_SCORES, ALL_SKILLS, BATTLE_STATS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.items import Item
 from core.soul_attachments import SoulAttachment
@@ -70,6 +70,18 @@ def _with_innate_forms(forms: list, species: str | None) -> list:
     element forms): every character of that species always has them, old saves included."""
     names = {f.name for f in forms}
     return [*forms, *(f for f in innate_forms(species) if f.name not in names)]
+
+
+def _type_actions(demon_type: DemonType) -> list[Action]:
+    """A demon's own copies of its type's Actions."""
+    return [copy.deepcopy(a) for a in demon_type.actions]
+
+
+def _type_fields(demon_type: DemonType) -> dict:
+    """Everything a demon's type decides about it, as DemonCharacter fields (its own copies): its
+    stats (core.demons.STAT_FIELDS), no exp (demons don't level up) and its Actions."""
+    return {**copy.deepcopy(demon_type.stats), **{field: 0 for field in EXP_FIELDS},
+            "actions": _type_actions(demon_type)}
 
 
 def _base_state_defaults() -> dict:
@@ -260,6 +272,11 @@ class DemonCharacter:
             demon_type = DEFAULT_DEMON_TYPE
         known_type = find_demon_type(demon_type)
         _set("demon_type", known_type.name if known_type else demon_type)  # an unknown one is refused below
+        if known_type is not None and primary_species and primary_species.uses_demon_types:
+            # A Demon's stats and Actions are its type's, whatever was passed.
+            for field, value in _type_fields(known_type).items():
+                _set(field, value)
+            _set("health", self.max_health)
 
         # Battle-transient state — reset by core.battle.Battle at the start of each battle,
         # never exported (see to_dict).
@@ -323,6 +340,10 @@ class DemonCharacter:
         return self.battle_stat("dexterity")
 
     def __setattr__(self, name, value):
+        if ((name in STAT_FIELDS or name in EXP_FIELDS) and self.__dict__.get("demon_type")
+                and self.current_demon_type is not None):
+            raise ValueError(f"a {self.species}'s {name} is its demon type's ({self.demon_type}): "
+                             f"change it in that type's file in demons/")
         object.__setattr__(self, name, value)
         save_characters()
 
@@ -363,6 +384,8 @@ class DemonCharacter:
         if state["demon_type"] is not None:  # a type that's gone from demons/ is kept, unusable but not lost
             known_type = find_demon_type(state["demon_type"])
             state["demon_type"] = known_type.name if known_type else state["demon_type"]
+            if known_type is not None:  # its stats and Actions are its type's as the demons/ folder has them now
+                state.update(_type_fields(known_type))  # (its current health is kept, within the new max)
         state["health"] = max(0, min(state["health"], state["max_health"]))
         # Used to be stored fields; now derived (see the `ally` and `evasion_class` properties).
         state.pop("ally", None)
@@ -471,13 +494,14 @@ class DemonCharacter:
             if self.known_forms:
                 raise ValueError(f"a {species.name}'s only attacks are its demon type's: it can't know "
                                  f"{', '.join(f.name for f in self.known_forms)}")
-        if species.exclusive_actions:
+        if species.exclusive_actions and not species.uses_demon_types:
             bad = [a.name for a in self.actions if not self._names_species(a.can_equip)]
             if bad:
                 raise ValueError(f"a {species.name} can only use {species.name} Actions, not {', '.join(bad)}")
 
     def set_known_elements(self, elements) -> None:
-        """Replace the elements this character knows, within what its species allows."""
+        """Replace the elements this character knows, within what its species allows (a demon's are
+        its type's: refused)."""
         elements = _normalize_elements(elements)
         species = self.species_data
         if species and species.innate_elements and set(elements) != set(species.innate_elements):
@@ -512,8 +536,11 @@ class DemonCharacter:
 
     def equippable_actions(self) -> dict[str, Action]:
         """The ACTION_POOL Actions this character's species can equip (an empty can_equip = anyone,
-        except a species with `exclusive_actions` — a Demon — which only gets the ones naming it)."""
+        except a species with `exclusive_actions`, which only gets the ones naming it). None for a
+        Demon: its Actions are its demon type's (core.demons), not learned."""
         species = self.species_data
+        if species and species.uses_demon_types:
+            return {}
         if species and species.exclusive_actions:
             return {name: action for name, action in ACTION_POOL.items() if self._names_species(action.can_equip)}
         return {name: action for name, action in ACTION_POOL.items()
@@ -523,6 +550,7 @@ class DemonCharacter:
         """Add a copy of a ready-made Action (core.actions.ACTION_POOL) its species can equip. Does
         nothing if it already has one by that name; raises if there's no such Action or the species
         can't equip it."""
+        self._refuse_if_demon()
         if name not in ACTION_POOL:
             raise ValueError(f"there's no action called {name!r}")
         if name not in self.equippable_actions():
@@ -532,7 +560,13 @@ class DemonCharacter:
         self.actions = [*self.actions, copy.deepcopy(ACTION_POOL[name])]
 
     def forget_action(self, name: str) -> None:
+        self._refuse_if_demon()
         self.actions = [a for a in self.actions if a.name != name]
+
+    def _refuse_if_demon(self) -> None:
+        species = self.species_data
+        if species and species.uses_demon_types:
+            raise ValueError(f"a {species.name}'s Actions are its demon type's: change them in its file in demons/")
 
     @property
     def attack_forms(self) -> list:
@@ -561,7 +595,10 @@ class DemonCharacter:
         demon = find_demon_type(name)
         if demon is None:
             raise ValueError(f"there's no demon type called {name!r}")
-        self.demon_type = demon.name
+        for field, value in _type_fields(demon).items():
+            object.__setattr__(self, field, value)
+        object.__setattr__(self, "health", self.max_health)  # a fresh body
+        self.demon_type = demon.name  # (saves)
 
     @property
     def current_shapeshift(self) -> Shapeshift | None:
@@ -659,7 +696,10 @@ class DemonCharacter:
     def increase_stat(self, stat: str, amount):
         """Add `amount` exp to a stat. Raising a stat by one costs (current value + 1) exp; any
         left over carries into the next level. Raising `health` also heals by the same amount,
-        like any other increase to max health."""
+        like any other increase to max health. A demon gets none: its stats are its type's, and it
+        doesn't level up."""
+        if self.current_demon_type is not None:
+            return
         attr = _stat_attr(stat)
         value = getattr(self, attr)
         exp = getattr(self, f"{stat}_exp") + amount

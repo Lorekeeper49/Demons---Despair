@@ -1,0 +1,22 @@
+{
+    "name": "Earthquake Stomp",
+    "description": "A stomp heavy enough to knock everyone around off their feet.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 7,
+    "area": "user",
+    "radius": 2.5,
+    "damage_multiplier": 1.6,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "PRONE",
+            30,
+            "ALL"
+        ]
+    ]
+}

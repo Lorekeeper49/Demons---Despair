@@ -224,6 +224,49 @@ class Curing(unittest.TestCase):
         self.assertIsNone(patient.taunted_by)
 
 
+class Inflicting(unittest.TestCase):
+    """An Action's ailment has its own d100 (1-100, never raised to 50 like the hit's), rolled
+    only when a hit lands that one of its ailments can come from."""
+
+    def scene(self, d100s, action):
+        rolls = list(d100s)
+        self.d100_calls = 0
+
+        async def dice(sides, bonus, *characters, advantage=0):
+            if sides == 100:
+                self.d100_calls += 1
+                return [rolls.pop(0) for _ in characters]
+            return [15 for _ in characters]
+
+        import core.battle as battle_module
+        original = battle_module.prompt_roll
+        battle_module.prompt_roll = dice
+        self.addCleanup(setattr, battle_module, "prompt_roll", original)
+        self.user = foe("User", actions=[action])
+        self.target = make(DemonEnemy, "Target")
+        return strategy([self.user], [self.target], first=self.user)
+
+    def test_a_low_chance_can_land(self):
+        ignite = Action("Ignite", "d", 1, available_elements=["FIRE"], inflict_ailments=[("BURN", 30, "ALL")])
+        battle = self.scene([100, 30], ignite)  # the hit's d100, then the ailment's
+        run(battle.use_action(self.user, [self.target], ignite))
+        self.assertTrue(self.target.has_ailment("BURN"))
+        self.assertEqual(self.d100_calls, 2)
+
+    def test_it_does_not_use_the_hits_d100(self):
+        ignite = Action("Ignite", "d", 1, available_elements=["FIRE"], inflict_ailments=[("BURN", 30, "ALL")])
+        battle = self.scene([10, 31], ignite)  # a hit d100 of 10 (raised to 60), then 31: no burn
+        run(battle.use_action(self.user, [self.target], ignite))
+        self.assertFalse(self.target.has_ailment("BURN"))
+
+    def test_no_extra_roll_for_a_hit_it_cannot_come_from(self):
+        frost = Action("Frost", "d", 1, available_elements=["ICE"], hits=2, inflict_ailments=[("FROZEN", 100, [1])])
+        battle = self.scene([100, 100, 100], frost)  # hit 1, hit 2, then hit 2's ailment roll
+        run(battle.use_action(self.user, [self.target], frost))
+        self.assertEqual(self.d100_calls, 3)
+        self.assertTrue(self.target.has_ailment("FROZEN"))
+
+
 class CPUPuppeteer(unittest.TestCase):
     def scene(self, puppet_difficulty=0, roll=15):
         use_dice(self, d20=roll)

@@ -1,0 +1,23 @@
+{
+    "name": "Firestorm",
+    "description": "Rains dragonfire on a spot.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 8,
+    "area": "target",
+    "radius": 2.5,
+    "range": 8,
+    "damage_multiplier": 1.8,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "FIRE"
+    ],
+    "inflict_ailments": [
+        [
+            "BURN",
+            30,
+            "ALL"
+        ]
+    ]
+}

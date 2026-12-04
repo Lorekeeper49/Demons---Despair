@@ -1,0 +1,17 @@
+{
+    "name": "Scorching Roar",
+    "description": "A roar of breath that washes over everyone around.",
+    "can_equip": [
+        "Dragonborn"
+    ],
+    "cost": 5,
+    "area": "user",
+    "radius": 2,
+    "damage_multiplier": 1.5,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "FIRE",
+        "ICE",
+        "ELECTRIC"
+    ]
+}

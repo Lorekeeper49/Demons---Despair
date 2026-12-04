@@ -94,20 +94,31 @@ class SheetScreen(Page):
         control = "can't be controlled" if c.control_cost is None else f"{c.control_cost} AP"
         section(body, "Puppeteer control cost", control)
         section(body, "Puppeteer roll difficulty (Charisma)", str(c.puppet_difficulty))
+        if c.current_demon_type is not None:
+            body.add_widget(demon_stats_hint(c))
 
     # ── Stats & skills ───────────────────────────────────────────────────────────
 
     def stats(self, body: Column, c: DemonCharacter) -> None:
+        demon = c.current_demon_type is not None
+        if demon:
+            body.add_widget(demon_stats_hint(c))
+
+        def exp(stat: str) -> int | None:
+            return None if demon else getattr(c, f"{stat}_exp")
+
         body.add_widget(heading(t("battle_stats")))
-        stat_row(body, t("health"), c.max_health, c.health_exp, current=c.health)
+        stat_row(body, t("health"), c.max_health, exp("health"), current=c.health)
         for stat in ("strength", "defense", "speed", "technique", "support"):
-            stat_row(body, t(stat), getattr(c, stat), getattr(c, f"{stat}_exp"))
+            stat_row(body, t(stat), getattr(c, stat), exp(stat))
         body.add_widget(heading(t("ability_scores")))
         for stat in ABILITY_SCORES:
-            stat_row(body, t(stat), getattr(c, stat), getattr(c, f"{stat}_exp"))
+            stat_row(body, t(stat), getattr(c, stat), exp(stat))
 
     def skills(self, body: Column, c: DemonCharacter) -> None:
         body.add_widget(hint(f"Proficiency bonus: +{c.proficency_bonus} per rank. Ranks are set by the DM."))
+        if c.current_demon_type is not None:
+            body.add_widget(demon_stats_hint(c))
         for skill in ALL_SKILLS:
             row = Row(height=dp(34))
             row.add_widget(Text(skill, size=theme.BODY - 1))
@@ -214,6 +225,13 @@ class SheetScreen(Page):
     def element_picker(self, body: Column, c: DemonCharacter) -> None:
         body.add_widget(heading("Known elements"))
         species = c.species_data
+        if c.current_demon_type is not None:
+            body.add_widget(hint(f"A demon knows its type's elements ({c.demon_type}): they're set in its file in "
+                                 f"demons/. {', '.join(c.known_elements) or 'None'}."))
+            if c.element_affinities:
+                body.add_widget(hint("Affinities: " + ", ".join(f"{e} {a}" for e, a in c.element_affinities.items())
+                                     + "."))
+            return
         innate = bool(species and species.innate_elements)
         if innate:
             body.add_widget(hint(f"{a_species(species)} knows every element."))
@@ -307,6 +325,9 @@ class SheetScreen(Page):
                 entry.add_widget(Text(a.description, color=theme.DIM, size=theme.SMALL))
             entry.add_widget(Text("   ".join(action_badges(a)), color=theme.rgba("#aaaaaa"), size=theme.SMALL))
             body.add_widget(entry)
+        if c.current_demon_type is not None:
+            body.add_widget(hint(f"A demon has its type's Actions ({c.demon_type}): they're set in its file in demons/."))
+            return
         pool = c.equippable_actions()
         if not pool:
             return
@@ -352,15 +373,24 @@ def section(body: Column, label: str, value: str) -> None:
     body.add_widget(Text(value or "—"))
 
 
-def stat_row(body: Column, label: str, value: int, exp: int, current: int | None = None) -> None:
+def stat_row(body: Column, label: str, value: int, exp: int | None, current: int | None = None) -> None:
+    """A stat and its exp bar (exp None: no bar, for a demon, which doesn't level up)."""
     row = Row(height=dp(26))
     row.add_widget(Text(label, size=theme.BODY - 1))
     row.add_widget(Text(f"{current}/{value}" if current is not None else str(value), color=theme.RED, bold=True,
                         align="right", size_hint_x=None, width=dp(70)))
+    if exp is None:
+        body.add_widget(row)
+        return
     row.add_widget(Text(f"{exp}/{value} exp", color=theme.DIMMER, size=theme.SMALL, align="right",
                         size_hint_x=None, width=dp(80)))
     body.add_widget(row)
     body.add_widget(Bar(min(exp / value, 1.0) if value > 0 else 0.0))
+
+
+def demon_stats_hint(c: DemonCharacter):
+    return hint(f"A demon's stats, skills, elements and settings are its type's ({c.demon_type}): they're set in "
+                f"its file in demons/, and demons don't level up.")
 
 
 def form_badges(f: AttackForm) -> list[str]:

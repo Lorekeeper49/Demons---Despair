@@ -1,0 +1,15 @@
+{
+    "name": "Rally Banner",
+    "description": "Plant the banner: everyone nearby on your side takes heart.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 4,
+    "area": "user",
+    "radius": 3,
+    "damage_multiplier": 0.0,
+    "heal_multiplier": 1.2,
+    "available_elements": [
+        "LIGHT"
+    ]
+}

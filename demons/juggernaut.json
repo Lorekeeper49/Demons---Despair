@@ -1,0 +1,115 @@
+{
+    "name": "Juggernaut",
+    "description": "The first enemy Lucifer always puts people up against, it is incredibly strong and difficult to kill.  It is slow so it is ideal to treat it like a tank.",
+    "size": {
+        "x": 3,
+        "y": 2,
+        "z": 4
+    },
+     "stats": {
+        "health": 2500,
+        "strength": 120,
+        "defense": 80,
+        "speed": 12,
+        "technique": 10,
+        "support": 60
+    },
+    "ability_scores": {
+        "vigor": 10,
+        "dexterity": 10,
+        "constitution": 10,
+        "intelligence": 10,
+        "wisdom": 10,
+        "charisma": 10
+    },
+    "skills": {
+        "Acrobatics": 0,
+        "Animal Handling": 0,
+        "Ethereal": 0,
+        "Athletics": 0,
+        "Deception": 0,
+        "History": 0,
+        "Insight": 0,
+        "Intimidation": 0,
+        "Investigation": 0,
+        "Medicine": 0,
+        "Nature": 0,
+        "Perception": 0,
+        "Performance": 0,
+        "Persuasion": 0,
+        "Religion": 0,
+        "Sleight of Hand": 0,
+        "Stealth": 0,
+        "Survival": 0
+    },
+    "proficiency_bonus": 2,
+    "initiative_bonus": 2,
+    "attack_limit": 3,
+    "known_elements": [
+        "FIRE",
+        "GROUND"
+    ],
+    "element_affinities": {
+        "BASIC": "resist",
+        "ICE": "absorb",
+        "PSYCHIC": "weak"
+    },
+    "control_cost": 2,
+    "puppet_difficulty": 16,
+    "light": {
+        "name": "Big Pound",
+        "description": "Pound on the target with great force.",
+        "range": 2,
+        "bonus": 0,
+        "damage_multiplier": 1.0,
+        "heal_multiplier": 1.0,
+        "cost": 1,
+        "element": null,
+        "melee_damage_multiplier": 1.0
+    },
+    "strong": {
+        "name": "Big Smash",
+        "description": "Smash on the target with great force.",
+        "range": 1,
+        "bonus": 5,
+        "damage_multiplier": 2.5,
+        "heal_multiplier": 0.5,
+        "cost": 2,
+        "element": null,
+        "melee_damage_multiplier": 1.0
+    },
+    "actions": [
+        "Hellfire Lash",
+        "frozen_hell.json",
+        {
+            "name": "Template Demon's Own Action",
+            "description": "An Action only this type has.",
+            "cost": 3,
+            "hits": 2,
+            "attacks": 1,
+            "targets": 1,
+            "range": 3,
+            "damage_multiplier": 1.2,
+            "heal_multiplier": 1.0,
+            "available_elements": [
+                "FIRE",
+                "DARK"
+            ],
+            "inflict_ailments": [
+                [
+                    "BURN",
+                    50,
+                    "ALL"
+                ]
+            ],
+            "cure_ailments": [],
+            "self_move": null,
+            "target_move": [
+                1,
+                "back"
+            ],
+            "requires_form": null,
+            "end_form": null
+        }
+    ]
+}

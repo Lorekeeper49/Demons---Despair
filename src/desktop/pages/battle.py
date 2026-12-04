@@ -39,6 +39,7 @@ from core.battle_setup import (
     action_messages, display_name, first_elements, hit_messages, new_battle, painted_grid, refusal_message,
     starting_spots,
 )
+from core.describe import area_text
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
 from desktop.species_ui import shapeshift_summary, traversal_effects
 from core.store import characters, load_characters
@@ -463,6 +464,12 @@ def _grid_panel(battle: Battle, refresh_screen, *, can_move: bool) -> None:
                 "color: #888; font-size: 11px;"
             )
 
+        aimed = _area_preview(battle)
+        pick = state.action_pick
+        if pick is not None and pick["aiming"]:
+            ui.label(f"Click a tile to aim {pick['action'].name} (up to {pick['action'].range} away).").style(
+                "color: #ddaa44; font-size: 11px; margin-bottom: 4px;")
+
         occupants_at: dict = {}  # top-left tile -> everyone whose body starts there, lowest first
         for c in sorted((c for c in battle.combatants if c.position is not None), key=lambda c: c.altitude):
             occupants_at.setdefault(c.position, []).append(c)
@@ -472,17 +479,34 @@ def _grid_panel(battle: Battle, refresh_screen, *, can_move: bool) -> None:
         ):
             for r in range(grid.rows):
                 for col in range(grid.cols):
-                    _grid_cell(battle, (r, col), occupants_at.get((r, col), []), mode, grid_ui, refresh_screen)
+                    _grid_cell(battle, (r, col), occupants_at.get((r, col), []), mode, grid_ui, refresh_screen,
+                               in_area=(r, col) in aimed)
 
     grid_ui()
 
 
-def _grid_cell(battle: Battle, position, occupants: list, mode: dict, grid_ui, refresh_screen) -> None:
+def _area_preview(battle: Battle) -> set:
+    """The tiles the Action panel's area Action would cover, to outline on the map (none if the picked
+    Action isn't an area one, or isn't aimed yet)."""
+    pick = state.action_pick
+    current = battle.current.character
+    if pick is None or pick["user"] is not current or not pick["action"].area:
+        return set()
+    return battle.area_tiles(current, pick["action"], pick["center"])
+
+
+def _grid_cell(battle: Battle, position, occupants: list, mode: dict, grid_ui, refresh_screen, *,
+               in_area: bool = False) -> None:
     r, col = position
     terrain = battle.grid.get(r, col)
     bg = _TERRAIN_COLORS.get(terrain, "#1a1a1a")
 
     def on_click() -> None:
+        pick = state.action_pick
+        if pick is not None and pick["aiming"]:
+            pick.update(center=position, aiming=False)
+            refresh_screen()
+            return
         if not mode["moving"]:
             return
         outcome = battle.move(battle.current.character, position)
@@ -493,8 +517,9 @@ def _grid_cell(battle: Battle, position, occupants: list, mode: dict, grid_ui, r
         grid_ui.refresh()
         refresh_screen()
 
+    border = "2px solid #ddaa44" if in_area else "1px solid #222"
     with ui.element("div").style(
-        f"width: 34px; height: 34px; background: {bg}; border: 1px solid #222;"
+        f"width: 34px; height: 34px; background: {bg}; border: {border}; box-sizing: border-box;"
         "display: flex; align-items: center; justify-content: center; cursor: pointer;"
         "border-radius: 3px; position: relative;"
     ).on("click", on_click) as cell:
@@ -577,33 +602,51 @@ async def _do_attack(battle: Battle, user, picked: dict, refresh_screen) -> None
 
 
 def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None:
-    picked = {"action": current.actions[0], "targets": [others[0]], "elements": first_elements(current.actions[0])}
+    """Pick an Action, its targets (or, for an area one on the map, where it's aimed) and its elements.
+    The choice lives in state.action_pick so it survives the screen redrawing (aiming does that)."""
+    picked = state.action_pick
+    if picked is None or picked["user"] is not current or picked["action"] not in current.actions:
+        action = current.actions[0]
+        picked = state.action_pick = {"user": current, "action": action, "targets": [others[0]],
+                                      "elements": first_elements(action), "center": None, "aiming": False}
+    on_map = battle.battle_type is BattleType.TACTICS
 
     ui.label("ACTIONS").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
+
+    def choose(action) -> None:
+        picked.update(action=action, targets=[], elements=first_elements(action), center=None, aiming=False)
+        refresh_screen()  # (the map outlines an area Action's tiles)
 
     @ui.refreshable
     def action_row() -> None:
         action = picked["action"]
         with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
-            ui.select(
-                {a: a.name for a in current.actions}, value=action,
-                on_change=lambda e: (picked.__setitem__("action", e.value), picked.__setitem__("targets", []),
-                                     picked.__setitem__("elements", first_elements(e.value)), action_row.refresh()),
-            ).style(_SELECT_STYLE).props("dense outlined")
+            ui.select({a: a.name for a in current.actions}, value=action, on_change=lambda e: choose(e.value)).style(
+                _SELECT_STYLE).props("dense outlined")
 
-            # ui.select needs a scalar value when it's a single-select and a list value
-            # when it's multiple — passing a list to a not-yet-multiple select leaves it
-            # showing blank, so only pass a list once .props("multiple") is actually set.
-            initial_value = picked["targets"] if action.targets > 1 else (picked["targets"][0] if picked["targets"] else None)
-            target_select = ui.select(
-                {c: _char_name(c) for c in others}, value=initial_value,
-                on_change=lambda e: picked.__setitem__(
-                    "targets", e.value if isinstance(e.value, list) else ([e.value] if e.value is not None else [])
-                ),
-            ).style(_SELECT_STYLE).props("dense outlined")
-            if action.targets > 1:
-                target_select.props("multiple")
-                target_select.tooltip(f"Pick up to {action.targets} targets")
+            if action.area and on_map:
+                if action.area == "target":
+                    ui.button(
+                        "Cancel aiming" if picked["aiming"] else ("Re-aim" if picked["center"] else "Aim on the map"),
+                        on_click=lambda: (picked.update(aiming=not picked["aiming"]), refresh_screen()),
+                    ).classes("dnd-btn" if picked["aiming"] else "dnd-btn-ghost").style(
+                        "padding: 4px 12px; font-size: 12px;")
+            else:
+                # ui.select needs a scalar value when it's a single-select and a list value
+                # when it's multiple — passing a list to a not-yet-multiple select leaves it
+                # showing blank, so only pass a list once .props("multiple") is actually set.
+                limit = action.target_limit
+                targets = [t for t in picked["targets"] if t in others]
+                initial_value = targets if limit > 1 else (targets[0] if targets else None)
+                target_select = ui.select(
+                    {c: _char_name(c) for c in others}, value=initial_value,
+                    on_change=lambda e: picked.__setitem__(
+                        "targets", e.value if isinstance(e.value, list) else ([e.value] if e.value is not None else [])
+                    ),
+                ).style(_SELECT_STYLE).props("dense outlined")
+                if limit > 1:
+                    target_select.props("multiple")
+                    target_select.tooltip(f"Pick up to {limit} targets")
 
             # Every Action has an element (never BASIC). A multi-hit one with several can have a
             # different one per hit: the first is free, each other different one costs 1 more AP.
@@ -637,12 +680,25 @@ def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None
                 on_click=lambda: _do_action(battle, current, picked, refresh_screen),
             ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
 
+        if action.area and on_map:
+            if action.area == "target" and picked["center"] is None:
+                hint_text = "Not aimed yet."
+            else:
+                caught = battle.area_targets(current, action, picked["center"])
+                where = ("around you" if action.area == "user"
+                         else f"around row {picked['center'][0] + 1}, column {picked['center'][1] + 1}")
+                hint_text = (f"{action.radius:g}m {where}: catches "
+                             + (", ".join(_char_name(c) for c in caught) if caught else "nobody")
+                             + ". Teammates get its support, enemies its damage.")
+            ui.label(hint_text).style("color: #ddaa44; font-size: 11px;")
+
         if action.description:
             ui.label(action.description).style("color: #666; font-size: 11px;")
 
         with ui.row().style("gap: 10px; flex-wrap: wrap;"):
             for badge in [
-                f"range {action.range}",
+                *([area_text(action)] if action.area else []),
+                *([] if action.area == "user" else [f"range {action.range}"]),
                 *([f"needs {action.requires_form}"] if action.requires_form else []),
                 *([f"ends in {action.end_form}"] if action.end_form else []),
                 *([f"pushes self {action.self_move[0]} {action.self_move[1]}"] if action.self_move else []),
@@ -654,13 +710,20 @@ def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None
 
 
 async def _do_action(battle: Battle, user, picked: dict, refresh_screen) -> None:
-    targets = picked["targets"] or []
-    if not targets:
+    action = picked["action"]
+    on_map = bool(action.area) and battle.battle_type is BattleType.TACTICS
+    targets = [] if on_map else (picked["targets"] or [])
+    if not on_map and not targets:
         ui.notify("Pick at least one target.", type="negative")
         return
-    outcome = await battle.use_action(user, targets, picked["action"], elements=picked["elements"])
-    for text, kind in action_messages(picked["action"], outcome):
+    if on_map and action.area == "target" and picked["center"] is None:
+        ui.notify("Aim it first: press Aim on the map, then click a tile.", type="negative")
+        return
+    outcome = await battle.use_action(user, targets, action, elements=picked["elements"], center=picked["center"])
+    for text, kind in action_messages(action, outcome):
         ui.notify(text, type=kind)
+    if outcome.success:
+        state.action_pick = None
     refresh_screen()
 
 
@@ -869,6 +932,7 @@ async def _end_turn(battle: Battle, refresh_screen) -> None:
 
 def _end_battle(refresh_screen) -> None:
     state.current_battle = None
+    state.action_pick = None
     state.current_battle_is_test = False
     state.cpu_stalled = False
     refresh_screen()

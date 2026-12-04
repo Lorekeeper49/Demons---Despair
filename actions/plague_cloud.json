@@ -1,0 +1,24 @@
+{
+    "name": "Plague Cloud",
+    "description": "A cloud of sickness that settles over a spot.",
+    "can_equip": [
+        "Necrowitch"
+    ],
+    "cost": 7,
+    "area": "target",
+    "radius": 2.5,
+    "range": 7,
+    "damage_multiplier": 0.9,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "DARK",
+        "WIND"
+    ],
+    "inflict_ailments": [
+        [
+            "POISON",
+            60,
+            "ALL"
+        ]
+    ]
+}

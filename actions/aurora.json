@@ -1,0 +1,16 @@
+{
+    "name": "Aurora",
+    "description": "A shimmering light that mends everyone on your side beneath it.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 4,
+    "area": "user",
+    "radius": 3,
+    "damage_multiplier": 0.0,
+    "heal_multiplier": 1.2,
+    "available_elements": [
+        "LIGHT",
+        "WATER"
+    ]
+}

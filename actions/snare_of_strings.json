@@ -1,0 +1,24 @@
+{
+    "name": "Snare of Strings",
+    "description": "Strings shoot out over a spot and pull tight.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 6,
+    "area": "target",
+    "radius": 2,
+    "range": 8,
+    "damage_multiplier": 1.2,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "DARK",
+        "WIND"
+    ],
+    "inflict_ailments": [
+        [
+            "LOCKED",
+            30,
+            "ALL"
+        ]
+    ]
+}

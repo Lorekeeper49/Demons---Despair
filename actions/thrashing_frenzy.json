@@ -1,0 +1,16 @@
+{
+    "name": "Thrashing Frenzy",
+    "description": "Thrashes at everything within reach.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 4,
+    "area": "user",
+    "radius": 1.5,
+    "damage_multiplier": 1.4,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "GROUND",
+        "DARK"
+    ]
+}

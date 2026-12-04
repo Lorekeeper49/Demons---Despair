@@ -1,0 +1,118 @@
+{
+    "name": "Scorator",
+    "description": "This scittering poisonous demon is not very durable, but it packs quite the sting.  It's name translates to 'scorpion' and it got its name for its looks.",
+    "size": {
+        "x": 2,
+        "y": 4,
+        "z": 5
+    },
+    "stats": {
+        "health": 2000,
+        "strength": 150,
+        "defense": 65,
+        "speed": 17,
+        "technique": 10,
+        "support": 90
+    },
+    "ability_scores": {
+        "vigor": 10,
+        "dexterity": 10,
+        "constitution": 10,
+        "intelligence": 10,
+        "wisdom": 10,
+        "charisma": 10
+    },
+    "skills": {
+        "Acrobatics": 0,
+        "Animal Handling": 0,
+        "Ethereal": 0,
+        "Athletics": 0,
+        "Deception": 0,
+        "History": 0,
+        "Insight": 0,
+        "Intimidation": 0,
+        "Investigation": 0,
+        "Medicine": 0,
+        "Nature": 0,
+        "Perception": 0,
+        "Performance": 0,
+        "Persuasion": 0,
+        "Religion": 0,
+        "Sleight of Hand": 0,
+        "Stealth": 0,
+        "Survival": 0
+    },
+    "proficiency_bonus": 2,
+    "initiative_bonus": 5,
+    "attack_limit": 5,
+    "known_elements": [
+        "FIRE",
+        "DARK"
+    ],
+    "element_affinities": {
+        "BASIC": "resist",
+        "FIRE": "resist",
+        "WATER": "weak",
+        "ELECTRIC": "weak",
+        "WIND": "weak",
+        "PSYCHIC": "immune"
+    },
+    "control_cost": 2,
+    "puppet_difficulty": 15,
+    "light": {
+        "name": "Claw",
+        "description": "Uses its pincers to attack.",
+        "range": 5,
+        "bonus": 4,
+        "damage_multiplier": 1.0,
+        "heal_multiplier": 1.0,
+        "cost": 1,
+        "element": null,
+        "melee_damage_multiplier": 1.0
+    },
+    "strong": {
+        "name": "Tail Strike",
+        "description": "Its strong attack: uses 2 attacks.",
+        "range": 5,
+        "bonus": 3,
+        "damage_multiplier": 2.5,
+        "heal_multiplier": 0.5,
+        "cost": 2,
+        "element": null,
+        "melee_damage_multiplier": 1.0
+    },
+    "actions": [
+        "Hellfire Lash",
+        "frozen_hell.json",
+        {
+            "name": "Template Demon's Own Action",
+            "description": "An Action only this type has.",
+            "cost": 3,
+            "hits": 2,
+            "attacks": 1,
+            "targets": 1,
+            "range": 3,
+            "damage_multiplier": 1.2,
+            "heal_multiplier": 1.0,
+            "available_elements": [
+                "FIRE",
+                "DARK"
+            ],
+            "inflict_ailments": [
+                [
+                    "BURN",
+                    50,
+                    "ALL"
+                ]
+            ],
+            "cure_ailments": [],
+            "self_move": null,
+            "target_move": [
+                1,
+                "back"
+            ],
+            "requires_form": null,
+            "end_form": null
+        }
+    ]
+}

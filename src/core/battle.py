@@ -552,9 +552,12 @@ class Battle:
 
     @staticmethod
     def size_of(character: DemonCharacter) -> tuple[int, int, int]:
-        """Its body's (x, y, z): a shapeshift's size, otherwise CHARACTER_SIZE."""
+        """Its body's (x, y, z): a shapeshift's size, a Demon's type's size, otherwise CHARACTER_SIZE."""
         shape = character.current_shapeshift
-        return shape.dimensions if shape else CHARACTER_SIZE
+        if shape:
+            return shape.dimensions
+        demon = character.current_demon_type
+        return demon.dimensions if demon else CHARACTER_SIZE
 
     def altitude_of(self, character: DemonCharacter) -> int:
         """Meters off the ground (always 0 in Strategy, which has no map)."""
@@ -917,6 +920,52 @@ class Battle:
             return True
         return all(self.distance(user, target) is not None and self.distance(user, target) <= action.range
                    for target in targets)
+
+    # ── Area Actions ──────────────────────────────────────────────────────────
+
+    def area_tiles(self, user: DemonCharacter, action: Action, center: Position | None = None) -> set[Position]:
+        """The map tiles an area Action covers (TACTICS): a circle, `action.radius` meters (tiles) from
+        the centre of the tile it's aimed at (`center`, area "target") or from the nearest tile of the
+        user's body (area "user"). A tile is in it if its centre is. Height doesn't count: anyone over
+        a covered tile is in it, however high. See BATTLE_RULES.md's "Area Actions"."""
+        if self.grid is None or not action.area:
+            return set()
+        sources = self.tiles_of(user) if action.area == "user" else ([center] if center is not None else [])
+        if not sources:
+            return set()
+        reach = int(action.radius)
+        squared = action.radius ** 2
+        tiles = set()
+        for sr, sc in sources:
+            for r in range(max(0, sr - reach), min(self.grid.rows, sr + reach + 1)):
+                for c in range(max(0, sc - reach), min(self.grid.cols, sc + reach + 1)):
+                    if (r - sr) ** 2 + (c - sc) ** 2 <= squared:
+                        tiles.add((r, c))
+        return tiles
+
+    def area_targets(self, user: DemonCharacter, action: Action, center: Position | None = None) -> list[DemonCharacter]:
+        """Who an area Action catches (TACTICS): everyone still standing with any tile of their body in
+        area_tiles, except the user — teammates included (they get its support, enemies its damage)."""
+        tiles = self.area_tiles(user, action, center)
+        return [c.character for c in self.combatants
+                if c.character is not user and c.character.health > 0 and c.position is not None
+                and tiles.intersection(self.tiles_of(c.character))]
+
+    def _distance_to_tile(self, user: DemonCharacter, tile: Position) -> int:
+        """How far a tile (on the ground) is from the user's body, like any range: height included."""
+        return body_distance(self.body_of(user), Body(*tile))
+
+    def _area_aim_refusal(self, user: DemonCharacter, action: Action, center: Position | None, *,
+                          ignore_range: bool) -> str | None:
+        if action.area != "target":
+            return None
+        if center is None:
+            return "no_center"
+        if not (0 <= center[0] < self.grid.rows and 0 <= center[1] < self.grid.cols):
+            return "out_of_bounds"
+        if not ignore_range and self._distance_to_tile(user, center) > action.range:
+            return "out_of_range"
+        return None
 
     def is_close(self, user: DemonCharacter, target: DemonCharacter) -> bool:
         """Within 1 tile of each other, for a form's melee_damage_multiplier. Only on a grid: in
@@ -1293,18 +1342,28 @@ class Battle:
 
     def action_refusal(
         self, user: DemonCharacter, targets: list[DemonCharacter], action: Action, element: str | None = None,
-        *, elements: list[str] | None = None, ignore_range: bool = False,
+        *, elements: list[str] | None = None, ignore_range: bool = False, center: Position | None = None,
     ) -> str | None:
         """Why use_action() would refuse this right now (None = it wouldn't). `ignore_range` asks
-        whether it would work from somewhere else on the map."""
+        whether it would work from somewhere else on the map. An area Action in TACTICS ignores
+        `targets` (it catches whoever's in its circle — area_targets) and, around a target spot, needs
+        `center`: the tile it's aimed at."""
         if user is not self.current.character:
             return "not_your_turn"
+        on_map = bool(action.area) and self.battle_type is BattleType.TACTICS
+        if on_map:
+            aim = self._area_aim_refusal(user, action, center, ignore_range=ignore_range)
+            if aim is not None:
+                return aim
+            targets = self.area_targets(user, action, center)
         if self._blocks(user, "use_action"):
             return "prone" if user.has_ailment("PRONE") else "forgetful"
         if action.self_move and self._blocks(user, "move"):
             return "locked"
-        if user.taunted_by is not None and user.taunted_by.health > 0 and any(t is not user.taunted_by for t in targets):
-            return "taunted"
+        taunter = user.taunted_by
+        if taunter is not None and taunter.health > 0 and (
+                taunter not in targets if action.area else any(t is not taunter for t in targets)):
+            return "taunted"  # (an area Action is fine as long as it catches the taunter)
         if action.requires_form is not None and not self._is_in_form(user, action.requires_form):
             return "wrong_form"
         if not action.available_elements:
@@ -1316,9 +1375,12 @@ class Battle:
             return "no_action_points"
         if user.attacks_remaining < action.attacks:
             return "not_enough_attacks"
-        if not targets or len(targets) > action.targets:
+        if on_map:
+            if not targets:
+                return "nobody_caught"
+        elif not targets or len(targets) > action.target_limit or (action.area and user in targets):
             return "invalid_target_count"
-        if not ignore_range and not self._in_range_action(user, targets, action):
+        elif not action.area and not ignore_range and not self._in_range_action(user, targets, action):
             return "out_of_range"
         if action.end_form is not None:
             return self._end_form_refusal(user, action.end_form)
@@ -1326,15 +1388,21 @@ class Battle:
 
     async def use_action(
         self, user: DemonCharacter, targets: list[DemonCharacter], action: Action, *,
-        element: str | None = None, elements: list[str] | None = None,
+        element: str | None = None, elements: list[str] | None = None, center: Position | None = None,
     ) -> MultiHitOutcome:
         """Every target takes each of its hits; hit i has the element elements[i] (or `element` for
         all of them, or the Action's first element). The first element is free, each other different
         one costs 1 more AP. Afterwards the user ends in the Action's end_form, if it has one, and the
-        turn is over. See BATTLE_RULES.md's "Actions"."""
-        refusal = self.action_refusal(user, targets, action, element, elements=elements)
+        turn is over. An area Action in TACTICS hits everyone in its circle instead of `targets`
+        (aimed at `center`, for one around a target spot). See BATTLE_RULES.md's "Actions"."""
+        refusal = self.action_refusal(user, targets, action, element, elements=elements, center=center)
         if refusal:
             return MultiHitOutcome(False, reason=refusal)
+        if action.area and self.battle_type is BattleType.TACTICS:
+            targets = self.area_targets(user, action, center)
+            where = "around them" if action.area == "user" else f"around row {center[0] + 1}, column {center[1] + 1}"
+            self.log.append(f"{self._name(user)} uses {action.name} {where}, catching "
+                            f"{', '.join(self._name(t) for t in targets)}.")
 
         chosen = self.action_elements(action, element, elements)
         self.knowledge.saw_action(user, action, self.round)
@@ -1357,7 +1425,7 @@ class Battle:
                     grant_meter=False,  # Actions never grant action meter — see BATTLE_RULES.md
                 )
                 if result.hit:
-                    result.ailment_applied = self._maybe_apply_ailment(user, action, hit_index, d100, target)
+                    result.ailment_applied = await self._maybe_apply_ailment(user, action, hit_index, target)
                 target_results.append(result)
                 self._log_hit(user, target, f"{action.name} (hit {hit_index + 1}/{action.hits})", result)
             results[target] = target_results
@@ -1416,25 +1484,33 @@ class Battle:
 
         used_d100 = d100 * 2 if critical else d100
 
+        # A teammate gets the support (heal_mult × Support), anyone else the damage (damage_mult ×
+        # Strength) — and a negative multiplier turns it around: negative support hurts the teammate
+        # (as damage, through affinities and Defense), negative damage heals the enemy (as a heal).
+        # See BATTLE_RULES.md's "Negative multipliers".
         friendly = self._is_friendly(user, target)
+        multiplier, stat = (heal_mult, "support") if friendly else (damage_mult, "strength")
+        heals = multiplier >= 0 if friendly else multiplier < 0
         technical_ailment = None
-        if not friendly:
+        if not friendly and not heals:
             technical_ailment = self._check_technical(target, element, d20, forced_movement=forced_movement)
 
         if grant_meter:
             self._gain_meter_and_exp(user, used_d100, technical=technical_ailment is not None)
 
-        if friendly:
-            delta = self._apply_heal(user, target, heal_mult * self._heal_amplify(target), used_d100)
-            self.knowledge.saw_heal(user, target, self.round)
+        if heals:
+            delta = self._apply_heal(user, target, abs(multiplier) * self._heal_amplify(target), used_d100, stat)
+            if friendly:
+                self.knowledge.saw_heal(user, target, self.round)
             reflected = 0.0
         else:
             was_standing = target.health > 0
             delta, reflected = self._apply_damage(
-                target, damage_mult * self._damage_amplify(user), user.battle_stat("strength"), used_d100, element,
+                target, abs(multiplier) * self._damage_amplify(user), user.battle_stat(stat), used_d100, element,
                 technical=technical_ailment is not None, reflect_to=user,
             )
-            self.knowledge.saw_damage(user, target, self._side(user), self.round)
+            if not friendly:
+                self.knowledge.saw_damage(user, target, self._side(user), self.round)
             if was_standing and target.health <= 0:
                 self._note_kill(user, target)
             if technical_ailment:
@@ -1566,8 +1642,11 @@ class Battle:
         else:
             self.log.append(f"{self._name(killer)} already has {with_article(key)} form — the first one stays.")
 
-    def _apply_heal(self, user: DemonCharacter, target: DemonCharacter, multiplier: float, used_d100: int) -> float:
-        raw = multiplier * (user.battle_stat("support") * (used_d100 / 100.0))
+    def _apply_heal(self, user: DemonCharacter, target: DemonCharacter, multiplier: float, used_d100: int,
+                    stat: str = "support") -> float:
+        """Heal `target` by multiplier × the user's `stat` (Support, or Strength for a negative-damage
+        hit) × d100/100. No Defense or affinities: it's a heal."""
+        raw = multiplier * (user.battle_stat(stat) * (used_d100 / 100.0))
         before = target.health
         target.health += int(raw)  # health caps itself at max_health
         return target.health - before
@@ -1589,10 +1668,19 @@ class Battle:
         if technical:
             character.increase_stat("technique", 1)
 
-    def _maybe_apply_ailment(self, user: DemonCharacter, action: Action, hit_index: int, d100: int, target: DemonCharacter) -> str | None:
-        for ailment, chance, hits in action.inflict_ailments:
-            applies_to_hit = hits == "ALL" or hit_index in hits
-            if applies_to_hit and d100 <= chance:
+    async def _maybe_apply_ailment(self, user: DemonCharacter, action: Action, hit_index: int,
+                                   target: DemonCharacter) -> str | None:
+        """After a hit lands: if any of the Action's ailments can come from this hit, the user rolls
+        its own d100 for them (not the hit's d100, which is never under 50 — see _roll_d100 — and
+        not doubled by a crit), and the first one whose chance it's at or under applies. See
+        BATTLE_RULES.md's "Actions"."""
+        entries = [(ailment, chance) for ailment, chance, hits in action.inflict_ailments
+                   if hits == "ALL" or hit_index in hits]
+        if not entries:
+            return None
+        [roll] = await prompt_roll(100, 0, self._roller(user))
+        for ailment, chance in entries:
+            if roll <= chance:
                 # No duration is specified for action-inflicted ailments (unlike items,
                 # which always give one) — treated as lasting until cured. See BATTLE_RULES.md.
                 self._add_ailment(target, ailment, None, source=user)

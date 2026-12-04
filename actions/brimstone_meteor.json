@@ -1,0 +1,24 @@
+{
+    "name": "Brimstone Meteor",
+    "description": "A burning rock from below, on a spot.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 8,
+    "area": "target",
+    "radius": 2.5,
+    "range": 9,
+    "damage_multiplier": 1.8,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "FIRE",
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "BURN",
+            40,
+            "ALL"
+        ]
+    ]
+}

@@ -1,0 +1,16 @@
+{
+    "name": "Hellfire Nova",
+    "description": "Burns everyone near, its own side too (negative support).",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 6,
+    "area": "user",
+    "radius": 2,
+    "damage_multiplier": 2.0,
+    "heal_multiplier": -0.5,
+    "available_elements": [
+        "FIRE",
+        "DARK"
+    ]
+}

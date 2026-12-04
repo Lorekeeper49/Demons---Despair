@@ -46,7 +46,7 @@ class Shapeshift:
     ):
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {KINDS}, not {kind!r}")
-        size = _checked_size(size)
+        size = checked_size(size)
         if movement not in MOVEMENTS:
             raise ValueError(f"movement must be one of {MOVEMENTS}, not {movement!r}")
         if not attacks:
@@ -77,7 +77,7 @@ class Shapeshift:
             yield key, [dict(a) for a in value] if key == "attacks" else value
 
 
-def _checked_size(size) -> dict:
+def checked_size(size) -> dict:
     """{"x", "y", "z"}, each a whole number of at least 1, from that or from a plain number."""
     if isinstance(size, int) and not isinstance(size, bool):
         size = {"x": size, "y": size, "z": size}

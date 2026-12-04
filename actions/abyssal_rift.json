@@ -1,0 +1,24 @@
+{
+    "name": "Abyssal Rift",
+    "description": "A rift opens under a spot and whispers into every mind above it.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 6,
+    "area": "target",
+    "radius": 2,
+    "range": 6,
+    "damage_multiplier": 1.3,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "DARK",
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "FORGETFULNESS",
+            25,
+            "ALL"
+        ]
+    ]
+}

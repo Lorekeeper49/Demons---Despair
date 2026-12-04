@@ -1,0 +1,15 @@
+{
+    "name": "Pack Howl",
+    "description": "A howl that rallies the pack around.",
+    "can_equip": [
+        "Skinwalker"
+    ],
+    "cost": 4,
+    "area": "user",
+    "radius": 3,
+    "damage_multiplier": 0.0,
+    "heal_multiplier": 1.0,
+    "available_elements": [
+        "PSYCHIC"
+    ]
+}

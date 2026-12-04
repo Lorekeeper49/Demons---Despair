@@ -1,0 +1,16 @@
+{
+    "name": "Nova Flare",
+    "description": "The Origin's light bursts out in every direction.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 5,
+    "area": "user",
+    "radius": 2,
+    "damage_multiplier": 1.5,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "LIGHT",
+        "FIRE"
+    ]
+}

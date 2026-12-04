@@ -13,6 +13,10 @@ battle_screen: tuple | None = None    # the battle screen on show: (an element t
 cpu_loop: asyncio.Task | None = None  # the one loop playing CPU turns (desktop/pages/battle.py), if running
 cpu_loop_client = None                # the client that loop rolls any dice dialogs on
 cpu_stalled: bool = False             # the CPUs couldn't hurt each other, so control was handed back
+# The battle screen's Action panel choice, kept across redraws (the screen redraws after anything
+# happens): user, action, targets, elements, center (an area Action's aimed tile), aiming (the next map
+# click aims it). None = nothing picked yet. See desktop/pages/battle.py's _action_panel.
+action_pick: dict | None = None
 
 
 @dataclass

@@ -1,0 +1,22 @@
+{
+    "name": "Wire Trap",
+    "description": "Live wires spring up all around.",
+    "can_equip": [
+        "Puppeteer"
+    ],
+    "cost": 4,
+    "area": "user",
+    "radius": 1.5,
+    "damage_multiplier": 1.3,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "ELECTRIC"
+    ],
+    "inflict_ailments": [
+        [
+            "PARALYSIS",
+            25,
+            "ALL"
+        ]
+    ]
+}

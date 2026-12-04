@@ -147,8 +147,8 @@ Most are criminals, some are good chaos controllers.""",
         "Demon", "Demons", DEFAULT_MAX_ELEMENTS, cpu_only=True, exclusive_actions=True, uses_demon_types=True,
         summary="PLACEHOLDER. Demons are only ever CPU enemies or CPU allies. Each is one of the demon "
                 "types (the demons/ folder), which gives it exactly two attacks: a light one that uses one "
-                "attack and a strong one that uses two. They use Actions of their own, which no other "
-                "species can learn.",
+                "attack and a strong one that uses two, plus its size, stats, skills, elements and Actions "
+                "(Demon-only ones, which no other species can learn). Demons don't level up.",
     ),
 )}
 

@@ -1,0 +1,24 @@
+{
+    "name": "Gravity Well",
+    "description": "Everything near a point is pulled down hard.",
+    "can_equip": [
+        "Origin"
+    ],
+    "cost": 6,
+    "area": "target",
+    "radius": 2,
+    "range": 7,
+    "damage_multiplier": 1.4,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "GROUND",
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "PRONE",
+            30,
+            "ALL"
+        ]
+    ]
+}

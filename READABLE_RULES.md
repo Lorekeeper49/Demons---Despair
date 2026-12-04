@@ -175,6 +175,8 @@ If you target an ally instead of an enemy, the same roll heals them instead:
 
 > `Healing = Form Heal Multiplier × (Battle Support × (d100 Result / 100))`
 
+A negative heal multiplier hurts the ally instead, and a negative damage multiplier heals an enemy (see "Negative Multipliers" in section 7).
+
 ---
 
 ## 6. Action Points & Action Meter
@@ -203,12 +205,14 @@ Actions are powerful techniques beyond a basic attack. Each Action has:
 | **Targets**                  | How many enemies/allies you can choose.                                          |
 | **Range**                    | How far it reaches.                                                              |
 | **Available Elements**       | Which elements its hits can have. Every Action has at least one, and **never Basic**. |
-| **Ailments**                 | Optional status effects (chance to apply, per hit).                              |
+| **Ailments**                 | Optional status effects (chance to apply, per hit). See "Ailment Rolls" below. |
 | **Cures**                    | Optional ailments it removes. They come off a target if at least one hit lands on that target; a complete miss cures nothing. |
 | **Forced Movement**          | May push the user or target in a direction (see below).                          |
 | **Needs Form**               | Optional: the form you have to be in to use it (see "Forms" below).              |
 | **Ends In Form**             | Optional: the form you're in once it's done (see "Forms" below).                 |
 | **Species**                  | Which species can learn it. There are at least 25 for every species.             |
+| **Area**                     | Optional: hits everyone in a circle around you, or around a spot you aim at (see "Area Actions" below). |
+| **Radius**                   | For an area Action: how many meters (tiles) the circle reaches.                  |
 
 ### Elements on Actions
 
@@ -234,9 +238,31 @@ Each hit of a multi-hit Action is resolved separately:
 - Each hit can miss or crit independently.
 - **Exception:** If a hit misses, the target **does not** get a counter-attack. Only basic attacks provoke counters.
 
+**Ailment Rolls:** When a hit lands and that hit can cause an ailment, roll **another d100** just for the ailment. If it's at or under the ailment's chance, the ailment sticks. This roll is never bumped up to 50 like the damage d100 is, so a 30% chance really is 30%.
+
 **Targeting Multiple Enemies:** If an Action has `hits: 3` and `targets: 2`, you roll 3 hits against *each* target—6 total resolutions.
 
 > **Using an Action ends your turn immediately**, even if you have attacks left. You can use an Action after making basic attacks, as long as you still have at least 1 attack remaining in your limit.
+
+### Area Actions
+
+Some Actions don't pick their targets: they hit **everyone in a circle**.
+
+- **Around you:** the circle is centred on you. A big creature's circle starts from the edge of its body.
+- **Around a spot:** you aim at a tile within the Action's range, and the circle is centred there.
+- The **radius** is how many meters (tiles) the circle reaches. A tile is in it if its centre is.
+- **Everyone** with any part of their body in the circle is caught, **except you**, however high they're flying. Your allies get the Action's healing; enemies take its damage. Its ailments, cures and pushes hit everyone caught, allies too, so watch where you aim.
+- Every caught target takes all of the Action's hits, each rolled as usual.
+- You can't use it if the circle would catch nobody. If you're Taunted, the circle has to catch whoever taunted you.
+- **In Strategy mode** there's no map, so you pick targets instead: up to the radius rounded down (at least 1). You can pick allies, but never yourself.
+
+### Negative Multipliers
+
+A damage or heal multiplier can be **negative**, which turns it around:
+
+- **Negative heal on an ally hurts them.** It's worked out like healing, but dealt as damage: their affinities and Defense apply.
+- **Negative damage on an enemy heals them.** It's worked out like damage, but given as healing: no affinities, no Defense.
+- The hit still has to land first.
 
 ---
 
@@ -350,6 +376,6 @@ There are no classes — what a character can do comes from their **primary spec
 - **Origin** — has one attack (range 10; it looks different with each element you imbue) that works in any traversal form. **Traversal** forms are for moving around the map, not for fighting: you're in at most one at a time and can change once per turn, for free. A **runner** moves faster; a **flyer** isn't slowed or hurt by difficult or dangerous ground and can fly over void; a **digger** passes under other characters and dangerous ground; a **swimmer** swims and breathes underwater; a **light** form is a constant source of light. When your turn ends, you take on the strengths and weaknesses of the traversal form you're in.
 - **Puppeteer** — fights with weapons or bare hands, but mainly: spend a **full action** (ends your turn) and action points (the cost depends on the target) to take over an opponent's next turn — but first you must succeed a **Charisma roll** (d20 + your Charisma bonus) of at least that target's **puppet difficulty**. The cost and your turn are spent even if you fail. You play that turn, rolling for them: they act for **your** side that turn. Some things can't be controlled.
 - **Skinwalker** — fights bare-handed in their own body. Killing an animal or mythical creature gives you its shapeshift form, one per species (some species, like the game's own peoples, never give one). In battle you can turn into any form you have, or back, once per turn, for free: you get that creature's attacks, speed, way of moving and size at once, and its strengths and weaknesses when your turn ends. A bigger body needs room around you.
-- **Demon** — only ever played by the computer (as an enemy or an ally), never by a player or the DM. Every demon is one **type** of demon, which gives it just two attacks: a **light** one that uses one attack (normal damage and support, from range) and a **strong** one that uses two attacks (2.5× damage, half support, up close). Each type of demon can change those. Demons have their own Actions, which no one else can learn — and they can't learn anyone else's.
+- **Demon** — only ever played by the computer (as an enemy or an ally), never by a player or the DM. Every demon is one **type** of demon, which gives it just two attacks: a **light** one that uses one attack (normal damage and support, from range) and a **strong** one that uses two attacks (2.5× damage, half support, up close). Each type of demon can change those, and each type has its own size on the map (how many tiles across and long, and how tall). Demons have their own Actions, which no one else can learn — and they can't learn anyone else's. A demon doesn't pick its Actions either: each type of demon has its own list, and every demon of that type has exactly those. The same goes for its stats, skills and elements: they're its type's, and demons never level up.
 
 ---

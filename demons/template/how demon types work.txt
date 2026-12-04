@@ -1,0 +1,72 @@
+HOW DEMON TYPES WORK
+====================
+
+Each demon type is one .json file directly in the demons/ folder (not in this template/ folder, which
+the game never loads). To make a new type, copy template.json into demons/, rename the copy (e.g.
+juggernaut.json) and change what's in it. Every demon of a type is exactly what its file says:
+its attacks, size, stats, skills, elements and Actions. Editing a file changes every demon of
+that type the next time the app starts, including ones already saved. The rest of a demon's sheet
+is its own: its name, background, appearance, picture, credits, CPU level and current health.
+
+You can leave any field out except "name", "light" and "strong". A left-out field gets the value
+shown in the right-hand column. If a file has a mistake, the app won't start, and the error names the
+file.
+
+FIELD                 WHAT IT IS                                                 IF LEFT OUT
+-----                 ----------                                                 -----------
+name                  The type's name. Must not match another type's.            (required)
+description           Shown on the sheet and in the creator.                     ""
+size                  {"x": tiles across, "y": tiles long, "z": meters tall},    1 x 1 x 1
+                      or a single number N for N x N x N. "y" points the way
+                      the demon faces.
+
+stats                 The six battle stats: health (its max health, at least     20 / 10 / 0 /
+                      1), strength, defense, speed (decimals allowed),           6.0 / 10 / 10
+                      technique, support. Leave one out and it gets its default.
+ability_scores        vigor, dexterity, constitution, intelligence, wisdom,      10 each
+                      charisma.
+skills                Skill -> rank (0 untrained, 1 proficient, 2 expertise,     0 each
+                      ...). The skills are the 18 in the template ("Arcana" is
+                      also accepted for "Ethereal").
+
+ability scores and skill don't need to exist, they're just there so the game doesn't break
+
+proficiency_bonus     What each skill rank adds to a skill bonus.                2
+initiative_bonus      Added to its initiative rolls.                             0
+attack_limit          Attacks per turn. The strong attack uses 2, so with 1 it   1
+                      can never use its strong attack.
+known_elements        Elements it can imbue attacks with: FIRE, ICE, WATER,      none
+                      ELECTRIC, WIND, GROUND, LIGHT, DARK, PSYCHIC. A Demon can
+                      know at most 3.
+element_affinities    Element -> how it takes a hit of that element: normal,     all normal
+                      weak, resist, immune, absorb or reflect. These can include
+                      BASIC.
+control_cost          Action points a Puppeteer pays to take over its turn, or   3
+                      null if it can't be taken over.
+puppet_difficulty     The Charisma roll a Puppeteer has to meet.                 10
+
+light                 Its light attack, which uses 1 attack. Fields:             range 10, x1 damage,
+                      name, description, range, bonus, damage_multiplier,        x1 support
+                      heal_multiplier (support), cost (attacks used),
+                      element (null, or one element it always hits with),
+                      melee_damage_multiplier (extra damage within 1 tile).
+strong                Its strong attack, which uses 2 attacks. Same fields.      range 1, x2.5 damage,
+                                                                                 x0.5 support
+                      If an attack has no name, it's "<type> Light Attack" or "<type> Strong Attack".
+                      Attack names must differ from every other type's.
+
+actions               The Actions every demon of this type has. Each entry is    none
+                      one of:
+                        "Hellfire Lash"           an Action from actions/, by name
+                        "frozen_hell.json"        an Action from actions/, by file
+                                                  ("actions/frozen_hell.json" works too)
+                        { ...an Action... }       an Action written out right here,
+                                                  which only this type has
+                      Shared ones must be Demon Actions (their can_equip names
+                      "Demon"). A written-out one needs at least name,
+                      description, cost and available_elements; the rest are
+                      the Action fields shown in the template (see
+                      BATTLE_RULES.md's "Actions" for what each does). Its name
+                      can't be one already in actions/ or another type's.
+
+Demons don't level up, so there's no exp anywhere in the file.

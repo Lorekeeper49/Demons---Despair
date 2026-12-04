@@ -1,0 +1,23 @@
+{
+    "name": "Firebomb",
+    "description": "A lit flask, thrown into a crowd.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 5,
+    "area": "target",
+    "radius": 2,
+    "range": 6,
+    "damage_multiplier": 1.3,
+    "heal_multiplier": 0.0,
+    "available_elements": [
+        "FIRE"
+    ],
+    "inflict_ailments": [
+        [
+            "BURN",
+            30,
+            "ALL"
+        ]
+    ]
+}

@@ -1,0 +1,42 @@
+{
+    "name": "Template Action",
+    "description": "What this Action does. Shown on the sheet and in battle.",
+    "can_equip": [
+        "Human"
+    ],
+    "cost": 4,
+    "attacks": 1,
+    "hits": 2,
+    "targets": 1,
+    "range": 1,
+    "damage_multiplier": 1.2,
+    "heal_multiplier": 1.0,
+    "available_elements": [
+        "FIRE",
+        "ICE"
+    ],
+    "inflict_ailments": [
+        [
+            "BURN",
+            75,
+            "ALL"
+        ],
+        [
+            "FROZEN",
+            60,
+            [
+                1
+            ]
+        ]
+    ],
+    "cure_ailments": [],
+    "self_move": null,
+    "target_move": [
+        1,
+        "back"
+    ],
+    "requires_form": null,
+    "end_form": null,
+    "area": null,
+    "radius": null
+}
