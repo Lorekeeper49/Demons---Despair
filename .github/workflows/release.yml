@@ -2,9 +2,9 @@ name: Release
 
 # Push a tag like "v1.2.0" to trigger a release build. This builds a desktop
 # install archive for Windows, macOS, and Linux (PyInstaller, mirroring
-# "build distributions.bat"'s Desktop step), attempts an Android APK build IF
-# buildozer.spec exists yet (it doesn't as of writing -- see CLAUDE.md's
-# pending tasks -- so that job is a no-op until it does), and then commits
+# "build distributions.bat"'s Desktop step, game data included and checked),
+# builds the Android APK from buildozer.spec (the Kivy app in src/mobile/; it
+# may fail without blocking the desktop release), and then commits
 # everything into releases/<tag>/ on main, alongside an auto-generated
 # notes.md built from the commit log since the previous tag.
 #
@@ -60,7 +60,13 @@ jobs:
         run: >
           pyinstaller --noconfirm --name "Demons & Despair" --windowed
           --add-data "src/assets;assets"
-          --collect-all nicegui --collect-all pywebview
+          --add-data "actions;actions"
+          --add-data "demons;demons"
+          --add-data "forms;forms"
+          --add-data "shapeshifts;shapeshifts"
+          --add-data "species;species"
+          --add-data "translations.json;."
+          --collect-all nicegui --collect-all webview
           src/desktop/main.py
 
       - name: Build with PyInstaller (macOS/Linux)
@@ -68,8 +74,34 @@ jobs:
         run: >
           pyinstaller --noconfirm --name "Demons & Despair" --windowed
           --add-data "src/assets:assets"
-          --collect-all nicegui --collect-all pywebview
+          --add-data "actions:actions"
+          --add-data "demons:demons"
+          --add-data "forms:forms"
+          --add-data "shapeshifts:shapeshifts"
+          --add-data "species:species"
+          --add-data "translations.json:."
+          --collect-all nicegui --collect-all webview
           src/desktop/main.py
+
+      # The game data (actions/, demons/, forms/, shapeshifts/, species/, translations.json) has to be in the
+      # build: the built app loads it and exits 1 if anything is missing (core/selfcheck.py).
+      - name: Check the build has its game data (Windows)
+        if: matrix.platform == 'windows'
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "dist/Demons & Despair/Demons & Despair.exe" -ArgumentList "--self-check" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "the build is missing its game data (exit $($p.ExitCode))" }
+
+      - name: Check the build has its game data (macOS/Linux)
+        if: matrix.platform != 'windows'
+        shell: bash
+        run: |
+          set -e
+          if [ -d "dist/Demons & Despair.app" ]; then
+            "dist/Demons & Despair.app/Contents/MacOS/Demons & Despair" --self-check
+          else
+            "dist/Demons & Despair/Demons & Despair" --self-check
+          fi
 
       - name: Zip build output (Windows)
         if: matrix.platform == 'windows'
@@ -120,15 +152,42 @@ jobs:
         with:
           python-version: "3.11"
 
+      - uses: actions/setup-java@v4
+        if: steps.check.outputs.ready == 'true'
+        with:
+          distribution: temurin
+          java-version: "17"
+
       - name: Install buildozer
         if: steps.check.outputs.ready == 'true'
         run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git zip unzip autoconf automake libtool pkg-config \
+            zlib1g-dev libncurses-dev cmake libffi-dev libssl-dev
           python -m pip install --upgrade pip
           pip install buildozer cython
 
       - name: Build APK
         if: steps.check.outputs.ready == 'true'
         run: buildozer -v android debug
+
+      # The game data (actions/, demons/, forms/, shapeshifts/, species/, translations.json -- core/paths.py's
+      # DATA_FOLDERS and DATA_FILES) has to be inside the APK: python-for-android packs the app into
+      # assets/private.tar, so look there for every one of them.
+      - name: Check the game data is in the APK
+        if: steps.check.outputs.ready == 'true'
+        run: |
+          apk=$(ls bin/*.apk | head -n 1)
+          unzip -p "$apk" assets/private.tar | tar -t > apk-contents.txt
+          missing=0
+          for folder in actions demons forms shapeshifts species; do
+            count=$(grep -cE "^(\./)?$folder/.+\.(json|md)$" apk-contents.txt || true)
+            echo "$folder: $count file(s)"
+            [ "$count" -gt 0 ] || { echo "::error::$folder/ is missing from the APK"; missing=1; }
+          done
+          grep -qE "^(\./)?translations\.json$" apk-contents.txt || { echo "::error::translations.json is missing from the APK"; missing=1; }
+          grep -qE "^(\./)?main\.py[c]?$" apk-contents.txt || { echo "::error::main.py is missing from the APK"; missing=1; }
+          exit $missing
 
       - name: Collect and rename APK
         if: steps.check.outputs.ready == 'true'

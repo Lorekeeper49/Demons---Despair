@@ -1,0 +1,16 @@
+{
+    "name": "Wraith",
+    "description": "PLACEHOLDER. A spirit: both of its attacks reach, and it heals its side well.",
+    "light": {
+        "name": "Soul Siphon",
+        "description": "PLACEHOLDER. Draws on the life of a target.",
+        "heal_multiplier": 1.5
+    },
+    "strong": {
+        "name": "Death Knell",
+        "description": "PLACEHOLDER. A toll that carries.",
+        "range": 5,
+        "damage_multiplier": 2.0,
+        "heal_multiplier": 0.75
+    }
+}

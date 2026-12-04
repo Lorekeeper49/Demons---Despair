@@ -1,0 +1,14 @@
+{
+    "name": "Hellfire Lash",
+    "description": "A whip of hellfire.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 2,
+    "range": 4,
+    "damage_multiplier": 1.3,
+    "available_elements": [
+        "FIRE",
+        "DARK"
+    ]
+}

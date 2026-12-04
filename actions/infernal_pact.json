@@ -1,0 +1,22 @@
+{
+    "name": "Infernal Pact",
+    "description": "Seals a pact with up to three allies: they heal and rage.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 5,
+    "targets": 3,
+    "range": 5,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 1.2,
+    "available_elements": [
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "ENRAGED",
+            100,
+            "ALL"
+        ]
+    ]
+}

@@ -9,6 +9,7 @@ import copy
 
 from core.actions import ACTION_POOL, Action
 from core.attack_forms import available_forms, form_from_dict, form_from_pool, innate_forms, is_innate_for
+from core.demons import DEFAULT_DEMON_TYPE, DemonType, find_demon_type
 from core.constants import ABILITY_SCORES, ALL_SKILLS, BATTLE_STATS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.items import Item
 from core.soul_attachments import SoulAttachment
@@ -84,6 +85,7 @@ def _base_state_defaults() -> dict:
         "ailments": [], "stat_modifiers": [], "discovered_elements": set(), "taunted_by": None,
         "secondary_species": None, "shapeshift_forms": [], "control_cost": DEFAULT_CONTROL_COST, "puppet_difficulty": DEFAULT_PUPPET_DIFFICULTY, "traversal_form": None, "shapeshift": None,
         "active_element": None, "affinity_form": None, "controlled_by": None,
+        "demon_type": None,
     }
 
 
@@ -182,6 +184,7 @@ class DemonCharacter:
         traversal_form: str = None,             # name of the known TRAVERSAL form the character is in, if any
         shapeshift_forms: list = None,          # Skinwalkers only: forms gained from kills
         shapeshift: str = None,                 # Skinwalkers only: the one of those it's in, if any
+        demon_type: str = None,                 # Demons only: its core.demons type (default DEFAULT_DEMON_TYPE)
         puppet_difficulty: int = DEFAULT_PUPPET_DIFFICULTY,  # the Charisma roll a Puppeteer must meet to take this over
         control_cost: int | None = DEFAULT_CONTROL_COST,  # AP for a Puppeteer to take this over; None = can't be
         # presentation / identity
@@ -253,6 +256,10 @@ class DemonCharacter:
                 forms.append(key)
         _set("shapeshift_forms", forms)
         _set("shapeshift", canonical_shapeshift(shapeshift) if shapeshift else None)
+        if primary_species and primary_species.uses_demon_types and not demon_type:
+            demon_type = DEFAULT_DEMON_TYPE
+        known_type = find_demon_type(demon_type)
+        _set("demon_type", known_type.name if known_type else demon_type)  # an unknown one is refused below
 
         # Battle-transient state — reset by core.battle.Battle at the start of each battle,
         # never exported (see to_dict).
@@ -353,6 +360,9 @@ class DemonCharacter:
         state["shapeshift_forms"] = shapes
         if state["shapeshift"] is not None:
             state["shapeshift"] = canonical_shapeshift(state["shapeshift"]) or state["shapeshift"]
+        if state["demon_type"] is not None:  # a type that's gone from demons/ is kept, unusable but not lost
+            known_type = find_demon_type(state["demon_type"])
+            state["demon_type"] = known_type.name if known_type else state["demon_type"]
         state["health"] = max(0, min(state["health"], state["max_health"]))
         # Used to be stored fields; now derived (see the `ally` and `evasion_class` properties).
         state.pop("ally", None)
@@ -384,6 +394,7 @@ class DemonCharacter:
             "shapeshift_forms": list(self.shapeshift_forms), "control_cost": self.control_cost,
             "puppet_difficulty": self.puppet_difficulty,
             "traversal_form": self.traversal_form, "shapeshift": self.shapeshift,
+            "demon_type": self.demon_type,
         }
         for stat in ABILITY_SCORES + BATTLE_STATS:
             if stat != "health":
@@ -420,12 +431,18 @@ class DemonCharacter:
         species = self.species_data
         return species.max_forms(self.strength) if species and species.max_forms else None
 
+    def _names_species(self, can_equip: list[str]) -> bool:
+        """Whether `can_equip` names this character's species itself (an empty list names no one)."""
+        return bool(can_equip) and can_equip_matches(can_equip, [self.species])
+
     def _check_species_rules(self) -> None:
         """Raise ValueError if this character breaks its species' rules. Only run on creation:
         an existing save is never rejected for them."""
         if self.secondary_species and self.secondary_species.lower() == self.species.lower():
             raise ValueError("the secondary species must differ from the primary species")
         species = self.species_data
+        if self.demon_type is not None and not (species and species.uses_demon_types):
+            raise ValueError("only a Demon has a demon type")
         if species is None:
             return
         if species.requires_secondary and not self.secondary_species:
@@ -446,6 +463,18 @@ class DemonCharacter:
             raise ValueError(f"{self.shapeshift!r} isn't one of this character's shapeshift forms")
         if self.shapeshift_forms and not species.collects_shapeshifts:
             raise ValueError(f"only a Skinwalker can have shapeshift forms, not a {species.name}")
+        if species.cpu_only and not self.is_cpu:
+            raise ValueError(f"a {species.name} can only be a CPU enemy or a CPU ally")
+        if species.uses_demon_types:
+            if self.current_demon_type is None:
+                raise ValueError(f"there's no demon type called {self.demon_type!r}")
+            if self.known_forms:
+                raise ValueError(f"a {species.name}'s only attacks are its demon type's: it can't know "
+                                 f"{', '.join(f.name for f in self.known_forms)}")
+        if species.exclusive_actions:
+            bad = [a.name for a in self.actions if not self._names_species(a.can_equip)]
+            if bad:
+                raise ValueError(f"a {species.name} can only use {species.name} Actions, not {', '.join(bad)}")
 
     def set_known_elements(self, elements) -> None:
         """Replace the elements this character knows, within what its species allows."""
@@ -482,7 +511,11 @@ class DemonCharacter:
             self.traversal_form = None  # can't stay in a form it no longer has
 
     def equippable_actions(self) -> dict[str, Action]:
-        """The ACTION_POOL Actions this character's species can equip (an empty can_equip = anyone)."""
+        """The ACTION_POOL Actions this character's species can equip (an empty can_equip = anyone,
+        except a species with `exclusive_actions` — a Demon — which only gets the ones naming it)."""
+        species = self.species_data
+        if species and species.exclusive_actions:
+            return {name: action for name, action in ACTION_POOL.items() if self._names_species(action.can_equip)}
         return {name: action for name, action in ACTION_POOL.items()
                 if can_equip_matches(action.can_equip, [self.species])}
 
@@ -503,12 +536,32 @@ class DemonCharacter:
 
     @property
     def attack_forms(self) -> list:
-        """What it can attack with right now: a Skinwalker in a shapeshift has that creature's attacks
-        instead of its own; otherwise the known forms, except TRAVERSAL ones."""
+        """What it can attack with right now: a Demon has its demon type's light and strong attacks; a
+        Skinwalker in a shapeshift has that creature's attacks instead of its own; otherwise the known
+        forms, except TRAVERSAL ones."""
+        demon = self.current_demon_type
+        if demon is not None:
+            return demon.forms
         current = self.current_shapeshift
         if current is not None:
             return list(current.attacks)
         return [f for f in self.known_forms if not f.is_traversal]
+
+    @property
+    def current_demon_type(self) -> DemonType | None:
+        """A Demon's type (core.demons.DEMON_TYPES); None for anyone else, or a type that's gone from
+        the demons/ folder."""
+        return find_demon_type(self.demon_type) if self.demon_type else None
+
+    def set_demon_type(self, name: str) -> None:
+        """Make a Demon another demon type (which changes its two attacks)."""
+        species = self.species_data
+        if not (species and species.uses_demon_types):
+            raise ValueError("only a Demon has a demon type")
+        demon = find_demon_type(name)
+        if demon is None:
+            raise ValueError(f"there's no demon type called {name!r}")
+        self.demon_type = demon.name
 
     @property
     def current_shapeshift(self) -> Shapeshift | None:

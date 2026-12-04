@@ -5,8 +5,9 @@ nothing is copied into the project. See core.music_song for the song format.
 """
 import json
 from pathlib import Path
+from core.paths import user_path
 
-_LIBRARY_FILE = Path(__file__).parent.parent.parent / "music_library.json"
+_LIBRARY_FILE = user_path("music_library.json")
 
 _library: list[dict] = []  # [{"title": str, "json_path": str}, ...]
 

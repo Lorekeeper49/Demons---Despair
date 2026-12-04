@@ -1,0 +1,22 @@
+{
+    "name": "Horn Charge",
+    "description": "Charges horns-first and throws the foe back.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 4,
+    "attacks": 2,
+    "damage_multiplier": 2.2,
+    "available_elements": [
+        "GROUND",
+        "DARK"
+    ],
+    "self_move": [
+        3,
+        "forward"
+    ],
+    "target_move": [
+        2,
+        "back"
+    ]
+}

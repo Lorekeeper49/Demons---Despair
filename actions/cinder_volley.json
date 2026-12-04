@@ -1,0 +1,21 @@
+{
+    "name": "Cinder Volley",
+    "description": "Four cinders at one foe.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 5,
+    "hits": 4,
+    "range": 6,
+    "damage_multiplier": 0.6,
+    "available_elements": [
+        "FIRE"
+    ],
+    "inflict_ailments": [
+        [
+            "BURN",
+            20,
+            "ALL"
+        ]
+    ]
+}

@@ -14,7 +14,8 @@ This README covers what the *interface* — the app itself — lets you do.
 A single-page [NiceGUI](https://nicegui.io/) app (Python, running in a real browser engine
 under the hood), which can run either as a native desktop window (via `pywebview`) or as an
 ordinary web app served over HTTP. There's also a small separate FastAPI/WebSocket server
-for the multiplayer chat/session features. See **Running it** below.
+for the multiplayer chat/session features, and a phone app (Android/iOS) built with
+[Kivy](https://kivy.org/) that shares the same game engine. See **Running it** below.
 
 ## What you can do
 
@@ -44,9 +45,11 @@ for the multiplayer chat/session features. See **Running it** below.
     tap-to-toggle picker for which elements the character can imbue attacks with.
   - *Locker* — carried items.
   - *Species* — there are no classes: a character's **primary species** determines what it
-    can do and a **secondary species** is optional lineage. Six species are built in
-    (Human, Dragonborn, Necrowitch, Origin, Puppeteer, Skinwalker — lore in `species/`);
-    anything else is a plain creature with no special rules.
+    can do and a **secondary species** is optional lineage. Seven species are built in
+    (Human, Dragonborn, Necrowitch, Origin, Puppeteer, Skinwalker — lore in `species/` — and
+    **Demon**, which only the computer plays); anything else is a plain creature with no special
+    rules. A demon is one **type** of demon (`demons/`), which gives it its only two attacks — a
+    light one and a strong one that uses two attacks — and it has Actions no one else can learn.
   - The DM can individually **lock** any tab of a player character's sheet from the DM
     Operator screen; a player can't open a locked tab and can't unlock it themselves.
 
@@ -109,23 +112,39 @@ for the multiplayer chat/session features. See **Running it** below.
   (English and Japanese, currently), saved between sessions.
 - **A single dark, in-theme visual style** across the whole app.
 
+### On a phone
+
+The phone app (`src/mobile/`, Kivy) runs the same engine and rules as the desktop app, laid out
+for a touch screen:
+
+- **Character roster** and **character sheets** — every tab (tabs the DM has locked stay locked),
+  with the same pickers for weapons/forms, traversal form, known elements, shapeshifts (searchable)
+  and Actions.
+- **Battles and test battles** — Tactics on a tappable map (paint the terrain when setting up; tap
+  Move, then a highlighted tile) or Strategy; attacks, Actions with per-hit elements and several
+  targets, items, traversal forms, shapeshifts, taking control, sprinting and flying, guarding;
+  CPU turns play out step by step, and every person's roll comes up in a roulette popup you can
+  answer with a physical die.
+- Characters are kept in the phone's own storage for the app.
+
 ## What's not built yet
 
-- **Mobile app** — a Kivy-based mobile client is planned but hasn't been started, will start after desktop playtesting has been completed
-  (`src/mobile/` is an empty stub).
+- **The rest of the phone app** — it has the roster, sheets and battles; the DM Operator, the
+  character creator, Tables and music are desktop-only for now. Characters can't yet be moved
+  between a phone and a computer from inside the app.
 - See [`CLAUDE.md`](CLAUDE.md)'s "Pending tasks" for the full up-to-date list.
 
 ## Downloading a release
 
-Prebuilt install archives for Windows, macOS, and Linux (and eventually Android) are
+Prebuilt install archives for Windows, macOS, and Linux (and an Android APK) are
 published under [`releases/`](releases/) — one subfolder per version, each with its own
 `notes.md` and the archives for that version. Every push of a `vX.Y.Z` git tag builds and
 publishes a new one automatically via `.github/workflows/release.yml`.
 
 ## Running it
 
-Requires Python 3.10+. Install the dependencies listed in `pyproject.toml` (e.g.
-`pip install .`), then:
+Requires Python 3.10+. Install the dependencies listed in `pyproject.toml` with
+`pip install .` (this installs only the dependencies — the app runs from this folder), then:
 
 ```bash
 python src/desktop/main.py
@@ -142,7 +161,30 @@ python src/desktop/main.py --web
 pickers for importing characters, manuscripts, or videos — only work in the desktop build.
 
 On Windows, `run_desktop.bat` does the native launch for you, and `build distributions.bat`
-walks through packaging a desktop build (via PyInstaller) or a web build for deployment.
+walks through packaging a desktop build (via PyInstaller), an Android build or a web build.
+
+Every build carries the game data (`actions/`, `demons/`, `forms/`, `shapeshifts/`, `species/`
+and `translations.json`) along with the code. A desktop build checks it has all of it with
+`"Demons and Despair.exe" --self-check` (`build distributions.bat` and the release workflow run
+this after every build; it exits 1 and says what's missing if anything is). The release
+workflow checks the Android package the same way.
+
+### The phone app
+
+Kivy needs Python 3.11 for now (it isn't out for 3.14/3.15 yet). Try it on a computer in a
+phone-sized window:
+
+```bash
+py -3.11 -m pip install kivy
+py -3.11 src/mobile/main.py
+```
+
+On a computer it uses the same `characters.pkl` as the desktop app. Builds:
+
+- **Android** — `buildozer.spec` at the project root. Pushing a `vX.Y.Z` tag builds the APK on
+  GitHub; locally, Buildozer needs Linux (on Windows, WSL: option 2 of `build distributions.bat`).
+- **iOS** — on a Mac with [kivy-ios](https://github.com/kivy/kivy-ios):
+  `toolchain build python3 kivy`, then `toolchain create DemonsAndDespair .` in the project root.
 
 ### Multiplayer server
 
@@ -153,6 +195,16 @@ server in `src/server/`. Run it locally with:
 pip install -r requirements-server.txt
 python src/server/main.py
 ```
+
+### Tests
+
+```bash
+python -m unittest discover -s tests -t .
+py -3.11 -m unittest tests.test_mobile
+```
+
+The first runs everything except the phone app, which is skipped without Kivy; the second plays
+through the phone app in a real window (it never touches your saved characters).
 
 `render.yaml` describes deploying both the server and a web build of the app to
 [Render](https://render.com/).

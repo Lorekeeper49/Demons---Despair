@@ -1,0 +1,78 @@
+"""Game things described in a line of plain text — shared by the desktop and mobile apps (no UI)."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from core.actions import Action
+
+
+def traversal_effects(form) -> str:
+    """What a traversal form does, in a few words: "+3 speed", "flies"..."""
+    effects = []
+    if form.speed_bonus:
+        effects.append(f"{form.speed_bonus:+d} speed")
+    if form.movement == "fly":
+        effects.append("flies over terrain and void")
+    elif form.movement == "burrow":
+        effects.append("burrows under characters and hazards")
+    if form.affinities:
+        effects.append(", ".join(f"{affinity} to {element}" for element, affinity in form.affinities.items()))
+    return "; ".join(effects) or "no effect on the map"
+
+
+def form_tooltip(form) -> str:
+    """One-line summary of a form for a chip's tooltip."""
+    if form.is_traversal:
+        return f"traversal form: {traversal_effects(form)}"
+    summary = f"range {form.range}, +{form.bonus}, x{form.damage_multiplier}"
+    if form.element:
+        summary += f", always {form.element}"
+    if form.melee_damage_multiplier != 1:
+        summary += f", x{form.melee_damage_multiplier} up close"
+    return summary
+
+
+def demon_attack_text(form) -> str:
+    """One of a demon type's attacks: "Hellbolt (light, 1 attack): range 10, x1.0 damage, x1.0 support"."""
+    which = "light" if form.cost == 1 else "strong"
+    return (f"{form.name} ({which}, {form.cost} attack{'s' if form.cost != 1 else ''}): range {form.range}"
+            + (f", +{form.bonus}" if form.bonus else "")
+            + f", x{form.damage_multiplier} damage, x{form.heal_multiplier} support")
+
+
+def demon_type_summary(demon_type, sep: str = chr(10)) -> str:
+    """A demon type's two attacks, one per line (or joined by `sep`)."""
+    return sep.join(demon_attack_text(f) for f in demon_type.forms)
+
+
+def size_text(shape) -> str:
+    """ "2x3x1": tiles across, tiles long, meters tall."""
+    return "x".join(str(n) for n in shape.dimensions)
+
+
+def shapeshift_summary(shape) -> str:
+    """A shapeshift in a line: size, speed, movement and attacks."""
+    bits = [f"{shape.kind}", size_text(shape)]
+    if shape.speed_bonus:
+        bits.append(f"{shape.speed_bonus:+d} speed")
+    if shape.movement == "fly":
+        bits.append("flies")
+    elif shape.movement == "burrow":
+        bits.append("burrows")
+    bits.append("attacks: " + ", ".join(a.name + (f" ({a.element})" if a.element else "") for a in shape.attacks))
+    return "; ".join(bits)
+
+
+def action_badges(a: Action) -> list[str]:
+    return [
+        f"{a.hits} hit(s)", f"dmg ×{a.damage_multiplier}", f"heal ×{a.heal_multiplier}",
+        f"{a.cost} AP", f"{a.attacks} attack(s)", f"{a.targets} target(s)", f"range {a.range}",
+        *([f"elements: {', '.join(a.available_elements)}"] if a.available_elements else ["no element — can't be used"]),
+        *([f"needs {a.requires_form}"] if a.requires_form else []),
+        *([f"ends in {a.end_form}"] if a.end_form else []),
+        *([f"inflicts: {', '.join(x[0] for x in a.inflict_ailments)}"] if a.inflict_ailments else []),
+        *([f"cures: {', '.join(a.cure_ailments)}"] if a.cure_ailments else []),
+        *([f"pushes self {a.self_move[0]} {a.self_move[1]}"] if a.self_move else []),
+        *([f"pushes target {a.target_move[0]} {a.target_move[1]}"] if a.target_move else []),
+    ]

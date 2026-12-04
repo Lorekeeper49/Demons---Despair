@@ -1,0 +1,19 @@
+{
+    "name": "Unholy Mending",
+    "description": "Dark flesh knits an ally's wounds.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 3,
+    "range": 4,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 2.2,
+    "available_elements": [
+        "DARK"
+    ],
+    "cure_ailments": [
+        "BURN",
+        "POISON",
+        "GROWING_WEAKNESS"
+    ]
+}

@@ -15,12 +15,17 @@ from core.shapeshifts import SHAPESHIFT_POOL, canonical_shapeshift
 from core.species import UNSHAPESHIFTABLE_SPECIES
 import core.store as store
 
-SPECIES = ("Human", "Necrowitch", "Origin", "Dragonborn", "Skinwalker", "Puppeteer")
+SPECIES = ("Human", "Necrowitch", "Origin", "Dragonborn", "Skinwalker", "Puppeteer", "Demon")
 
 
 def of_species(cls, name, species, **kw):
-    """A character of that species (a Necrowitch is always cross-species, so it gets a secondary)."""
+    """A character of that species (a Necrowitch is always cross-species, so it gets a secondary; a
+    Demon is always CPU-controlled, so a person-played class becomes a CPU enemy, and it gets the two
+    attacks a turn its strong attack needs)."""
     secondary = {"secondary_species": "Human"} if species == "Necrowitch" else {}
+    if species == "Demon":
+        cls = cls if cls in (CPUEnemy, CPUAlly) else CPUEnemy
+        kw.setdefault("attack_limit", 2)
     return make(cls, name, species=species, known_forms=[], **secondary, **kw)
 
 

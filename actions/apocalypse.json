@@ -1,0 +1,17 @@
+{
+    "name": "Apocalypse",
+    "description": "Fire and dark on up to four foes at once.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 14,
+    "targets": 4,
+    "range": 8,
+    "attacks": 2,
+    "damage_multiplier": 2.5,
+    "available_elements": [
+        "FIRE",
+        "DARK",
+        "LIGHT"
+    ]
+}

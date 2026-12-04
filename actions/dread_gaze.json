@@ -1,0 +1,21 @@
+{
+    "name": "Dread Gaze",
+    "description": "A look that empties the mind.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 3,
+    "range": 5,
+    "damage_multiplier": 0.4,
+    "available_elements": [
+        "PSYCHIC",
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "FORGETFULNESS",
+            60,
+            "ALL"
+        ]
+    ]
+}

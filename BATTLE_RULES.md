@@ -76,7 +76,7 @@ auto-playing CPU turns after 200 in a row and hands control back.
 There are **no classes**. What a character can do is determined by its **primary species**
 (required). A character may also have a **secondary species** (cross-species children exist and
 are common) — it is lineage only: it never grants or removes an ability. A primary species that
-isn't one of the six below is just a plain creature (a wolf, a goblin) with no species rules. The
+isn't one of the seven below is just a plain creature (a wolf, a goblin) with no species rules. The
 lore for each species lives in `species/*.md`; the rules below live in code in `core/species.py`,
 as editable tables.
 
@@ -113,6 +113,7 @@ them is never rejected.
 | **Origin** | up to 3 (placeholder) | The Origin attack, always (innate), plus any of the traversal forms. |
 | **Puppeteer** | up to 3 (placeholder) | Any weapons; any number. |
 | **Skinwalker** | up to 3 (placeholder) | Bare Hands, always (innate); in a shapeshift, that creature's attacks instead. |
+| **Demon** | up to 3 (placeholder) | Only its demon type's two: a light one (1 attack) and a strong one (2 attacks). CPU only. |
 
 **Weapons** (`forms/weapons/`) are medieval weapon types, nothing with gunpowder, and whips are
 chain. `Bare Hands` is one of them, so it's for Humans, Necrowitches and Puppeteers like any other
@@ -199,7 +200,7 @@ dice and makes its choices, even if it's CPU-controlled. Then control ends. Also
 push brings something to 0 HP and that thing's species is a creature in `SHAPESHIFT_POOL` (by name or
 alias, any case: "Grizzly" counts as "Brown Bear"), the Skinwalker gains that form. It can hold only
 one form per species — a repeat does nothing and the first one stays. The species in
-`core.species.UNSHAPESHIFTABLE_SPECIES` never give a form (it starts with the game's own six species;
+`core.species.UNSHAPESHIFTABLE_SPECIES` never give a form (it starts with the game's own seven species;
 add any in-universe species that shouldn't). Forms can also be added or removed by hand on the
 character sheet, for a kill made outside a battle.
 
@@ -223,6 +224,35 @@ on, and if there's nowhere, the switch is refused (`no_room`; Strategy has no ma
 switch that would make it fall with nowhere to land is refused too (see "Bodies, height and
 flight"). The shape it's in is its saved `shapeshift`, carried on after the battle like an Origin's
 traversal form.
+
+**Demons** are only ever **CPU enemies or CPU allies** (`Species.cpu_only`): creating one as a
+player character, DM ally or DM-controlled enemy is refused. Each demon is one **demon type**
+(`DemonCharacter.demon_type`, a name; `set_demon_type` changes it; a new Demon with none named is a
+`Lesser Demon`). Its type gives it its **only two attack forms** — it learns no others, and
+`known_forms` stays empty:
+
+| Attack | Uses | Damage | Support (healing) | Range |
+|---|---|---|---|---|
+| **Light** | 1 attack | ×1 | ×1 | ranged (10) |
+| **Strong** | 2 attacks | ×2.5 | ×0.5 | melee (1) |
+
+Those are the defaults; a type can change any of them (range, bonus, multipliers, even the attacks
+used). The types are JSON files in the project's `demons/` folder, one per type (`core/demons.py`,
+`DEMON_TYPES`): `{"name", "description", "light": {...}, "strong": {...}}`, the two attacks taking
+the attack form fields, with anything left out getting the defaults above. A demon stores only its
+type's name, so editing a type's file changes every demon of that type; a type that's gone from the
+folder is kept on an old save but gives no attacks until another is picked. A bad file raises a
+`ValueError` naming it when the app starts. **The types (Lesser Demon, Imp, Brute, Hellhound,
+Wraith) and all their numbers are placeholders.**
+
+The strong attack uses two of the turn's attacks, so a demon with the default 1 attack per turn
+(`attack_limit`) can never use it (`not_enough_attacks`); give demons at least 2.
+
+Demons use **Actions of their own**: the ones whose `can_equip` names Demon (`exclusive_actions`).
+They can't learn any other species' Actions, nor even one with an empty `can_equip` (which every
+other species can), and no other species can learn theirs. There are 26 (placeholder numbers, up to
+×5). Demons can know elements like anyone (up to 3, placeholder) and are never a Skinwalker's
+shapeshift. A *secondary* species of Demon is lineage only, as always, and changes nothing.
 
 ## Initiative
 

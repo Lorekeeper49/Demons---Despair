@@ -1,0 +1,15 @@
+{
+    "name": "Soul Harvest",
+    "description": "Tears at the soul three times.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 6,
+    "hits": 3,
+    "range": 2,
+    "damage_multiplier": 0.9,
+    "available_elements": [
+        "DARK",
+        "PSYCHIC"
+    ]
+}

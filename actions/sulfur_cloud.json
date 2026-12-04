@@ -1,0 +1,22 @@
+{
+    "name": "Sulfur Cloud",
+    "description": "Choking fumes over up to four foes.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 5,
+    "targets": 4,
+    "range": 4,
+    "damage_multiplier": 0.5,
+    "available_elements": [
+        "FIRE",
+        "WIND"
+    ],
+    "inflict_ailments": [
+        [
+            "POISON",
+            55,
+            "ALL"
+        ]
+    ]
+}

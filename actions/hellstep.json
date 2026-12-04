@@ -1,0 +1,16 @@
+{
+    "name": "Hellstep",
+    "description": "Steps through the dark and strikes from behind.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 3,
+    "damage_multiplier": 1.4,
+    "available_elements": [
+        "DARK"
+    ],
+    "self_move": [
+        3,
+        "back"
+    ]
+}

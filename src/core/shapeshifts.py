@@ -17,6 +17,7 @@ from pathlib import Path
 from core.attack_forms import MOVEMENTS, WALK, AttackForm, form_from_dict
 from core.constants import ALL_ELEMENTS, ELEMENT_AFFINITIES
 from core.species import UNSHAPESHIFTABLE_SPECIES
+from core.paths import data_path
 
 ANIMAL = "animal"
 MYTHICAL = "mythical"
@@ -88,7 +89,7 @@ def _checked_size(size) -> dict:
     return dict(size)
 
 
-_SHAPESHIFTS_DIR = Path(__file__).parent.parent.parent / "shapeshifts"
+_SHAPESHIFTS_DIR = data_path("shapeshifts")
 
 
 def load_shapeshift_pool(directory: Path = _SHAPESHIFTS_DIR) -> dict[str, Shapeshift]:

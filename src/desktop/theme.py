@@ -7,8 +7,7 @@ def apply_global_styles() -> None:
     <style>
         @font-face {
             font-family: 'Cinzel';
-            src: url('/assets/fonts/Cinzel.woff2') format('woff2'),
-                 url('/assets/fonts/Cinzel.ttf')   format('truetype');
+            src: url('/assets/fonts/Cinzel.ttf') format('truetype');
         }
 
         body, .q-page {
@@ -17,6 +16,10 @@ def apply_global_styles() -> None:
         }
 
         .nicegui-content { background: #000000 !important; }
+
+        /* Let each view fill the window: without this the sub-pages box shrinks to its content, so a
+           view's flex: 1 parts (the character sheet's tab content) collapse to a sliver. */
+        .nicegui-content:has(> .nicegui-sub-pages), .nicegui-sub-pages { flex: 1 1 auto; width: 100%; }
 
         /* Scrollbar */
         ::-webkit-scrollbar { width: 6px; }

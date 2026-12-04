@@ -1,0 +1,12 @@
+{
+    "name": "Lesser Demon",
+    "description": "PLACEHOLDER. The common demon: exactly the standard light and strong attacks.",
+    "light": {
+        "name": "Hellbolt",
+        "description": "PLACEHOLDER. A bolt of hellfire, from range."
+    },
+    "strong": {
+        "name": "Rending Claws",
+        "description": "PLACEHOLDER. Both claws, up close."
+    }
+}

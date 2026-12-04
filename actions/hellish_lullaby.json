@@ -1,0 +1,21 @@
+{
+    "name": "Hellish Lullaby",
+    "description": "A slow song from below puts up to two foes to sleep.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 5,
+    "targets": 2,
+    "range": 4,
+    "damage_multiplier": 0.3,
+    "available_elements": [
+        "PSYCHIC"
+    ],
+    "inflict_ailments": [
+        [
+            "SLEEP",
+            45,
+            "ALL"
+        ]
+    ]
+}

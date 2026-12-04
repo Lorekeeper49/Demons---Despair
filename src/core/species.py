@@ -16,10 +16,10 @@ edit the tables and everything built on them follows; nothing else hard-codes th
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Callable
 
 from core.constants import ALL_ELEMENTS
+from core.paths import data_path
 
 # Every element a character can "know" — BASIC is always available and never counts.
 KNOWABLE_ELEMENTS: tuple[str, ...] = tuple(e for e in ALL_ELEMENTS if e != "BASIC")
@@ -36,7 +36,7 @@ KNOWABLE_ELEMENTS: tuple[str, ...] = tuple(e for e in ALL_ELEMENTS if e != "BASI
 # animals and mythical creatures are shapeshifts — and is the place to add any in-universe species
 # that should never give one.
 UNSHAPESHIFTABLE_SPECIES: tuple[str, ...] = (
-    "Human", "Dragonborn", "Necrowitch", "Origin", "Puppeteer", "Skinwalker",
+    "Human", "Dragonborn", "Necrowitch", "Origin", "Puppeteer", "Skinwalker", "Demon",
 )
 
 # Dragonborn take the strengths and weaknesses of whichever element they're currently using: while
@@ -86,6 +86,9 @@ class Species:
     takes_traversal_affinities: bool = False  # Origin: affinities follow the traversal form a turn ends in
     can_puppeteer: bool = False          # may take over opponents' turns (Battle.take_control)
     collects_shapeshifts: bool = False   # Skinwalker: killing something can grant its form
+    cpu_only: bool = False               # Demon: only a CPU enemy or CPU ally can be one
+    exclusive_actions: bool = False      # Demon: only Actions whose can_equip names it (never the shared ones)
+    uses_demon_types: bool = False       # Demon: its two attacks come from its demon type (core/demons.py)
     summary: str = ""
 
     def lore(self) -> str:
@@ -96,7 +99,7 @@ class Species:
             return ""
 
 
-_LORE_DIR = Path(__file__).parent.parent.parent / "species"
+_LORE_DIR = data_path("species")
 
 SPECIES: dict[str, Species] = {s.name: s for s in (
     Species(
@@ -139,6 +142,13 @@ Most are criminals, some are good chaos controllers.""",
     Species(
         "Skinwalker", "Skinwalkers", DEFAULT_MAX_ELEMENTS, collects_shapeshifts=True,
         summary="Mostly dangerous but somewhat friendly, skinwalkers are an interesting bunch that often don't know they are one until they kill something.  See, killing something is very rewarding for a skinwalker because it then grants them the ability to shapeshift into that thing that they killed, no matter what it is, this grants them incredible fighting and movement capabilities and allows them to be pretty much anything they want.  There is one rule with the forms however, each skinwalker can only have one form of each species, if they try to have multiple forms of the same species, it simply won't work and the previous form won't even get replaced either, they just the first one they killed in a very visible cage on their chest.  Yes, all the forms a skinwalker has can be viewed by looking at their chest where you see all the forms rummaging around like prisoners trapped inside cages they can never leave.",
+    ),
+    Species(
+        "Demon", "Demons", DEFAULT_MAX_ELEMENTS, cpu_only=True, exclusive_actions=True, uses_demon_types=True,
+        summary="PLACEHOLDER. Demons are only ever CPU enemies or CPU allies. Each is one of the demon "
+                "types (the demons/ folder), which gives it exactly two attacks: a light one that uses one "
+                "attack and a strong one that uses two. They use Actions of their own, which no other "
+                "species can learn.",
     ),
 )}
 

@@ -1,8 +1,8 @@
 import json
-from pathlib import Path
+from core.paths import data_path, user_path
 
-_TRANSLATIONS_FILE = Path(__file__).parent.parent.parent / "translations.json"
-_OPTIONS_FILE = Path(__file__).parent.parent.parent / "options.json"
+_TRANSLATIONS_FILE = data_path("translations.json")
+_OPTIONS_FILE = user_path("options.json")
 
 options: dict = {
     "music_volume": 0.5,

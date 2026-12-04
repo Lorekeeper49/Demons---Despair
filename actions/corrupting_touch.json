@@ -1,0 +1,20 @@
+{
+    "name": "Corrupting Touch",
+    "description": "Rot spreads from where it touches.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 3,
+    "damage_multiplier": 1.2,
+    "available_elements": [
+        "DARK",
+        "WATER"
+    ],
+    "inflict_ailments": [
+        [
+            "POISON",
+            70,
+            "ALL"
+        ]
+    ]
+}

@@ -1,5 +1,6 @@
 [project]
-name = "Demons & Despair"
+# The app is "Demons & Despair"; a package name can only be letters, digits, ".", "-" and "_".
+name = "demons-and-despair"
 version = "0.1.0"
 description = ""
 readme = "README.md"
@@ -22,8 +23,10 @@ dev = [
 ]
 
 [tool.nicegui]
-# Package with: nicegui-pack --onefile --name "Demons and Despair" src/desktop/main.py
-# Or: pyinstaller --onefile --name "Demons and Despair" src/desktop/main.py
+# Package with `build distributions.bat` (or the release workflow): a build needs the --add-data lines
+# there for src/assets and the game data (actions/, forms/, shapeshifts/, species/, translations.json).
 
-[project.scripts]
-demons-and-despair = "desktop.main:main"
+# The app runs from this folder (src/desktop/main.py finds its game data next to src/), so
+# `pip install .` only installs the dependencies above — it doesn't install the code itself.
+[tool.setuptools]
+packages = []

@@ -4,6 +4,7 @@ from pathlib import Path
 from core.constants import ALL_ELEMENTS
 from core.species import can_equip_matches
 from core.validation import check_cost, repaired_cost
+from core.paths import data_path
 
 # An Action always hits with an element, and BASIC is never one of them (see BATTLE_RULES.md's "Actions").
 ACTION_ELEMENTS = [e for e in ALL_ELEMENTS if e != "BASIC"]
@@ -133,7 +134,7 @@ ACTION_POOL: dict[str, Action] = {}
 # constructor arguments as keys: name, description, cost, ...), in the project's actions/ folder
 # — next to species/ and translations.json, found from this file rather than from whatever
 # directory the app happened to be started in.
-_ACTIONS_DIR = Path(__file__).parent.parent.parent / "actions"
+_ACTIONS_DIR = data_path("actions")
 
 
 def load_action_pool(directory: Path = _ACTIONS_DIR) -> dict[str, Action]:

@@ -8,7 +8,7 @@ import X` keeps working, and holds the dice/roulette helpers (`prompt_roll` and 
 import asyncio
 import random
 
-from nicegui import ui
+from typing import Awaitable, Callable
 
 from core.actions import ACTION_POOL, Action
 from core.attack_forms import (
@@ -26,7 +26,7 @@ __all__ = [
     "Action", "AttackForm", "CPUAlly", "CPUEnemy", "DemonAlly", "DemonCharacter", "DemonEnemy",
     "Item", "OriginForm", "SoulAttachment", "available_forms", "battle_copy", "character_from_dict", "filter_attack_forms",
     "filter_origin_forms", "form_from_dict", "form_from_pool",
-    "animate_roulette", "prompt_roll", "roulette_values",
+    "animate_roulette", "prompt_roll", "roulette_values", "set_roll_prompt",
 ]
 
 # characters.pkl records every object by the module path of its class. The classes now live in
@@ -38,10 +38,10 @@ for _cls in (Action, AttackForm, OriginForm, Item, SoulAttachment, DemonCharacte
 
 # -- asynchronous tasks --
 
-async def animate_roulette(label: ui.label, *all_choices, hold: float = 0.01, rand: bool = False) -> None:
+async def animate_roulette(label, *all_choices, hold: float = 0.01, rand: bool = False) -> None:
     """
     Cycle through all_choices (in order, or randomly if rand) at `hold` seconds each,
-    looping forever. Stop it with task.cancel() — asyncio.Task has no .throw(), so the
+    looping forever (`label` is anything with a .text: a NiceGUI or a Kivy label). Stop it with task.cancel() — asyncio.Task has no .throw(), so the
     caller is responsible for setting label.text to the final value itself afterward
     (see prompt_roll for the pattern).
     """
@@ -69,49 +69,24 @@ def roulette_values(sides: int, bonus: int) -> list[int]:
     return values
 
 
+# How a roll for a person-controlled character is asked for: an async function
+# (sides, bonus, names, title_suffix) -> one of roulette_values(sides, bonus). Each front end sets its
+# own with set_roll_prompt — the desktop app a NiceGUI roulette dialog (desktop/roll_dialog.py), the
+# mobile app a Kivy popup (mobile/roll_popup.py). With none set (tests, scripts) it just rolls.
+RollPrompt = Callable[[int, int, str, str], Awaitable[int]]
+_roll_prompt: RollPrompt | None = None
+
+
+def set_roll_prompt(prompt: RollPrompt | None) -> None:
+    global _roll_prompt
+    _roll_prompt = prompt
+
+
 async def _prompt_single_roll(sides: int, bonus: int, names: str, *, title_suffix: str = "") -> int:
-    """One roulette dialog, stopped either by manual entry or 'Roll for me'. See prompt_roll."""
-    values = roulette_values(sides, bonus)
-    bonus_str = f" {bonus:+d}" if bonus else ""
-
-    done = asyncio.Event()
-    result: dict = {}
-
-    with ui.dialog() as dialog, ui.card().style(
-        "background: #111111; border: 1px solid #333; min-width: 280px; padding: 24px;"
-        "align-items: center; display: flex; flex-direction: column;"
-    ):
-        ui.label(f"Rolling d{sides}{bonus_str} — {names}{title_suffix}").style(
-            "color: #888; font-size: 12px; text-align: center;"
-        )
-        roulette_label = ui.label(str(values[0])).classes("cinzel").style(
-            "color: #cc2222; font-size: 40px; font-weight: 900; margin: 8px 0;"
-        )
-        task = asyncio.create_task(animate_roulette(roulette_label, *values, hold=0.03, rand=True))
-
-        def _stop(value: int) -> None:
-            task.cancel()
-            roulette_label.text = str(value)
-            result["value"] = value
-            done.set()
-            dialog.close()
-
-        manual_input = ui.number(
-            label="Rolled physically?  Input natural", min=min(values), max=max(values), step=1
-        ).style("width: 160px;").props("dense outlined dark")
-
-        with ui.row().style("gap: 8px; margin-top: 8px;"):
-            ui.button(
-                "Use that roll",
-                on_click=lambda: _stop(int(manual_input.value)) if manual_input.value is not None else None,
-            ).classes("dnd-btn").style("font-size: 12px; padding: 4px 12px;")
-            ui.button(
-                "Roll for me", on_click=lambda: _stop(random.choice(values))
-            ).classes("dnd-btn-ghost").style("font-size: 12px; padding: 4px 12px; color: #666;")
-
-    dialog.open()
-    await done.wait()
-    return result["value"]
+    """One person's roll, through whichever roll prompt the front end set. See prompt_roll."""
+    if _roll_prompt is None:
+        return random.choice(roulette_values(sides, bonus))
+    return await _roll_prompt(sides, bonus, names, title_suffix)
 
 
 def _rng_roll(values: list[int], advantage: int) -> int:
@@ -163,7 +138,7 @@ async def prompt_roll(sides: int, bonus: int, *characters: DemonCharacter, advan
     return results
 
 
-async def _animate_word(label: ui.label, base: str, *pool: str, base_wait_min=1.5, base_wait_max=5.0, random_wait_min=0.08, random_wait_max=0.18) -> None:
+async def _animate_word(label, base: str, *pool: str, base_wait_min=1.5, base_wait_max=5.0, random_wait_min=0.08, random_wait_max=0.18) -> None:
     """Randomly flicker a label between base and pool words."""
     if not pool:
         raise ValueError("pool must contain at least one word")

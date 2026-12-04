@@ -1,0 +1,22 @@
+{
+    "name": "Stormcaller's Wrath",
+    "description": "Black lightning on up to three foes.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 7,
+    "targets": 3,
+    "range": 6,
+    "damage_multiplier": 1.1,
+    "available_elements": [
+        "ELECTRIC",
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "PARALYSIS",
+            30,
+            "ALL"
+        ]
+    ]
+}

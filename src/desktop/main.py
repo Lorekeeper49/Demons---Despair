@@ -6,10 +6,17 @@ from pathlib import Path
 # Ensure src/ is on the import path when launched directly
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
+# `--self-check`: report whether this build's game data (the JSON in actions/, forms/, shapeshifts/,
+# translations.json, species/) loaded, and exit — 0 if it all did, 1 if not. Before NiceGUI, so it
+# opens no window. See core/selfcheck.py.
+if "--self-check" in sys.argv:
+    from core.selfcheck import main as _self_check
+    sys.exit(_self_check())
+
 from nicegui import ui, app
 
-# Serve shared assets (fonts, images, audio)
-_ASSETS_DIR = Path(__file__).parent.parent / "assets"
+# Serve shared assets (fonts, images, audio) — from src/assets, or a desktop build's bundle (core/paths.py)
+from core.paths import ASSETS_DIR as _ASSETS_DIR  # noqa: E402
 app.add_static_files("/assets", str(_ASSETS_DIR))
 app.add_media_files("/audio",   str(_ASSETS_DIR / "audio"))
 
@@ -21,6 +28,9 @@ register_song_file_route()
 # The whole app is a single page (see app_shell.py), so this only ever fires
 # once per real session — set up audio then.
 from desktop.audio import setup_persistent_audio
+
+# core.models.prompt_roll's dialog for a person's roll (core itself has no UI).
+import desktop.roll_dialog  # noqa: F401
 app.on_connect(setup_persistent_audio)
 
 # dm_display is a real, separate page (opened in its own browser window on a

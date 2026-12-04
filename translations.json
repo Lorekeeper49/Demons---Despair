@@ -38,7 +38,21 @@
         "constitution":             "Constitution",
         "intelligence":             "Intelligence",
         "wisdom":                   "Wisdom",
-        "charisma":                 "Charisma"
+        "charisma":                 "Charisma",
+        "overview":                 "Overview",
+        "stats":                    "Stats",
+        "skills":                   "Skills",
+        "actions":                  "Actions",
+        "locker":                   "Locker",
+        "species":                  "Species",
+        "background":               "Background",
+        "appearance":               "Appearance",
+        "no_actions":               "None yet.",
+        "empty_locker":             "The locker is empty.",
+        "no_character_selected":    "No character selected.",
+        "back":                     "Back",
+        "ambience_volume":          "Ambience Volume",
+        "sfx_volume":               "Sound Effects Volume"
     },
 
     "日本語": {

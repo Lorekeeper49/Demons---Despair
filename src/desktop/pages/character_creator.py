@@ -5,7 +5,8 @@ enemy, CPU ally) and drops it straight into the saved roster, then hands off to 
 page. v1: identity, primary (required) and secondary (optional) species, the six ability
 scores and six battle stats, skill ranks, the handful of battle-config fields (initiative bonus,
 attacks/turn, CPU level, puppeteer control cost), and — within what the primary species
-allows (core/species.py) — known elements and, for species with a form table, forms. It does NOT
+allows (core/species.py) — known elements and, for species with a form table, forms (a Demon: its
+demon type, and only the CPU roles). It does NOT
 build actions/locker/attachments yet — those still only come in via JSON import or by
 hand-editing a save; add builders for them here later.
 """
@@ -16,6 +17,8 @@ from core.constants import ALL_SKILLS, SKILL_ABILITIES
 from core.i18n import t
 from core.models import CHARACTER_TYPES
 from core.attack_forms import available_forms, innate_forms
+from core.demons import DEFAULT_DEMON_TYPE, DEMON_TYPES
+from core.describe import demon_type_summary
 from core.species import DEFAULT_CONTROL_COST, DEFAULT_PUPPET_DIFFICULTY, KNOWABLE_ELEMENTS, find_species
 from desktop.cpu_level_picker import cpu_level_picker
 from desktop.species_ui import OTHER, chip, form_tooltip, hint, lore_block, primary_options, secondary_options
@@ -56,6 +59,7 @@ def character_creator_view() -> None:
         "species": None, "species_custom": "",     # primary: a registered name, OTHER, or None (not chosen yet)
         "secondary": "", "secondary_custom": "",   # secondary: "" (none), a registered name, or OTHER
         "forms": set(),                            # names from the primary species' form table
+        "demon_type": DEFAULT_DEMON_TYPE,          # Demons only: a core.demons.DEMON_TYPES name
         "image": "", "icon": "",
         # Defense is subtracted from every hit (see BATTLE_RULES.md), so it starts at 0 rather
         # than at a level that would cancel out an average-strength attack entirely.
@@ -107,8 +111,12 @@ def character_creator_view() -> None:
             form["species"] = e.value
             form["forms"] = set()
             form["known_elements"] = set()
+            primary = find_species(form["species"])
+            if primary and primary.cpu_only and CHARACTER_TYPES[form["role"]]._CONTROLLER != "cpu":
+                form["role"] = "CPUEnemy"  # e.g. a Demon: only the CPU roles can be one
             species_fields.refresh()
             species_section.refresh()
+            role_row.refresh()
 
         with ui.row().style("gap: 12px; flex-wrap: wrap; width: 100%; align-items: flex-start;"):
             ui.select(
@@ -196,6 +204,19 @@ def character_creator_view() -> None:
                         chip(name, active=name in form["forms"], on_click=toggle_form, tooltip=form_tooltip(pool_form))
             elif primary and primary.collects_shapeshifts:
                 hint("A Skinwalker gains shapeshift forms by killing things — add them on its sheet.")
+            elif primary and primary.uses_demon_types:
+                _section_label("DEMON TYPE")
+                hint(f"A {primary.name}'s only attacks are its type's: a light one that uses one attack and a "
+                     f"strong one that uses two (so give it at least 2 attacks per turn to ever use the strong "
+                     f"one). Hover over a type to see its attacks. It can only be a CPU enemy or a CPU ally.")
+                with ui.row().style("gap: 8px; flex-wrap: wrap;"):
+                    for type_name, demon_type in DEMON_TYPES.items():
+                        def pick_type(type_name=type_name) -> None:
+                            form["demon_type"] = type_name
+                            species_section.refresh()
+
+                        chip(type_name, active=form["demon_type"] == type_name, on_click=pick_type,
+                             tooltip=f"{demon_type.description} {demon_type_summary(demon_type, sep="; ")}".strip())
 
         def on_strength(e) -> None:
             form["strength"] = int(e.value or 0)
@@ -276,13 +297,18 @@ def character_creator_view() -> None:
 
         @ui.refreshable
         def role_row() -> None:
+            primary = find_species(form["species"])
+            cpu_only = bool(primary and primary.cpu_only)
             with ui.row().style("gap: 8px; align-items: center; flex-wrap: wrap;"):
                 for type_name, label in _ROLES:
                     cls = "dnd-btn" if form["role"] == type_name else "dnd-btn-ghost"
-                    ui.button(
+                    button = ui.button(
                         label,
                         on_click=lambda v=type_name: (form.__setitem__("role", v), role_row.refresh()),
                     ).classes(cls).style("padding: 6px 16px; font-size: 12px;")
+                    if cpu_only and CHARACTER_TYPES[type_name]._CONTROLLER != "cpu":
+                        button.disable()
+                        button.tooltip(f"A {primary.name} can only be a CPU enemy or a CPU ally.")
             chosen = CHARACTER_TYPES[form["role"]]
             with ui.row().style("gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 6px;"):
                 if chosen._CONTROLLER == "cpu":
@@ -348,6 +374,8 @@ def _create(form: dict) -> None:
         known_elements=sorted(form["known_elements"]),
         credits=form["credits"],
     )
+    if primary and primary.uses_demon_types:
+        kwargs["demon_type"] = form["demon_type"]
 
     chosen = CHARACTER_TYPES[form["role"]]
     if chosen._CONTROLLER == "cpu":

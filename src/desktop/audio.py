@@ -16,10 +16,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from pathlib import Path
 from nicegui import ui, Client
 
 from core.audio import resolve_audio, resolve_subtitle, load_subtitles
+from core.paths import ASSETS_DIR
 from core.i18n import options
 from core.music_song import Song, load_song as parse_song
 from desktop import music_player
@@ -29,7 +29,7 @@ _log = logging.getLogger(__name__)
 
 # The title theme is a song in the song format (core/music_song.py, "how the music works.txt"): a
 # JSON next to its audio file in its own folder. Its `title` and `credits` are shown on the title screen.
-TITLE_THEME_JSON = Path(__file__).parent.parent / "assets" / "audio" / "music" / "title_theme" / "title_theme.json"
+TITLE_THEME_JSON = ASSETS_DIR / "audio" / "music" / "title_theme" / "title_theme.json"
 
 
 def title_theme() -> Song | None:

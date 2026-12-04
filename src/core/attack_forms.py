@@ -18,6 +18,7 @@ from pathlib import Path
 from core.constants import ALL_ELEMENTS, ELEMENT_AFFINITIES
 from core.species import can_equip_matches
 from core.validation import check_cost, repaired_cost
+from core.paths import data_path
 
 # How a traversal form moves a character around the map (see core.battle.Battle.routes).
 WALK = "walk"      # the normal rules
@@ -155,7 +156,7 @@ def form_from_dict(data: dict) -> AttackForm:
 
 # ── The pools, loaded from the forms/ folder ──────────────────────────────────────────────────────
 
-_FORMS_DIR = Path(__file__).parent.parent.parent / "forms"
+_FORMS_DIR = data_path("forms")
 
 
 def load_form_pools(directory: Path = _FORMS_DIR) -> tuple[dict[str, AttackForm], dict[str, OriginForm]]:

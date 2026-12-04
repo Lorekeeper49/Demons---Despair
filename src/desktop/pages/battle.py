@@ -24,42 +24,32 @@ character put on the other side than its own fights there as that side's equival
 core/characters/battle_copy.py), and the same character may be on both teams.
 """
 import asyncio
-from collections import Counter
 
 from nicegui import ui
 
 import desktop.state as state
 from core.battle import Battle, BattleType
-from core.constants import ALL_ELEMENTS
 from core.cpu.levels import level_for
 from core.attack_forms import FLY
 from core.grid import (
-    DANGEROUS_DAMAGE_FRACTION, MAX_ALTITUDE, SPRINT_AP_COST, SPRINT_SPEED_MULTIPLIER, TAKEOFF_SPEED,
-    TERRAIN_MOVE_COST, Grid, SquareType,
+    MAX_ALTITUDE, SPRINT_AP_COST, SPRINT_SPEED_MULTIPLIER, TAKEOFF_SPEED, SquareType,
 )
-from core.i18n import options
-from core.models import battle_copy
+from core.battle_setup import (
+    CPU_STEP_DELAY, FACING_ARROWS, MAX_GRID_SIZE, MAX_QUIET_CPU_TURNS, MIN_GRID_SIZE, TERRAIN_COLORS, TERRAIN_LABELS,
+    action_messages, display_name, first_elements, hit_messages, new_battle, painted_grid, refusal_message,
+    starting_spots,
+)
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
 from desktop.species_ui import shapeshift_summary, traversal_effects
 from core.store import characters, load_characters
 
-_TERRAIN_COLORS = {
-    SquareType.EMPTY:     "#000000",
-    SquareType.DEFAULT:   "#1a1a1a",
-    SquareType.DIFFICULT: "#6e5216",
-    SquareType.DANGEROUS: "#8a1c1c",
-}
-_TERRAIN_LABELS = {
-    SquareType.DEFAULT:   "Default",
-    SquareType.DIFFICULT: f"Difficult ({TERRAIN_MOVE_COST[SquareType.DIFFICULT]} movement to enter)",
-    SquareType.DANGEROUS: f"Dangerous ({DANGEROUS_DAMAGE_FRACTION:.0%} of max health on entry)",
-    SquareType.EMPTY:     "Void (can't be entered)",
-}
-_MIN_GRID_SIZE, _MAX_GRID_SIZE = 2, 20
+# Shared with the mobile app (core/battle_setup.py).
+_TERRAIN_COLORS, _TERRAIN_LABELS = TERRAIN_COLORS, TERRAIN_LABELS
+_MIN_GRID_SIZE, _MAX_GRID_SIZE = MIN_GRID_SIZE, MAX_GRID_SIZE
 _SELECT_STYLE = "background: #1e1e1e; color: white; min-width: 130px;"
 _NO_ELEMENT = "— BASIC —"
 
-_FACING_ARROWS = {"up": "▲", "down": "▼", "left": "◀", "right": "▶"}
+_FACING_ARROWS = FACING_ARROWS
 _FACING_OFFSET = {
     "up":    "top: -2px; left: 50%; transform: translateX(-50%);",
     "down":  "bottom: -2px; left: 50%; transform: translateX(-50%);",
@@ -68,18 +58,9 @@ _FACING_OFFSET = {
 }
 
 
-def _char_name(character) -> str:
-    lang = options.get("language", "English")
-    keys = list(character.names.keys())
-    return character.names.get(lang, character.names[keys[0]] if keys else "—")
-
-
-_CPU_STEP_DELAY = 1.0  # seconds to wait after each thing a CPU does (a move, an attack, an action...)
-
-# If every living combatant is CPU-controlled but none of them can actually hurt the others (no
-# attack forms, or Defense soaking up every hit), the CPU turns would go on forever — so after this
-# many in a row with nobody's health changing, control is handed back.
-_MAX_QUIET_CPU_TURNS = 20
+_char_name = display_name
+_CPU_STEP_DELAY = CPU_STEP_DELAY
+_MAX_QUIET_CPU_TURNS = MAX_QUIET_CPU_TURNS
 
 
 class _ScreenGone(Exception):
@@ -275,41 +256,10 @@ async def _start_battle(picks: dict, refresh_screen, test: bool = False) -> None
     # In the roster's order, so who starts where doesn't depend on the order boxes were ticked.
     allies = [c for c in characters if c in picks["allies"]]
     enemies = [c for c in characters if c in picks["enemies"]]
-
-    if not allies or not enemies:
-        ui.notify("Pick at least one ally and one enemy.", type="negative")
-        return
-
-    if test:
-        # Copies, so nothing that happens is saved. A name used more than once (the same character
-        # on both teams) gets a number so the copies can be told apart.
-        total = Counter(_char_name(c) for c in (*allies, *enemies))
-        seen: Counter = Counter()
-
-        def suffix(character) -> str:
-            name = _char_name(character)
-            seen[name] += 1
-            return f" ({seen[name]})" if total[name] > 1 else ""
-
-        allies = [battle_copy(c, ally=True, name_suffix=suffix(c)) for c in allies]
-        enemies = [battle_copy(c, ally=False, name_suffix=suffix(c)) for c in enemies]
-
     battle_type = BattleType.TACTICS if picks["type"] == "TACTICS" else BattleType.STRATEGY
-    grid = _painted_grid(picks) if battle_type is BattleType.TACTICS else None
-
     try:
-        battle = Battle(battle_type, allies, enemies, grid=grid)
-        if battle_type is BattleType.TACTICS:
-            # Allies start on the left edge facing the enemy line (right); enemies
-            # start on the right edge facing back at them (left).
-            for side, columns, facing in (
-                (allies, range(grid.cols), "right"), (enemies, range(grid.cols - 1, -1, -1), "left"),
-            ):
-                for c in side:
-                    spot = next(_starting_spots(battle, c, columns), None)
-                    if spot is None:
-                        raise ValueError("The map doesn't have enough open space for everyone.")
-                    battle.place(c, spot, facing=facing)
+        battle = new_battle(battle_type, allies, enemies, test=test,
+                            grid=painted_grid(picks["rows"], picks["cols"], picks["terrain"]))
         await battle.start()
     except ValueError as exc:
         ui.notify(str(exc), type="negative")
@@ -321,22 +271,7 @@ async def _start_battle(picks: dict, refresh_screen, test: bool = False) -> None
     refresh_screen()
 
 
-def _painted_grid(picks: dict) -> Grid:
-    grid = Grid(rows=picks["rows"], cols=picks["cols"], default=SquareType.DEFAULT)
-    for (r, c), terrain in picks["terrain"].items():
-        if r < grid.rows and c < grid.cols:  # the grid may have been made smaller since it was painted
-            grid.set(r, c, terrain)
-    return grid
-
-
-def _starting_spots(battle: Battle, character, columns):
-    """Where `character` could start (its top-left tile), going through `columns` in order: anywhere
-    its whole body fits — no void, nobody already placed — so painting over a corner, or a big
-    shapeshift, just moves people along."""
-    for col in columns:
-        for row in range(battle.grid.rows):
-            if battle._body_refusal(character, (row, col)) is None:
-                yield row, col
+_starting_spots = starting_spots
 
 
 def _map_painter(picks: dict, refresh_painter) -> None:
@@ -642,9 +577,6 @@ async def _do_attack(battle: Battle, user, picked: dict, refresh_screen) -> None
 
 
 def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None:
-    def first_elements(action) -> list:
-        return [next(iter(action.available_elements), None)] * action.hits
-
     picked = {"action": current.actions[0], "targets": [others[0]], "elements": first_elements(current.actions[0])}
 
     ui.label("ACTIONS").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
@@ -727,14 +659,8 @@ async def _do_action(battle: Battle, user, picked: dict, refresh_screen) -> None
         ui.notify("Pick at least one target.", type="negative")
         return
     outcome = await battle.use_action(user, targets, picked["action"], elements=picked["elements"])
-    if not outcome.success:
-        ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
-    else:
-        for target, hits in outcome.results.items():
-            landed = sum(1 for h in hits if h.hit)
-            total = sum(h.health_delta for h in hits)
-            ui.notify(f"{picked['action'].name} on {_char_name(target)}: {landed}/{len(hits)} hits, {total:+.1f} HP",
-                       type="negative" if total < 0 else "positive" if total > 0 else "info")
+    for text, kind in action_messages(picked["action"], outcome):
+        ui.notify(text, type=kind)
     refresh_screen()
 
 
@@ -762,7 +688,7 @@ async def _do_item(battle: Battle, user, picked: dict, refresh_screen) -> None:
     if outcome.success:
         ui.notify(f"Used {picked['item'].name}.", type="positive")
     else:
-        ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
+        ui.notify(*refusal_message(outcome.reason))
     refresh_screen()
 
 
@@ -821,7 +747,7 @@ async def _do_shapeshift(battle: Battle, user, name, refresh_screen) -> None:
         ui.notify(f"{_char_name(user)} turns into {with_article(name)}." if name else f"{_char_name(user)} returns to their own body.",
                   type="info")
     else:
-        ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
+        ui.notify(*refusal_message(outcome.reason))
     refresh_screen()
 
 
@@ -830,7 +756,7 @@ async def _do_switch(battle: Battle, user, name, refresh_screen) -> None:
     if outcome.success:
         ui.notify(f"{_char_name(user)} switches to {name}." if name else f"{_char_name(user)} leaves their traversal form.", type="info")
     else:
-        ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
+        ui.notify(*refusal_message(outcome.reason))
     refresh_screen()
 
 
@@ -873,7 +799,7 @@ async def _do_control(battle: Battle, user, picked: dict, refresh_screen) -> Non
             f"(Charisma {outcome.roll} vs {outcome.difficulty:g}).", type="warning",
         )
     else:
-        ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
+        ui.notify(*refusal_message(outcome.reason))
     refresh_screen()
 
 
@@ -909,7 +835,7 @@ def _movement_panel(battle: Battle, current, refresh_screen) -> None:
 
 def _do(outcome, refresh_screen) -> None:
     if not outcome.success:
-        ui.notify(f"Can't do that ({outcome.reason.replace('_', ' ')}).", type="negative")
+        ui.notify(*refusal_message(outcome.reason))
     refresh_screen()
 
 
@@ -929,23 +855,8 @@ async def _do_guard(battle: Battle, current, refresh_screen) -> None:
 
 
 def _notify_hit_result(label: str, result) -> None:
-    if not result.success:
-        ui.notify(f"Can't do that ({result.reason.replace('_', ' ')}).", type="negative")
-        return
-    if not result.hit:
-        msg = f"{label} missed."
-        if result.counter and result.counter.hit:
-            msg += f" Countered for {result.counter.health_delta:+.1f} HP!"
-        ui.notify(msg, type="negative" if (result.counter and result.counter.hit) else "info")
-        return
-    crit = " CRITICAL!" if result.critical else ""
-    technical = f" TECHNICAL! (cures {result.technical_ailment})" if result.technical else ""
-    ui.notify(
-        f"{label}: {result.health_delta:+.1f} HP ({result.element}){crit}{technical}",
-        type="negative" if result.health_delta < 0 else "positive" if result.health_delta > 0 else "info",
-    )
-    if result.reflected_delta:
-        ui.notify(f"Reflected! You take {result.reflected_delta:+.1f} HP.", type="negative")
+    for text, kind in hit_messages(label, result):
+        ui.notify(text, type=kind)
 
 
 # ── End turn / battle / log ──────────────────────────────────────────────────────

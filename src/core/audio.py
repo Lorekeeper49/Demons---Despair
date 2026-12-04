@@ -3,7 +3,7 @@ import json
 import re
 from pathlib import Path
 
-_ASSETS_DIR = Path(__file__).parent.parent / "assets"
+from core.paths import ASSETS_DIR as _ASSETS_DIR
 
 
 def list_audio_files(audio_type: str) -> list[str]:

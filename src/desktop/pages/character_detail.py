@@ -8,6 +8,8 @@ from core.attack_forms import available_forms, is_innate_for
 from core.shapeshifts import SHAPESHIFT_POOL
 from core.species import DEFAULT_CONTROL_COST, KNOWABLE_ELEMENTS
 from desktop.cpu_level_picker import cpu_level_picker
+from core.demons import DEMON_TYPES
+from core.describe import action_badges, demon_type_summary
 from desktop.species_ui import (
     chip, form_tooltip, hint, lore_block, shapeshift_summary, size_text, small_heading, traversal_effects,
 )
@@ -15,6 +17,9 @@ from desktop.species_ui import (
 
 def character_detail_view() -> None:
     ui.query("body").style("margin: 0;")
+    # Its own, not left over from the roster: arriving from the creator (or a reload) the tab content
+    # would otherwise collapse to a few pixels tall.
+    ui.query(".q-page").style("display: flex; flex-direction: column; height: 100vh;")
 
     character: DemonCharacter = state.selected_character
     if character is None:
@@ -291,6 +296,8 @@ def _render_actions(character: DemonCharacter) -> None:
     @ui.refreshable
     def forms_section() -> None:
         forms = [f for f in getattr(character, "known_forms", []) if isinstance(f, AttackForm)]
+        if character.current_demon_type is not None:
+            forms = character.attack_forms  # a Demon's two attacks come from its type, not known_forms
         ui.label("ATTACK FORMS").style(
             "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif; margin-bottom: 6px;"
         )
@@ -318,26 +325,13 @@ def _render_actions(character: DemonCharacter) -> None:
                         ui.label(badge).style("color: #aaa; font-size: 11px;")
         _form_picker(character, forms_section.refresh)
         _traversal_picker(character, forms_section.refresh)
+        _demon_type_picker(character, forms_section.refresh)
 
     forms_section()
     _element_picker(character)
     _shapeshift_picker(character)
 
     _actions_section(character)
-
-
-def action_badges(a: Action) -> list[str]:
-    return [
-        f"{a.hits} hit(s)", f"dmg ×{a.damage_multiplier}", f"heal ×{a.heal_multiplier}",
-        f"{a.cost} AP", f"{a.attacks} attack(s)", f"{a.targets} target(s)", f"range {a.range}",
-        *([f"elements: {', '.join(a.available_elements)}"] if a.available_elements else ["no element — can't be used"]),
-        *([f"needs {a.requires_form}"] if a.requires_form else []),
-        *([f"ends in {a.end_form}"] if a.end_form else []),
-        *([f"inflicts: {', '.join(x[0] for x in a.inflict_ailments)}"] if a.inflict_ailments else []),
-        *([f"cures: {', '.join(a.cure_ailments)}"] if a.cure_ailments else []),
-        *([f"pushes self {a.self_move[0]} {a.self_move[1]}"] if a.self_move else []),
-        *([f"pushes target {a.target_move[0]} {a.target_move[1]}"] if a.target_move else []),
-    ]
 
 
 def _actions_section(character: DemonCharacter) -> None:
@@ -443,6 +437,27 @@ def _form_picker(character: DemonCharacter, refresh_forms) -> None:
                 refresh_forms()
 
             chip(name, active=name in owned, on_click=toggle, tooltip=form_tooltip(pool_form))
+
+
+def _demon_type_picker(character: DemonCharacter, refresh_forms) -> None:
+    """Demons only: which demon type it is (core/demons.py), which decides its two attacks."""
+    species = character.species_data
+    if not (species and species.uses_demon_types):
+        return
+    small_heading("DEMON TYPE")
+    hint(f"A {species.name}'s only attacks are its type's light one (uses 1 attack) and strong one (uses 2"
+         f"{'' if character.attack_limit >= 2 else ' — with 1 attack per turn it can never use it'}). "
+         f"Hover over a type to see its attacks.")
+    if character.demon_type and character.current_demon_type is None:
+        hint(f"{character.demon_type!r} isn't a demon type any more: it has no attacks until you pick one.")
+    with ui.row().style("gap: 8px; flex-wrap: wrap;"):
+        for name, demon_type in DEMON_TYPES.items():
+            def pick(name=name) -> None:
+                character.set_demon_type(name)
+                refresh_forms()
+
+            chip(name, active=character.demon_type == name, on_click=pick,
+                 tooltip=f"{demon_type.description} {demon_type_summary(demon_type, sep="; ")}".strip())
 
 
 def _traversal_picker(character: DemonCharacter, refresh_forms) -> None:

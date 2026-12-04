@@ -1,0 +1,22 @@
+{
+    "name": "Brimstone Rain",
+    "description": "Burning stone falls on up to three foes.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 6,
+    "targets": 3,
+    "range": 6,
+    "damage_multiplier": 0.8,
+    "available_elements": [
+        "FIRE",
+        "GROUND"
+    ],
+    "inflict_ailments": [
+        [
+            "BURN",
+            40,
+            "ALL"
+        ]
+    ]
+}

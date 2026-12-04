@@ -1,0 +1,25 @@
+{
+    "name": "Abyssal Grasp",
+    "description": "Hands from below drag a foe closer and hold it.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 4,
+    "range": 5,
+    "damage_multiplier": 1.0,
+    "available_elements": [
+        "DARK",
+        "GROUND"
+    ],
+    "target_move": [
+        3,
+        "forward"
+    ],
+    "inflict_ailments": [
+        [
+            "LOCKED",
+            50,
+            "ALL"
+        ]
+    ]
+}

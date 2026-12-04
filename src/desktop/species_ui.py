@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from nicegui import ui
 
+from core.describe import form_tooltip, shapeshift_summary, size_text, traversal_effects  # noqa: F401 (re-exported)
 from core.species import SPECIES, Species
 
 OTHER = "__other__"   # a select's "type your own" choice: a plain creature with no species rules
@@ -31,50 +32,6 @@ def chip(label: str, *, active: bool, on_click, tooltip: str | None = None) -> u
     if tooltip:
         element.tooltip(tooltip)
     return element
-
-
-def form_tooltip(form) -> str:
-    """One-line summary of a form for a chip's tooltip."""
-    if form.is_traversal:
-        return f"traversal form: {traversal_effects(form)}"
-    summary = f"range {form.range}, +{form.bonus}, x{form.damage_multiplier}"
-    if form.element:
-        summary += f", always {form.element}"
-    if form.melee_damage_multiplier != 1:
-        summary += f", x{form.melee_damage_multiplier} up close"
-    return summary
-
-
-def size_text(shape) -> str:
-    """ "2x3x1": tiles across, tiles long, meters tall."""
-    return "x".join(str(n) for n in shape.dimensions)
-
-
-def shapeshift_summary(shape) -> str:
-    """A shapeshift in a line: size, speed, movement and attacks."""
-    bits = [f"{shape.kind}", size_text(shape)]
-    if shape.speed_bonus:
-        bits.append(f"{shape.speed_bonus:+d} speed")
-    if shape.movement == "fly":
-        bits.append("flies")
-    elif shape.movement == "burrow":
-        bits.append("burrows")
-    bits.append("attacks: " + ", ".join(a.name + (f" ({a.element})" if a.element else "") for a in shape.attacks))
-    return "; ".join(bits)
-
-
-def traversal_effects(form) -> str:
-    """What a traversal form does, in a few words: "+3 speed", "flies"..."""
-    effects = []
-    if form.speed_bonus:
-        effects.append(f"{form.speed_bonus:+d} speed")
-    if form.movement == "fly":
-        effects.append("flies over terrain and void")
-    elif form.movement == "burrow":
-        effects.append("burrows under characters and hazards")
-    if form.affinities:
-        effects.append(", ".join(f"{affinity} to {element}" for element, affinity in form.affinities.items()))
-    return "; ".join(effects) or "no effect on the map"
 
 
 def small_heading(text: str) -> None:

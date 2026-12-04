@@ -1,0 +1,19 @@
+{
+    "name": "Wings of Ash",
+    "description": "Beats its wings: a gust of ash that drives up to three foes back.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 4,
+    "targets": 3,
+    "range": 3,
+    "damage_multiplier": 0.7,
+    "available_elements": [
+        "WIND",
+        "FIRE"
+    ],
+    "target_move": [
+        2,
+        "back"
+    ]
+}

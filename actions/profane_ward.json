@@ -1,0 +1,22 @@
+{
+    "name": "Profane Ward",
+    "description": "Wraps up to three allies in dark that mends them over time.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 5,
+    "targets": 3,
+    "range": 4,
+    "damage_multiplier": 0.1,
+    "heal_multiplier": 0.6,
+    "available_elements": [
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "REGENERATION",
+            100,
+            "ALL"
+        ]
+    ]
+}

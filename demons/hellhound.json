@@ -1,0 +1,14 @@
+{
+    "name": "Hellhound",
+    "description": "PLACEHOLDER. A beast: both of its attacks are melee.",
+    "light": {
+        "name": "Snapping Bite",
+        "description": "PLACEHOLDER. A quick bite.",
+        "range": 1,
+        "damage_multiplier": 1.2
+    },
+    "strong": {
+        "name": "Throat Tear",
+        "description": "PLACEHOLDER. Goes for the throat."
+    }
+}

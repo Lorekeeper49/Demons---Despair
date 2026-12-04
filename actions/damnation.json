@@ -1,0 +1,14 @@
+{
+    "name": "Damnation",
+    "description": "One blow that drags a foe toward the pit.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 12,
+    "attacks": 2,
+    "damage_multiplier": 5.0,
+    "available_elements": [
+        "DARK",
+        "FIRE"
+    ]
+}

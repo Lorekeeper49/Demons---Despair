@@ -1,0 +1,16 @@
+{
+    "name": "Rending Frenzy",
+    "description": "Five wild slashes.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 8,
+    "hits": 5,
+    "attacks": 2,
+    "damage_multiplier": 0.9,
+    "available_elements": [
+        "DARK",
+        "GROUND",
+        "FIRE"
+    ]
+}

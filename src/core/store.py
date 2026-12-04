@@ -1,7 +1,7 @@
 import pickle
-from pathlib import Path
+from core.paths import user_path
 
-_SAVE_FILE = Path(__file__).parent.parent.parent / "characters.pkl"
+_SAVE_FILE = user_path("characters.pkl")
 
 characters: list = []
 

@@ -1,0 +1,23 @@
+{
+    "name": "Hellgate Rupture",
+    "description": "The ground splits open under up to three foes.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 8,
+    "targets": 3,
+    "range": 3,
+    "attacks": 2,
+    "damage_multiplier": 1.6,
+    "available_elements": [
+        "GROUND",
+        "FIRE"
+    ],
+    "inflict_ailments": [
+        [
+            "PRONE",
+            40,
+            "ALL"
+        ]
+    ]
+}

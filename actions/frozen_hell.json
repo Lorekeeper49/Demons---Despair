@@ -1,0 +1,21 @@
+{
+    "name": "Frozen Hell",
+    "description": "The cold of the lowest pit.",
+    "can_equip": [
+        "Demon"
+    ],
+    "cost": 5,
+    "range": 3,
+    "damage_multiplier": 1.4,
+    "available_elements": [
+        "ICE",
+        "DARK"
+    ],
+    "inflict_ailments": [
+        [
+            "FROZEN",
+            35,
+            "ALL"
+        ]
+    ]
+}

@@ -1,0 +1,46 @@
+[app]
+
+# The phone app (src/mobile), built by Buildozer for Android — run by .github/workflows/release.yml on
+# every v* tag (`buildozer -v android debug`), or locally through WSL with `build distributions.bat`.
+# The root main.py is the entry point; it starts src/mobile/main.py.
+
+title = Demons & Despair
+package.name = demonsanddespair
+package.domain = org.lorekeeper49
+version = 0.1.0
+
+# The whole project folder is the app; what it doesn't need is left out below. The game data —
+# actions/, demons/, forms/, shapeshifts/, species/ (core/paths.py's DATA_FOLDERS) and translations.json
+# (DATA_FILES) — has to be in here: that's why json and md are in include_exts, and
+# tests/test_packaging.py checks that nothing below leaves them out.
+source.dir = .
+source.include_exts = py,json,md,png,ttf,txt
+# The desktop app, the server, tests, build output and release archives; the desktop's audio and video
+# (the phone app has no sound yet). Folders starting with "." (.git, .github, .buildozer...) are always
+# skipped by Buildozer.
+source.exclude_dirs = tests, build, dist, bin, releases, venv, src/desktop, src/server, src/assets/audio, src/assets/video
+# Saves and settings stay on the machine that made them: the phone keeps its own (core/paths.py's USER_DIR).
+source.exclude_patterns = characters.pkl, options.json, music_library.json, readme.md, claude.md, battle_rules.md, readable_rules.md, requirements*.txt
+
+requirements = python3,kivy
+
+orientation = portrait
+fullscreen = 0
+icon.filename = %(source.dir)s/src/assets/images/icon.png
+presplash.filename = %(source.dir)s/src/assets/images/splash_android.png
+android.presplash_color = #000000
+
+android.api = 34
+android.minapi = 24
+android.archs = arm64-v8a, armeabi-v7a
+android.accept_sdk_license = True
+# (No android.permissions: characters are saved in the app's private storage, which needs none.)
+
+# iOS (kivy-ios, on a Mac): `toolchain build python3 kivy`, then `toolchain create DemonsAndDespair .`
+# from the project root; the same root main.py starts the app.
+ios.kivy_ios_url = https://github.com/kivy/kivy-ios
+ios.kivy_ios_branch = master
+
+[buildozer]
+log_level = 2
+warn_on_root = 1

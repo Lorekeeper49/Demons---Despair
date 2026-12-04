@@ -39,13 +39,27 @@ if "%BUILD_DESKTOP%"=="1" (
         --name "Demons and Despair" ^
         --windowed ^
         --add-data "src\assets;assets" ^
+        --add-data "actions;actions" ^
+        --add-data "demons;demons" ^
+        --add-data "forms;forms" ^
+        --add-data "shapeshifts;shapeshifts" ^
+        --add-data "species;species" ^
+        --add-data "translations.json;." ^
         --collect-all nicegui ^
-        --collect-all pywebview ^
+        --collect-all webview ^
         src\desktop\main.py
     if errorlevel 1 (
         echo [DESKTOP] FAILED.
     ) else (
-        echo [DESKTOP] Done -- dist\Demons and Despair\
+        rem The game data ^(actions, demons, forms, shapeshifts, species, translations.json^) has to have come
+        rem along: the built app loads it and exits 1 if anything is missing ^(core/selfcheck.py^).
+        start "" /wait "dist\Demons and Despair\Demons and Despair.exe" --self-check
+        if errorlevel 1 (
+            echo [DESKTOP] FAILED -- the build is missing its game data ^(JSON^). To see what, run:
+            echo           "dist\Demons and Despair\Demons and Despair.exe" --self-check
+        ) else (
+            echo [DESKTOP] Done -- dist\Demons and Despair\  ^(game data checked^)
+        )
     )
     echo.
 )
@@ -71,7 +85,7 @@ if "%BUILD_IOS%"=="1" (
     echo.
     echo       To build on a Mac:
     echo         toolchain build python3 kivy
-    echo         toolchain create DemonsAndDespair src/mobile/main.py
+    echo         toolchain create DemonsAndDespair .     ^(the project root: main.py + game data^)
     echo         toolchain build DemonsAndDespair
     echo.
 )
