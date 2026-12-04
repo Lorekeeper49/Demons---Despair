@@ -89,7 +89,8 @@ area                  null: a normal Action, you pick its targets.              
                       way, who gets hit too.
                       Everyone in the circle is caught except you: teammates
                       get the healing, enemies the damage, and its ailments,
-                      cures and pushes reach everyone caught.
+                      cures and pushes reach everyone caught
+                      (except TAUNTED, which never lands on your own side).
 radius                The circle's radius in meters (1 tile = 1 meter). Needed   null
                       with an area, more than 0. In Strategy (no map) you pick
                       up to the radius rounded down in targets instead.

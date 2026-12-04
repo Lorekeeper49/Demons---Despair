@@ -135,6 +135,19 @@ class OnTheMap(unittest.TestCase):
         self.assertIsNone(battle.action_refusal(self.hero, [], blast(radius=2.5), center=(2, 3)))  # both: fine
 
 
+class TauntsSpareTeammates(unittest.TestCase):
+    def test_an_area_taunt_never_lands_on_the_users_own_side(self):
+        store.characters.clear()
+        use_dice(self, d20=15, d100=1)  # every ailment roll succeeds
+        roar = blast(area="user", radius=1, inflict_ailments=[("TAUNTED", 100, "ALL")])
+        user = make(DemonCharacter, "User", actions=[roar])
+        friend, foe = make(DemonAlly, "Friend"), make(DemonEnemy, "Foe", health=500)
+        battle = tactics([user, friend], [foe], {user: (2, 2), friend: (2, 3), foe: (3, 2)}, first=user)
+        run(battle.use_action(user, [], roar))
+        self.assertEqual((friend.taunted_by, foe.taunted_by), (None, user))
+        self.assertFalse(friend.has_ailment("TAUNTED"))
+
+
 class WithNoMap(unittest.TestCase):
     def setUp(self):
         store.characters.clear()

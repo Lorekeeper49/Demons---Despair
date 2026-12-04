@@ -877,7 +877,7 @@ class Battle:
         amount = character.max_health * 0.1
         if rule.overtime_kind == "heal":
             healed = min(int(amount), character.max_health - character.health)
-            character.health += healed
+            self._change_health(character, healed)
             if healed:
                 self.log.append(f"{self._name(character)} recovers {healed} HP from {name}.")
         elif rule.overtime_kind == "damage":
@@ -1259,8 +1259,9 @@ class Battle:
         damage_multiplier = form.damage_multiplier
         if self.is_close(user, target):
             damage_multiplier *= form.melee_damage_multiplier
+        mark = len(self.log)
         result = await self._resolve_hit(user, target, damage_multiplier, form.heal_multiplier, d20, d100, element)
-        self._log_hit(user, target, form.name, result)
+        self._log_hit(user, target, form.name, result, at=mark)
 
         if result.hit and form.is_melee and had_paralysis:
             rule = self._ailment_rule("PARALYSIS")
@@ -1470,6 +1471,7 @@ class Battle:
                 str_bonus = user.get_stat_bonus("strength")
                 [d20] = await prompt_roll(20, str_bonus, self._roller(user))
                 d100 = await self._roll_d100(user)
+                mark = len(self.log)
                 result = await self._resolve_hit(
                     user, target, action.damage_multiplier, action.heal_multiplier, d20, d100, chosen[hit_index],
                     allow_counter=False,  # only a plain weapon attack can be countered — see BATTLE_RULES.md
@@ -1479,7 +1481,7 @@ class Battle:
                 if result.hit:
                     result.ailment_applied = await self._maybe_apply_ailment(user, action, hit_index, target)
                 target_results.append(result)
-                self._log_hit(user, target, f"{action.name} (hit {hit_index + 1}/{action.hits})", result)
+                self._log_hit(user, target, f"{action.name} (hit {hit_index + 1}/{action.hits})", result, at=mark)
             results[target] = target_results
 
             if any(r.hit for r in target_results):
@@ -1719,10 +1721,12 @@ class Battle:
                                    target: DemonCharacter) -> str | None:
         """After a hit lands: if any of the Action's ailments can come from this hit, the user rolls
         its own d100 for them (not the hit's d100, which is never under 50 — see _roll_d100 — and
-        not doubled by a crit), and the first one whose chance it's at or under applies. See
-        BATTLE_RULES.md's "Actions"."""
+        not doubled by a crit), and the first one whose chance it's at or under applies. A TAUNTED
+        never lands on the user's own side (an area Action catches teammates too): it would force
+        them to attack the user. See BATTLE_RULES.md's "Actions"."""
+        friendly = self._is_friendly(user, target)
         entries = [(ailment, chance) for ailment, chance, hits in action.inflict_ailments
-                   if hits == "ALL" or hit_index in hits]
+                   if (hits == "ALL" or hit_index in hits) and not (ailment == "TAUNTED" and friendly)]
         if not entries:
             return None
         [roll] = await prompt_roll(100, 0, self._roller(user))
@@ -1949,8 +1953,8 @@ class Battle:
 
     def _explode(self, character: DemonCharacter, body: Body | None, d100: int) -> None:
         """Half its max health × the d100 of the hit that finished it (as a percentage): its own side
-        is healed that much, the other side takes that much BASIC damage (through affinities and
-        Defense), everyone in the blast at once. It can finish others, who explode in turn."""
+        takes that much BASIC damage (through affinities and Defense), the other side is healed that
+        much, everyone in the blast at once. It can finish its teammates, who explode in turn."""
         amount = character.max_health / 2 * d100 / 100
         caught = self.blast_targets(character, body)
         if not caught:
@@ -1960,9 +1964,9 @@ class Battle:
                         f"{', '.join(self._name(c) for c in caught)}.")
         for other in caught:
             if other.ally is character.ally:
-                self._change_health(other, int(amount))
-            else:
                 self._apply_damage(other, 1.0, amount, 100, "BASIC")
+            else:
+                self._change_health(other, int(amount))
 
     def aftermath(self) -> None:
         """Once a REAL battle (never a test one) is over: a party member who died stays dead (saved),
@@ -1997,25 +2001,32 @@ class Battle:
                 return combatant
         raise ValueError("character is not part of this battle")
 
-    def _log_hit(self, user: DemonCharacter, target: DemonCharacter, label: str, result: HitResult) -> None:
+    def _log_hit(
+        self, user: DemonCharacter, target: DemonCharacter, label: str, result: HitResult, *, at: int | None = None,
+    ) -> None:
+        """Log a hit. `at`: where the log was before it was resolved, so the hit comes before what it
+        caused (a knock-out, a death, explosions), which were logged while resolving it."""
+        lines = []
         if not result.hit:
             note = " — countered!" if result.counter and result.counter.hit else ""
-            self.log.append(f"{self._name(user)}'s {label} misses {self._name(target)}{note}.")
+            lines.append(f"{self._name(user)}'s {label} misses {self._name(target)}{note}.")
             if result.counter and result.counter.hit:
-                self.log.append(f"{self._name(target)} counters for {result.counter.health_delta:+.1f} HP.")
-            return
-        crit = " (critical!)" if result.critical else ""
-        technical = f" (technical! cures {result.technical_ailment})" if result.technical else ""
-        ailment = f" — inflicts {result.ailment_applied}" if result.ailment_applied else ""
-        self.log.append(
-            f"{self._name(user)}'s {label} hits {self._name(target)} "
-            f"({result.health_delta:+.1f} HP, {result.element}){crit}{technical}{ailment}."
-        )
-        if result.reflected_delta:
-            self.log.append(
-                f"{self._name(target)}'s REFLECT sends it back — {self._name(user)} takes "
-                f"{result.reflected_delta:+.1f} HP."
+                lines.append(f"{self._name(target)} counters for {result.counter.health_delta:+.1f} HP.")
+        else:
+            crit = " (critical!)" if result.critical else ""
+            technical = f" (technical! cures {result.technical_ailment})" if result.technical else ""
+            ailment = f" — inflicts {result.ailment_applied}" if result.ailment_applied else ""
+            lines.append(
+                f"{self._name(user)}'s {label} hits {self._name(target)} "
+                f"({result.health_delta:+.1f} HP, {result.element}){crit}{technical}{ailment}."
             )
+            if result.reflected_delta:
+                lines.append(
+                    f"{self._name(target)}'s REFLECT sends it back — {self._name(user)} takes "
+                    f"{result.reflected_delta:+.1f} HP."
+                )
+        position = len(self.log) if at is None else at
+        self.log[position:position] = lines
 
     @staticmethod
     def _name(character: DemonCharacter) -> str:

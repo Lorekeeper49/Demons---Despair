@@ -51,6 +51,14 @@ When rolling a d20:
 - A **natural 20** is an critical success (the roulette will show a fixed `50` result, bypassing all modifiers).
 - A **natural 1** is an critical failure (the roulette will show a fixed `-20` result).
 
+### The Party Bonus
+
+The DM can give the whole party a **d20 bonus** (or a penalty) and change it whenever they like. Every d20 any party member rolls, for anything, becomes:
+
+**d20 + the roll's usual bonus + the party bonus**
+
+Enemies never get it, it only affects d20s, and natural 1s and 20s are still `-20` and `50`. If an enemy Puppeteer is controlling a party member's turn, the Puppeteer is the one rolling, so there's no party bonus on that turn.
+
 ---
 
 ## 3. Movement (Tactics Only)
@@ -252,7 +260,7 @@ Some Actions don't pick their targets: they hit **everyone in a circle**.
 - **Around a spot:** you aim at a tile within the Action's range, and the circle is centred there.
 - **A rush:** you charge in a straight line (the Action's own forced movement), and the circle travels with you. Everyone within the radius of you **anywhere along the way**, including where you started, gets hit. The rush stops early at anyone you can't get past, and they get hit too. You move first, then the hits are rolled. If the rush kills you (say, across Dangerous ground), nobody is hit.
 - The **radius** is how many meters (tiles) the circle reaches. A tile is in it if its centre is.
-- **Everyone** with any part of their body in the circle is caught, **except you**, however high they're flying. Your allies get the Action's healing; enemies take its damage. Its ailments, cures and pushes hit everyone caught, allies too, so watch where you aim.
+- **Everyone** with any part of their body in the circle is caught, **except you**, however high they're flying. Your allies get the Action's healing; enemies take its damage. Its ailments, cures and pushes hit everyone caught, allies too, so watch where you aim. (The one exception: Taunted never lands on your own allies.)
 - Every caught target takes all of the Action's hits, each rolled as usual.
 - You can't use it if the circle would catch nobody. If you're Taunted, the circle has to catch whoever taunted you.
 - **In Strategy mode** there's no map, so you pick targets instead: up to the radius rounded down (at least 1). You can pick allies, but never yourself.
@@ -430,3 +438,43 @@ There are no classes — what a character can do comes from their **primary spec
 - **Demon** — only ever played by the computer (as an enemy or an ally), never by a player or the DM. Every demon is one **type** of demon, which gives it just two attacks: a **light** one that uses one attack (normal damage and support, from range) and a **strong** one that uses two attacks (2.5× damage, half support, up close). Each type of demon can change those, and each type has its own size on the map (how many tiles across and long, and how tall). Demons have their own Actions, which no one else can learn — and they can't learn anyone else's. A demon doesn't pick its Actions either: each type of demon has its own list, and every demon of that type has exactly those. The same goes for its stats, skills and elements: they're its type's, and demons never level up.
 
 ---
+
+---
+
+## 16. Falling: Knocked Out, Death and Explosions
+
+### When a Party Member Hits 0 HP
+
+You're not dead. You're **knocked out**:
+
+- You stay where you fell and can still be targeted, but you **skip your turns** and can't counter.
+- You get a **Death Gauge** equal to **half your max HP**. Damage now comes off the Death Gauge instead.
+- **Any healing** gets you back up, healing you from 0.
+- Your Death Gauge **never refills during the battle**. If you get knocked out again, it's exactly where you left it. It only resets once the battle is over.
+- If your Death Gauge runs out, you **die**. Death is permanent.
+
+### Battles Where the Fallen Leave
+
+Some battles are set up so that the fallen **leave the fight** instead. A party member who hits 0 HP is taken out of the battle (off the map, can't be targeted) until it's over, then rejoins the party at **full HP**. Nobody dies in these battles.
+
+### When an Enemy Hits 0 HP
+
+Depending on the enemy, it either:
+
+- **Explodes** (the default), or
+- **Is knocked out** and leaves the fight, disappearing from the map so nobody wastes attacks on it.
+
+### Explosions
+
+Anyone who **dies** explodes, enemy or party member:
+
+- The dead take up no space and vanish from the map.
+- The blast is a **sphere twice the size (volume) of their body**, centered on it. In Strategy mode it catches **everyone**.
+- The blast is **half the exploder's max HP × the d100 of the hit that finished them** (a d100 of 60 means 60%; a critical's doubled d100 makes a bigger blast). Ailments, terrain, falls and other explosions count as 100.
+- The exploder's **own side takes that much damage** (Basic element, reduced by Defense as usual), and the **other side is healed** by that much. An enemy's explosion can get knocked-out party members back up; a party member's explosion eats into knocked-out teammates' Death Gauges.
+- An explosion can finish off the exploder's own teammates, who explode in turn.
+
+### Winning
+
+A side loses once **everyone on it is down**: knocked out, gone or dead.
+

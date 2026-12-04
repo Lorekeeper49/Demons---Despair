@@ -24,6 +24,7 @@ from core.cpu.knowledge import KnowledgeView
 from core.cpu.levels import level_for
 from core.geometry import body_distance
 from core.grid import MAX_ALTITUDE, SPRINT_AP_COST, SquareType
+from core.party import d20_bonus_for
 from core.shapeshifts import SHAPESHIFT_POOL
 from core.species import ELEMENT_CHART
 
@@ -383,7 +384,8 @@ class Mind:
     def _raw_odds(self, target, form_bonus: int = 0) -> float:
         """How likely a hit on `target` is to connect, as far as this CPU can tell."""
         evasion = self.view.stat(target, "dexterity")
-        return hit_odds(self.me.get_stat_bonus("strength") + form_bonus, 0 if target.guarding else evasion)
+        bonus = self.me.get_stat_bonus("strength") + form_bonus + d20_bonus_for(self.battle._roller(self.me))
+        return hit_odds(bonus, 0 if target.guarding else evasion)
 
     def _element_bonus(self, target, element: str | None, *, explore: float = _EXPLORE_WEIGHT) -> float:
         """Spending AP to find out what an element does, (Dragonborn) what using it does to its own
@@ -916,7 +918,8 @@ class Mind:
         """Taking someone over: worth the threat it removes, times the odds of the Charisma roll,
         against the AP and the attacks it gives up. Below level 4 it barely thinks about it."""
         target = option.target
-        odds = control_odds(self.me.get_stat_bonus("charisma"), target.puppet_difficulty)
+        odds = control_odds(self.me.get_stat_bonus("charisma") + d20_bonus_for(self.battle._roller(self.me)),
+                            target.puppet_difficulty)
         if not self.knows("abilities"):
             return 0.2 * odds
         return 1.5 * self.threat(target) * odds - self._ap_cost(target.control_cost)

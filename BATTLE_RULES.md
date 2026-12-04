@@ -335,6 +335,19 @@ The roulette spins and can be stopped two ways:
 (advantage) rolls the whole roulette twice, back to back, and keeps the higher of the two
 results. `-1` (disadvantage) does the same but keeps the lower result.
 
+### The party's d20 bonus
+
+The DM sets one **party d20 bonus** (DM Operator → Party & Enemies; `core/party.py`, saved in
+`party.json` in the user folder, permanent until changed, 0 to start, negative allowed). Every d20
+rolled by a party member (anyone with `.ally`: player characters, DM allies, CPU allies) is
+**d20 + the roll's own bonus + the party bonus**: attacks, Action hits, counters, initiative and its
+tie-breaks, a Puppeteer's control roll, everything, because `prompt_roll` adds it itself for any
+`sides == 20`. Enemies never get it, and no other die does. A natural 1 or 20 is still `-20`/`50`.
+It goes with **who rolls**: a turn a Puppeteer has taken over is rolled by the Puppeteer, so it gets
+the bonus if the Puppeteer is in the party, not if the Puppeteer is an enemy. In a test battle it
+follows the copy's side (someone put on the enemy team doesn't get it). The CPU counts it in its
+own odds to hit and to take control.
+
 ## Movement & speed (Tactics only)
 
 Every combatant has a `speed` stat, in meters — each grid tile is 1 meter. On your turn
@@ -660,7 +673,8 @@ An Action with an `area` doesn't pick its targets: it catches everyone in a circ
   the user**. Height doesn't count: a flyer over a covered tile is caught however high it is.
   Teammates get the Action's support (`heal_multiplier`), everyone else its damage, decided per
   target by `_is_friendly` like any hit. So one area Action can heal the user's allies and hurt
-  the enemies at once. Its ailments, cures and pushes reach whoever's caught, allies included.
+  the enemies at once. Its ailments, cures and pushes reach whoever's caught, allies included, except TAUNTED,
+  which never lands on the user's own side (it would force them to attack the user).
   Every pushed target goes the same way, relative to the user's facing, as with any `target_move`.
 - **Refusals.** A circle that catches nobody is refused (`nobody_caught`). A `TAUNTED` user's area
   Action must catch the taunter (`taunted`), as a normal Action must target it.
@@ -735,6 +749,49 @@ damage instead of double — but an immunity or an absorb you already have stays
 it was; guarding doesn't downgrade either of those. In exchange, your evasion class drops to
 0 until the start of your next turn. Guarding ends your turn immediately. The only thing
 you're allowed to do before guarding is move.
+
+## Falling
+
+What happens at 0 health. Every change to health in battle goes through `Battle._change_health`,
+which is where all of this lives; each combatant's `standing` is `"up"`, `"knocked_out"`, `"out"`
+(left until the battle's over) or `"dead"` (`standing_of`, `is_up`, `in_fight`).
+
+- **A party member** (anyone with `.ally`, a `CPUAlly` included) at 0 health is **knocked out**:
+  it stays on the map and can still be targeted, but its turns are skipped and it can't counter.
+  It gets a **death gauge** of half its max health (`death_gauge_of`). Damage to it comes off the
+  gauge (still through affinities and Defense); **any** healing gets it back up, healing it from 0.
+  The gauge **never refills during the battle**: knocked out again, it's where it was last time.
+  It resets only when the battle ends (it's per battle, on the `Combatant`). When it runs out, the
+  character **dies**.
+- **Battles where the fallen leave** (the `fallen_leave` option at setup, `Battle(...,
+  fallen_leave=True)`): a party member at 0 health instead **leaves the battle** until it's over,
+  taking no space and untargetable, and is back at full health afterwards. No death gauge, no
+  death.
+- **An enemy** at 0 health **explodes** (dies) by default. A `DemonEnemy` (CPU ones included) whose
+  `on_defeat` is `"knock_out"` (set on the sheet or in the creator; `"explode"` is the default)
+  instead **leaves the battle**: off the map, untargetable, so nobody wastes attacks on it.
+- **Dying** takes the character off the map (the dead take up no space) and **explodes** it: a
+  sphere **twice its body's volume** (radius `(6xyz/4π)^⅓` m, `blast_radius`), centred on its body,
+  catching every body still in the fight that it touches (`blast_targets`). In Strategy it catches
+  everyone. Everyone caught on the exploding character's **own side takes damage** (`BASIC`,
+  through affinities and Defense, can be reflected), and everyone on the **other side is healed**, by
+  **half its max health × the d100 of the hit that finished it** as a percentage (as that hit used
+  it: a critical's doubled d100 makes a bigger blast). Anything without a d100 (an ailment tick,
+  terrain, a fall, another explosion) counts as 100. An explosion can finish the dying one's
+  teammates, who explode in turn. An enemy's blast heals knocked-out party members (getting them
+  back up); a party member's blast eats into knocked-out teammates' death gauges.
+- **After a real battle** (`Battle.aftermath()`, never a test battle): a party member that died is
+  **dead for good** (`DemonCharacter.dead`, saved; a dead character can't be put in a battle, and
+  the setup screens leave them out), and one that left comes back at full health. A knocked-out
+  one stays at 0 health.
+- **Who's still standing** for the win is anyone above 0 health: a side is beaten once everyone on
+  it is knocked out, gone or dead.
+- **Assumed, not specified:** a character already at 0 health when the battle starts falls
+  without exploding; an explosion's damage is `BASIC`; a knocked-out character can still be missed
+  (it keeps its evasion); the d100 a critical doubled counts doubled.
+- **The CPU** heals knocked-out teammates (they're among its healing targets) and leaves
+  knocked-out opponents alone (they can't act). It doesn't weigh explosions yet (who a kill's blast
+  would hurt or heal).
 
 ## AI (CPU-controlled combatants)
 

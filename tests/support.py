@@ -18,6 +18,10 @@ import core.store as store
 
 _scratch = tempfile.TemporaryDirectory()
 store._SAVE_FILE = Path(_scratch.name) / "test_save.pkl"
+import core.party as party  # the DM's party d20 bonus: never the real party.json either
+
+party._PARTY_FILE = Path(_scratch.name) / "party.json"
+party._state["d20_bonus"] = 0  # whatever the real file says, tests start from no bonus
 
 # Autosave rewrites the whole roster on every change, which a test doing thousands of hits can't
 # afford. Nothing here needs it, and the redirect above stays as the safety net.

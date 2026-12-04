@@ -87,8 +87,9 @@ def skill_rate(high: int, low: int, tactics: bool, games: int) -> float:
     """How often `high` beats `low`, playing each side half the time. The two sides don't play by the
     same rules (a party member is knocked out at 0 health, an enemy leaves or explodes — see
     BATTLE_RULES.md's "Falling"), so a level is measured from both. The enemies leave rather than
-    explode here: in Strategy every blast catches everyone, which decides most games on its own
-    whatever the levels (the party wins about 1 in 5 at equal levels on this kit)."""
+    explode here: every enemy's blast hurts its own team and heals the party (in Strategy, all of
+    them), which decides most games on its own whatever the levels (the party wins 80-95% at equal
+    levels on this kit)."""
     as_party = win_rate(high, low, tactics, games // 2, "knock_out")
     as_enemy = 1 - win_rate(low, high, tactics, games // 2, "knock_out")
     return (as_party + as_enemy) / 2

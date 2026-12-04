@@ -1,8 +1,8 @@
 """Falling to 0 health: a party member is knocked out (a death gauge of half its max health, healed back
 up by anything, finished off when the gauge runs out) or, in a battle where the fallen leave, leaves
 until it's over; an enemy explodes (or leaves, if it's set to be knocked out). Whoever dies explodes:
-a sphere twice its volume, healing its side and damaging the other by half its max health times the
-d100 of the hit that finished it. The dead stay dead after a real battle."""
+a sphere twice its volume, damaging its own side and healing the other by half its max health times
+the d100 of the hit that finished it. The dead stay dead after a real battle."""
 import pickle
 import unittest
 
@@ -117,16 +117,27 @@ class Enemies(unittest.TestCase):
         battle = tactics([self.hero, self.friend], [self.imp, self.other],
                          {self.hero: (2, 2), self.friend: (3, 3), self.imp: (2, 3), self.other: (1, 3)}, first=self.hero)
         object.__setattr__(self.other, "health", 50)
+        object.__setattr__(self.hero, "health", 30)
+        object.__setattr__(self.friend, "health", 50)
         run(battle.attack(self.hero, self.imp, self.hero.known_forms[0]))
         self.assertEqual((battle.standing_of(self.imp), battle.position_of(self.imp)), ("dead", None))
-        # Half of 40 × a d100 of 100%: 20 to the hero and the friend, +20 for its teammate.
-        self.assertEqual((self.hero.health, self.friend.health, self.other.health), (40, 80, 70))
+        # Half of 40 × a d100 of 100% = 20: its teammate takes it, the hero and the friend are healed by it.
+        self.assertEqual((self.hero.health, self.friend.health, self.other.health), (50, 70, 30))
+
+    def test_the_log_puts_the_hit_before_what_it_caused(self):
+        battle = strategy([self.hero], [self.imp, self.other], first=self.hero)
+        mark = len(battle.log)
+        run(battle.attack(self.hero, self.imp, self.hero.known_forms[0]))
+        lines = battle.log[mark:]
+        self.assertIn("hits Imp", lines[0])
+        self.assertTrue(any("Imp dies" in line for line in lines[1:]))
 
     def test_the_explosion_is_sized_by_the_finishing_hits_d100(self):
         use_dice(self, d20=15, d100=60)  # a d100 of 60: 100 × 0.6 = 60 damage, still enough
         battle = strategy([self.hero], [self.imp, self.other], first=self.hero)
+        object.__setattr__(self.hero, "health", 30)
         run(battle.attack(self.hero, self.imp, self.hero.known_forms[0]))
-        self.assertEqual(self.hero.health, 60 - 12)  # 20 × 0.6
+        self.assertEqual((self.hero.health, self.other.health), (30 + 12, 100 - 12))  # 20 × 0.6
 
     def test_set_to_be_knocked_out_it_leaves_without_exploding(self):
         self.imp.on_defeat = "knock_out"
@@ -149,14 +160,33 @@ class Enemies(unittest.TestCase):
         battle = strategy([self.hero, self.friend], [self.imp, self.other], first=self.hero)
         self.assertEqual(set(battle.blast_targets(self.imp, None)), {self.hero, self.friend, self.other})
 
-    def test_a_dying_party_member_explodes_too_and_explosions_chain(self):
+    def test_a_dying_party_member_explodes_too(self):
         battle = strategy([self.hero, self.friend], [self.imp, self.other], first=self.hero)
+        object.__setattr__(self.imp, "health", 10)
         battle._change_health(self.friend, -100)  # knocked out: gauge 50
-        battle._change_health(self.friend, -50)   # dead: 50 (half of 100 × 100%) heals the party, hurts the enemies
+        battle._change_health(self.friend, -50)   # dead: 50 (half of 100 × 100%) hurts the party, heals the enemies
         self.assertEqual(battle.standing_of(self.friend), "dead")
-        # The imp (40 health) dies of it and explodes in turn: 20 to the hero, +20 to its teammate (already full),
-        # then the friend's blast reaches that teammate: 100 - 50.
-        self.assertEqual((battle.standing_of(self.imp), self.hero.health, self.other.health), ("dead", 40, 50))
+        self.assertEqual((self.hero.health, self.imp.health), (10, 40))
+
+    def test_explosions_chain_through_the_dying_ones_teammates(self):
+        battle = strategy([self.hero, self.friend], [self.imp, self.other], first=self.hero)
+        object.__setattr__(self.friend, "health", 10)
+        battle._change_health(self.other, -100)  # dies: 50 to the imp (40 health), +50 to the party
+        # The imp dies of it and explodes in turn: +20 more for the party (the other is gone already).
+        self.assertEqual((battle.standing_of(self.imp), self.friend.health), ("dead", 80))
+
+    def test_an_enemy_blast_gets_a_knocked_out_party_member_back_up(self):
+        battle = strategy([self.hero, self.friend], [self.imp, self.other], first=self.hero)
+        battle._change_health(self.hero, -60)  # knocked out
+        battle._change_health(self.imp, -40)   # dies: +20 to the party
+        self.assertEqual((battle.standing_of(self.hero), self.hero.health), ("up", 20))
+
+    def test_a_party_blast_eats_a_knocked_out_teammates_death_gauge(self):
+        battle = strategy([self.hero, self.friend], [self.imp, self.other], first=self.hero)
+        battle._change_health(self.hero, -60)    # knocked out: gauge 30
+        battle._change_health(self.friend, -100)
+        battle._change_health(self.friend, -50)  # dies: 50 to the hero's gauge, which runs out
+        self.assertEqual(battle.standing_of(self.hero), "dead")
 
 
 class OffTheMap(unittest.TestCase):

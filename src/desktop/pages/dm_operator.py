@@ -24,6 +24,7 @@ from core.constants import CHARACTER_SHEET_TABS
 from core.manuscript import load_manuscript
 from core.music_song import load_song
 from core.music_library import list_songs, remember_song
+from core.party import party_d20_bonus, set_party_d20_bonus
 from core.store import characters, load_characters
 from desktop.audio import (
     change_ambience, stop_ambience, set_ambience_volume,
@@ -198,11 +199,34 @@ def _roster_panel(*, grid_style: str) -> None:
                 "Pick any characters for either team. Runs on copies, so nothing is saved."
             )
 
+        _party_bonus_row()
+
         with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; width: 100%; gap: 10px;"):
             allies = [c for c in characters if c.ally]
             enemies = [c for c in characters if not c.ally]
             _roster_group("Party", allies)
             _roster_group("Enemies", enemies)
+
+
+def _party_bonus_row() -> None:
+    """The party's d20 bonus (core.party): added to every d20 any party member rolls, on top of the
+    roll's own bonus. Saved as soon as it changes; it stays until the DM changes it again."""
+    def changed(event) -> None:
+        value = event.value
+        if value is None or value != int(value):
+            return  # (mid-typing, or not a whole number: keep the last good one)
+        if int(value) != party_d20_bonus():
+            set_party_d20_bonus(int(value))
+            ui.notify(f"Party d20 bonus: {int(value):+d}", type="info")
+
+    with ui.row().classes("items-center").style("gap: 8px; flex-shrink: 0; width: 100%;"):
+        ui.label("Party d20 bonus").style("color: #aaa; font-size: 12px;")
+        ui.number(value=party_d20_bonus(), step=1, format="%d", on_change=changed).props(
+            "dense outlined dark"
+        ).style("width: 80px;").tooltip(
+            "Added to every d20 every party member rolls (attacks, counters, initiative, control rolls…), "
+            "on top of the roll's own bonus. Enemies never get it."
+        )
 
 
 def _roster_group(label: str, chars: list) -> None:

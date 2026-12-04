@@ -115,14 +115,21 @@ async def prompt_roll(sides: int, bonus: int, *characters: DemonCharacter, advan
     `advantage`: 0 (default) rolls once per character. 1 rolls each character twice and
     keeps the higher result (advantage). -1 rolls each character twice and keeps the
     lower result (disadvantage). Any other value is invalid.
+
+    A d20 also gets the party's d20 bonus for a party member (core.party — the DM's, on top of
+    `bonus`), so every d20 anyone in the party rolls is d20 + `bonus` + that. The natural 1/20
+    results stay -20/50 whatever the bonus.
     """
+    from core.party import d20_bonus_for
     if not characters:
         raise ValueError("prompt_roll requires at least one character")
     if advantage not in (-1, 0, 1):
         raise ValueError("advantage must be -1, 0, or 1")
 
     results = []
+    base_bonus = bonus
     for character in characters:
+        bonus = base_bonus + (d20_bonus_for(character) if sides == 20 else 0)
         if character.is_cpu:
             results.append(_rng_roll(roulette_values(sides, bonus), advantage))
             continue
