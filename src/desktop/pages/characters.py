@@ -6,8 +6,8 @@ from nicegui import ui
 import desktop.state as state
 from core.i18n import options, t
 from core.models import DemonCharacter, _animate_word, character_from_dict
-from core.store import characters, load_characters, save_characters
-from desktop.exporting import export_all
+from core.store import characters, delete_character, load_characters, save_characters
+from desktop.exporting import export_all, export_one
 from desktop.lifecycle import cancel_on_unmount
 
 
@@ -115,23 +115,65 @@ def _rebuild_grid(container: ui.element) -> None:
             "gap: 12px;"
         ):
             for char in characters:
-                _make_card(char)
+                _make_card(char, lambda: _rebuild_grid(container))
 
 
-def _make_card(character: DemonCharacter) -> None:
+def _confirm_delete(character: DemonCharacter, on_deleted) -> None:
+    """Ask before deleting: it can't be undone (only an exported .json brings it back)."""
+    name = _char_name(character)
+    battle = state.current_battle
+    if battle is not None and not state.current_battle_is_test and any(
+            c.character is character for c in battle.combatants):
+        ui.notify(f"{name} is in the battle in progress: end it first.", type="warning")
+        return
+
+    with ui.dialog() as dialog, ui.card().style(
+        "background: #111111; border: 1px solid #333; width: 460px; max-width: 95vw; padding: 20px;"
+    ):
+        ui.label(f"Delete {name}?").classes("cinzel text-red-accent").style("font-size: 18px; font-weight: bold;")
+        ui.label("This removes them from the roster for good, and it can't be undone. To keep a copy, export "
+                 "them first: Import brings an exported character back.").style(
+            "color: #aaa; font-size: 13px; margin: 8px 0 16px;")
+
+        def delete() -> None:
+            dialog.close()
+            try:
+                delete_character(character)
+            except ValueError as exc:
+                ui.notify(str(exc), type="warning")
+                return
+            if state.selected_character is character:
+                state.selected_character = None
+            ui.notify(f"Deleted {name}", type="positive")
+            on_deleted()
+
+        with ui.row().style("gap: 8px; justify-content: flex-end; width: 100%;"):
+            ui.button("Export first", icon="download", on_click=lambda: export_one(character, name)).classes(
+                "dnd-btn-ghost").style("color: #888;")
+            ui.button("Cancel", on_click=dialog.close).classes("dnd-btn-ghost").style("color: #888;")
+            ui.button("Delete", icon="delete", on_click=delete).props("color=red")
+    dialog.open()
+
+
+def _make_card(character: DemonCharacter, on_deleted) -> None:
     def open_char():
         state.selected_character = character
         state.page_subroute = ""
         ui.navigate.to("/character_detail")
 
     with ui.element("div").classes("dnd-card").style(
-        "padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column;"
+        "padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; position: relative;"
         "align-items: center; gap: 6px; transition: border-color 0.15s;"
     ).on("click", open_char).on(
         "mouseenter", lambda e: e.sender.style("border-color: #cc2222;")
     ).on(
         "mouseleave", lambda e: e.sender.style("border-color: #2a2a2a;")
     ):
+        # Delete, in the card's corner; .stop keeps the click from also opening the sheet.
+        ui.button(icon="delete", on_click=lambda: _confirm_delete(character, on_deleted)).props(
+            "flat round dense size=sm color=grey-7"
+        ).style("position: absolute; top: 4px; right: 4px;").on("click.stop", lambda: None).tooltip(
+            "Delete this character")
         if getattr(character, "icon", None):
             ui.image(character.icon).style(
                 "width: 64px; height: 64px; object-fit: cover; border-radius: 6px;"

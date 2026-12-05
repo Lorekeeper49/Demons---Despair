@@ -23,3 +23,14 @@ def load_characters() -> str | None:
         return None
     except Exception as exc:
         return str(exc)
+
+
+def delete_character(character) -> None:
+    """Take this exact character (not one with the same name) out of the roster and save. There's no
+    undo: export it first to keep a copy. Raises ValueError if it isn't in the roster."""
+    for index, existing in enumerate(characters):
+        if existing is character:
+            del characters[index]
+            save_characters()
+            return
+    raise ValueError("that character isn't in the roster")

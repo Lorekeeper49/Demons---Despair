@@ -1,5 +1,5 @@
-"""Custom skill bonuses (an extra on top of ability + proficiency, e.g. a feat) and exporting
-characters to JSON files that Import reads back."""
+"""Custom skill bonuses (an extra on top of ability + proficiency, e.g. a feat), exporting characters
+to JSON files that Import reads back, and deleting them from the roster."""
 import json
 import pickle
 import tempfile
@@ -97,6 +97,26 @@ class Exporting(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.folder.iterdir()), sorted(p.name for p in written))
         back = [character_from_dict(json.loads(p.read_text(encoding="utf-8"))) for p in written]
         self.assertEqual([x.to_dict() for x in back], [x.to_dict() for x in (a, b, c)])
+
+
+class Deleting(unittest.TestCase):
+    def setUp(self):
+        store.characters.clear()
+
+    def test_it_removes_that_exact_character_and_saves(self):
+        twin, other_twin = hero(names={"English": "Twin"}), hero(names={"English": "Twin"})
+        store.delete_character(twin)
+        self.assertEqual(store.characters, [other_twin])
+        self.assertIs(store.characters[0], other_twin)
+        store.characters.clear()
+        store.load_characters()  # what was saved (tests/support's scratch file)
+        self.assertEqual([c.to_dict() for c in store.characters], [other_twin.to_dict()])
+
+    def test_one_not_in_the_roster_is_refused(self):
+        gone = hero()
+        store.delete_character(gone)
+        with self.assertRaises(ValueError):
+            store.delete_character(gone)
 
 
 if __name__ == "__main__":
