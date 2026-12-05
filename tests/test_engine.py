@@ -319,6 +319,17 @@ class CPUPuppeteer(unittest.TestCase):
         self.assertIsNone(self.hero.controlled_by)
 
 
+class SkillRanks(unittest.TestCase):
+    def test_each_rank_adds_the_proficiency_bonus_and_incompetence_takes_it_away(self):
+        import core.store as store
+        store.characters.clear()
+        hero = make(DemonCharacter, "Hero", dexterity=14, proficiency_bonus=3,
+                    proficencies={"Stealth": -1, "Acrobatics": 2})
+        self.assertEqual(hero.get_skill_bonus("Stealth"), 2 - 3)        # incompetent
+        self.assertEqual(hero.get_skill_bonus("Sleight of Hand"), 2)    # untrained
+        self.assertEqual(hero.get_skill_bonus("Acrobatics"), 2 + 6)     # expertise
+
+
 class StartingActionPoints(unittest.TestCase):
     """Everyone starts every battle with exactly their Technique in AP: none carried over from a
     previous battle, none from the action meter."""

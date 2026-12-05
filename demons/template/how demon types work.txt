@@ -25,8 +25,8 @@ stats                 The six battle stats: health (its max health, at least    
                       technique, support. Leave one out and it gets its default.
 ability_scores        vigor, dexterity, constitution, intelligence, wisdom,      10 each
                       charisma.
-skills                Skill -> rank (0 untrained, 1 proficient, 2 expertise,     0 each
-                      ...). The skills are the 18 in the template ("Arcana" is
+skills                Skill -> rank (-1 incompetent, 0 untrained, 1 proficient,  0 each
+                      2 expertise, ...). The skills are the 18 in the template ("Arcana" is
                       also accepted for "Ethereal").
 
 ability scores and skill don't need to exist, they're just there so the game doesn't break

@@ -1,6 +1,10 @@
 import json
 from pathlib import Path
 
+import copy
+import inspect
+
+from core.ailments import AILMENT_RULES
 from core.constants import ALL_ELEMENTS
 from core.species import can_equip_matches
 from core.validation import check_cost, repaired_cost
@@ -175,6 +179,80 @@ class Action:
 
     def __iter__(self):
         yield from vars(self).items()
+
+# The directions a self_move / target_move can go, counted from the way the user faces.
+MOVE_DIRECTIONS = ("forward", "back", "left", "right")
+
+
+def action_fields() -> list[str]:
+    """Every key an Action's dictionary (a file in actions/, a demon type's, a custom one) can have."""
+    return [name for name in inspect.signature(Action.__init__).parameters if name != "self"]
+
+
+def check_action_details(action: Action, what: str = None) -> None:
+    """The checks the tests make on every file in actions/, for an Action that has no test watching
+    it (one a character makes for itself): known ailments, each chance 1-100, hit numbers the Action
+    has, and moves of [distance, direction]."""
+    what = what or f"action {action.name!r}"
+    if not str(action.name or "").strip():
+        raise ValueError("an Action needs a name")
+    for entry in action.inflict_ailments:
+        if len(entry) != 3:
+            raise ValueError(f"{what}: each inflicted ailment is [ailment, chance, which hits], not {list(entry)!r}")
+        name, chance, hits = entry
+        if name not in AILMENT_RULES:
+            raise ValueError(f"{what}: {name!r} isn't an ailment")
+        if isinstance(chance, bool) or not isinstance(chance, (int, float)) or not 0 < chance <= 100:
+            raise ValueError(f"{what}: {name}'s chance must be above 0 and at most 100, not {chance!r}")
+        if hits != "ALL" and (not isinstance(hits, (list, tuple)) or not hits or any(
+                isinstance(h, bool) or not isinstance(h, int) or not 0 <= h < action.hits for h in hits)):
+            raise ValueError(f'{what}: {name}\'s hits must be "ALL" or hit numbers from 0 to {action.hits - 1}, '
+                             f"not {hits!r}")
+    for name in action.cure_ailments:
+        if name not in AILMENT_RULES:
+            raise ValueError(f"{what}: {name!r} isn't an ailment it could cure")
+    for label, move in (("self_move", action.self_move), ("target_move", action.target_move)):
+        if move is None:
+            continue
+        if (len(move) != 2 or isinstance(move[0], bool) or not isinstance(move[0], int) or move[0] < 1
+                or move[1] not in MOVE_DIRECTIONS):
+            raise ValueError(f"{what}: {label} must be [distance of 1 or more, one of "
+                             f"{', '.join(MOVE_DIRECTIONS)}], not {list(move)!r}")
+    for label in ("hits", "targets", "range"):
+        value = getattr(action, label)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise ValueError(f"{what}: {label} must be a whole number of 1 or more, not {value!r}")
+    for label in ("damage_multiplier", "heal_multiplier"):
+        value = getattr(action, label)
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"{what}: {label} must be a number, not {value!r}")
+
+
+def action_from_dict(data: dict, what: str = "the Action") -> Action:
+    """An Action from its dictionary (a copy: nothing in `data` is shared with it). Unknown keys and
+    missing required ones are a ValueError naming them, rather than Python's TypeError."""
+    if not isinstance(data, dict):
+        raise ValueError(f"{what} must be a JSON object of an Action's fields, not {type(data).__name__}")
+    fields = action_fields()
+    unknown = [key for key in data if key not in fields]
+    if unknown:
+        raise ValueError(f"{what}: unknown field(s) {', '.join(map(repr, unknown))} "
+                         f"(see actions/template/how actions work.txt)")
+    missing = [key for key in ("name", "description", "cost", "available_elements") if key not in data]
+    if missing:
+        raise ValueError(f"{what} is missing {', '.join(map(repr, missing))}")
+    return Action(**copy.deepcopy(data))
+
+
+def action_to_dict(action: Action) -> dict:
+    """An Action as plain JSON-ready data (the shape a file in actions/ has)."""
+    data = copy.deepcopy(dict(action))
+    data["inflict_ailments"] = [list(entry) for entry in data.get("inflict_ailments", [])]
+    for key in ("self_move", "target_move"):
+        if data.get(key) is not None:
+            data[key] = list(data[key])
+    return {key: data[key] for key in action_fields() if key in data}
+
 
 # Ready-made actions by name. Empty for now — fill it like
 #   {a.name: a for a in (Action("Name", "description", cost=3), ...)}

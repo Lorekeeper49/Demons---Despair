@@ -8,6 +8,8 @@ from core.attack_forms import available_forms, is_innate_for
 from core.shapeshifts import SHAPESHIFT_POOL
 from core.species import DEFAULT_CONTROL_COST, KNOWABLE_ELEMENTS
 from desktop.cpu_level_picker import cpu_level_picker
+from desktop.action_creator import import_action_files, open_action_creator
+from desktop.exporting import export_one
 from core.demons import DEMON_TYPES
 from core.describe import action_badges, demon_type_summary
 from desktop.species_ui import (
@@ -62,6 +64,11 @@ def character_detail_view() -> None:
         ).style("color: white;")
         ui.label(char_name).classes("cinzel").style(
             "font-size: 22px; font-weight: bold; color: #cc2222; flex: 1;"
+        )
+        ui.button("Export", icon="download", on_click=lambda: export_one(character, char_name)).classes(
+            "dnd-btn-ghost"
+        ).style("font-size: 12px; padding: 4px 12px;").tooltip(
+            "Save this character as a .json file (the Characters screen's Import reads it back)"
         )
 
     # ── Tab bar ───────────────────────────────────────────────────────────────────
@@ -293,9 +300,11 @@ def _render_stats(character: DemonCharacter) -> None:
 
 
 def _render_skills(character: DemonCharacter) -> None:
-    """Every skill, with its ability's bonus plus proficiency, and an editable rank (0 =
-    untrained, 1 = proficient, 2 = expertise, ...)."""
-    ui.label(f"Proficiency bonus: +{character.proficency_bonus} per rank").style(
+    """Every skill, with its total (ability bonus + proficiency + custom bonus), an editable rank
+    (-1 = incompetent, 0 = untrained, 1 = proficient, 2 = expertise, ...) and an editable custom
+    bonus (a feat, an item… — DemonCharacter.skill_bonuses)."""
+    ui.label(f"Proficiency bonus: +{character.proficency_bonus} per rank. "
+             "Bonus: a custom extra on top (a feat, an item…).").style(
         "color: #555; font-size: 11px; font-style: italic; margin-bottom: 6px;"
     )
     demon = character.current_demon_type is not None
@@ -305,6 +314,12 @@ def _render_skills(character: DemonCharacter) -> None:
     def set_rank(skill: str, value) -> None:
         # Assigning a fresh dict (rather than editing in place) is what triggers the autosave.
         character.proficencies = {**character.proficencies, skill: int(value or 0)}
+        bonus_labels[skill].text = f"{character.get_skill_bonus(skill):+d}"
+
+    def set_extra(skill: str, value) -> None:
+        if value is None or value != int(value):
+            return  # (mid-typing)
+        character.skill_bonuses = {**character.skill_bonuses, skill: int(value)}  # fresh dict: autosaves
         bonus_labels[skill].text = f"{character.get_skill_bonus(skill):+d}"
 
     bonus_labels: dict[str, ui.label] = {}
@@ -320,11 +335,19 @@ def _render_skills(character: DemonCharacter) -> None:
             if demon:
                 rank = character.proficencies[skill]
                 ui.label(f"rank {rank}" if rank else "").style("color: #666; font-size: 11px; width: 64px;")
+                extra = character.skill_bonuses.get(skill, 0)
+                ui.label(f"{extra:+d} bonus" if extra else "").style("color: #666; font-size: 11px; width: 64px;")
                 continue
             ui.number(
-                value=character.proficencies[skill], min=0, step=1,
+                value=character.proficencies[skill], min=-1, step=1,
                 on_change=lambda e, skill=skill: set_rank(skill, e.value),
-            ).style("width: 64px; background: #1e1e1e; color: white;").props("dense outlined").tooltip("Rank")
+            ).style("width: 64px; background: #1e1e1e; color: white;").props("dense outlined").tooltip("Rank: -1 incompetent, 0 untrained, 1 proficient, 2 expertise")
+            ui.number(
+                "bonus", value=character.skill_bonuses.get(skill, 0), step=1, format="%d",
+                on_change=lambda e, skill=skill: set_extra(skill, e.value),
+            ).style("width: 64px; background: #1e1e1e; color: white;").props("dense outlined").tooltip(
+                f"A custom bonus added to {skill} on top of ability and proficiency"
+            )
 
 
 def _render_actions(character: DemonCharacter, refresh_tab) -> None:
@@ -371,7 +394,8 @@ def _render_actions(character: DemonCharacter, refresh_tab) -> None:
 
 def _actions_section(character: DemonCharacter) -> None:
     """The character's Actions, and (below) every ready-made one its species can equip: tap one to
-    add or remove it."""
+    add or remove it. Its own Actions (made in the Action creator or imported from JSON) can be
+    edited or removed on their cards."""
     @ui.refreshable
     def section() -> None:
         actions = [a for a in getattr(character, "actions", []) if isinstance(a, Action)]
@@ -381,18 +405,46 @@ def _actions_section(character: DemonCharacter) -> None:
         )
         if not actions:
             ui.label(t("no_actions")).style("color: #555; font-style: italic; font-size: 12px;")
+        is_demon = character.current_demon_type is not None
         for a in actions:
+            custom = not is_demon and character.is_custom_action(a)
             with ui.element("div").classes("dnd-card").style("padding: 12px 14px; margin-bottom: 8px;"):
-                ui.label(a.name).style("color: white; font-size: 14px; font-weight: bold;")
+                with ui.row().classes("w-full items-center").style("gap: 8px; flex-wrap: nowrap;"):
+                    ui.label(a.name).style("color: white; font-size: 14px; font-weight: bold; flex: 1;")
+                    if custom:
+                        ui.label("custom").style(
+                            "color: #cc2222; font-size: 10px; border: 1px solid #cc2222; border-radius: 4px;"
+                            "padding: 0 6px;"
+                        ).tooltip("This character's own Action (made in the Action creator or imported)")
+
+                        def edit(a=a) -> None:
+                            open_action_creator(character, section.refresh, existing=a)
+
+                        def remove(a=a) -> None:
+                            character.forget_action(a.name)
+                            section.refresh()
+
+                        ui.button(icon="edit", on_click=edit).props("flat round dense").style(
+                            "color: #888;").tooltip("Edit this Action")
+                        ui.button(icon="delete", on_click=remove).props("flat round dense").style(
+                            "color: #888;").tooltip("Remove this Action")
                 if a.description:
                     ui.label(a.description).style("color: #888; font-size: 12px; margin-top: 4px;")
                 with ui.row().style("gap: 12px; flex-wrap: wrap; margin-top: 6px;"):
                     for badge in action_badges(a):
                         ui.label(badge).style("color: #aaa; font-size: 11px;")
 
-        if character.current_demon_type is not None:
+        if is_demon:
             hint(f"A demon has its type's Actions ({character.demon_type}): they're set in its file in demons/.")
             return
+        with ui.row().style("gap: 8px; flex-wrap: wrap; margin: 4px 0 4px;"):
+            ui.button("Create an Action", icon="add",
+                      on_click=lambda: open_action_creator(character, section.refresh)).classes(
+                "dnd-btn-ghost").style("font-size: 12px;")
+            ui.button("Import Action JSON", icon="upload",
+                      on_click=lambda: import_action_files(character, section.refresh)).classes(
+                "dnd-btn-ghost").style("font-size: 12px;").tooltip(
+                "A .json file with an Action's fields (like a file in actions/), or a list of them")
         pool = character.equippable_actions()
         if not pool:
             return

@@ -7,6 +7,7 @@ import desktop.state as state
 from core.i18n import options, t
 from core.models import DemonCharacter, _animate_word, character_from_dict
 from core.store import characters, load_characters, save_characters
+from desktop.exporting import export_all
 from desktop.lifecycle import cancel_on_unmount
 
 
@@ -69,9 +70,13 @@ async def characters_view() -> None:
                     "font-size: 14px; color: rgba(255,0,0,0.4); margin-bottom: 3px;"
                 )
 
-        ui.button(icon="person_add", on_click=open_add_dialog).props("flat round").style(
-            "color: white;"
-        ).tooltip(t("add_character"))
+        with ui.row().classes("items-center").style("gap: 4px;"):
+            ui.button(icon="download", on_click=lambda: export_all(list(characters))).props("flat round").style(
+                "color: white;"
+            ).tooltip("Export every character to a folder (one .json each; Import reads them back)")
+            ui.button(icon="person_add", on_click=open_add_dialog).props("flat round").style(
+                "color: white;"
+            ).tooltip(t("add_character"))
 
     title_task = asyncio.create_task(_animate_word(page_title, "CHARACTERS", "OBJECTS", "CREATIONS", "HUMANOIDS"))
     cancel_on_unmount(title_task)

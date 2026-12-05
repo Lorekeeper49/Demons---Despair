@@ -1,0 +1,103 @@
+"""Custom skill bonuses (an extra on top of ability + proficiency, e.g. a feat) and exporting
+characters to JSON files that Import reads back."""
+import json
+import pickle
+import tempfile
+import unittest
+from pathlib import Path
+
+import tests.support  # noqa: F401  (keeps the real save and party file out of it)
+import core.store as store
+from core.characters import character_from_dict, export_character, export_roster
+from core.constants import ALL_SKILLS
+from core.models import CPUEnemy, DemonAlly, DemonCharacter
+
+
+STATS = dict(health=40, strength=10, defense=0, speed=6, technique=10, support=10)
+
+
+def hero(**kw):
+    kw.setdefault("names", {"English": "Astaris"})
+    kw.setdefault("wisdom", 17)
+    return DemonCharacter(species="Human", proficiency_bonus=3, **STATS, **kw)
+
+
+class SkillBonuses(unittest.TestCase):
+    def setUp(self):
+        store.characters.clear()
+
+    def test_the_bonus_adds_on_top_of_ability_and_proficiency(self):
+        astaris = hero(proficencies={"Perception": 2}, skill_bonuses={"Perception": 5})
+        self.assertEqual(astaris.get_skill_bonus("Perception"), 3 + 6 + 5)
+        self.assertEqual(astaris.get_skill_bonus("Insight"), 3)            # no bonus elsewhere
+
+    def test_every_skill_is_held_and_defaults_to_zero(self):
+        plain = hero()
+        self.assertEqual(set(plain.skill_bonuses), set(ALL_SKILLS))
+        self.assertTrue(all(v == 0 for v in plain.skill_bonuses.values()))
+
+    def test_arcana_is_an_alias_for_ethereal(self):
+        self.assertEqual(hero(skill_bonuses={"Arcana": 2}).skill_bonuses["Ethereal"], 2)
+
+    def test_bad_input_is_refused_on_creation(self):
+        for bad in ({"Juggling": 1}, {"Perception": 1.5}, {"Perception": True}):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                hero(skill_bonuses=bad)
+
+    def test_negative_bonuses_are_allowed(self):
+        self.assertEqual(hero(skill_bonuses={"Stealth": -2}).get_skill_bonus("Stealth"), -2)
+
+    def test_assigning_a_fresh_dict_saves_it(self):
+        astaris = hero()
+        astaris.skill_bonuses = {**astaris.skill_bonuses, "Perception": 5}
+        reloaded = pickle.loads(pickle.dumps(astaris))
+        self.assertEqual(reloaded.skill_bonuses["Perception"], 5)
+
+    def test_an_old_save_without_the_field_gets_zeros(self):
+        astaris = hero()
+        state = dict(astaris.__dict__)
+        del state["skill_bonuses"]
+        old = DemonCharacter.__new__(DemonCharacter)
+        old.__setstate__(state)
+        self.assertEqual(old.skill_bonuses, {skill: 0 for skill in ALL_SKILLS})
+
+    def test_json_round_trip_keeps_only_nonzero_bonuses(self):
+        data = hero(skill_bonuses={"Perception": 5}).to_dict()
+        self.assertEqual(data["skill_bonuses"], {"Perception": 5})
+        self.assertEqual(character_from_dict(data).get_skill_bonus("Perception"), 3 + 5)
+
+
+class Exporting(unittest.TestCase):
+    def setUp(self):
+        store.characters.clear()
+        self.folder = Path(tempfile.mkdtemp(prefix="dnd_export_test_"))
+
+    def test_an_exported_character_imports_back_the_same(self):
+        astaris = hero(proficencies={"Perception": 2}, skill_bonuses={"Perception": 5})
+        path = export_character(astaris, self.folder / "astaris.json")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        self.assertEqual(data, astaris.to_dict())
+        copy = character_from_dict(data)
+        self.assertEqual(copy.to_dict(), astaris.to_dict())
+        self.assertEqual(copy.get_skill_bonus("Perception"), 14)
+
+    def test_the_class_survives_the_trip(self):
+        for cls in (DemonAlly, CPUEnemy):
+            with self.subTest(cls=cls.__name__):
+                one = cls(names={"English": cls.__name__}, species="Human", **STATS)
+                back = character_from_dict(json.loads(export_character(one, self.folder / "x.json").read_text("utf-8")))
+                self.assertIs(type(back), cls)
+
+    def test_the_roster_writes_one_file_each_and_never_overwrites_a_namesake(self):
+        a = hero(names={"English": "Twin"})
+        b = hero(names={"English": "Twin"}, wisdom=8)
+        c = hero(names={"English": "Ölga"})
+        written = export_roster([a, b, c], self.folder)
+        self.assertEqual(len({p.name.lower() for p in written}), 3)
+        self.assertEqual(sorted(p.name for p in self.folder.iterdir()), sorted(p.name for p in written))
+        back = [character_from_dict(json.loads(p.read_text(encoding="utf-8"))) for p in written]
+        self.assertEqual([x.to_dict() for x in back], [x.to_dict() for x in (a, b, c)])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -42,7 +42,11 @@ _FIELD_STYLE = "background: #1e1e1e; color: white;"
 
 
 def character_creator_view() -> None:
-    ui.query("body").style("margin: 0;")
+    # The creator scrolls as a whole page. The app is a single page, so the screen you came from
+    # (Characters, the title, the DM Operator…) may have left the body unscrollable and the page a
+    # fixed-height flex column: undo both, or the bottom of the form can't be reached.
+    ui.query("body").style("margin: 0; overflow: auto;")
+    ui.query(".q-page").style("display: block; height: auto;")
 
     with ui.row().classes("w-full items-center").style("padding: 8px 16px 8px 8px; gap: 4px;"):
         ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/characters")).props(
@@ -66,6 +70,7 @@ def character_creator_view() -> None:
         "health": 20, "strength": 10, "defense": 0, "speed": 6.0, "technique": 10, "support": 10,
         "vigor": 10, "dexterity": 10, "constitution": 10, "intelligence": 10, "wisdom": 10, "charisma": 10,
         "skills": {skill: 0 for skill in ALL_SKILLS},
+        "skill_bonuses": {skill: 0 for skill in ALL_SKILLS},
         "proficiency_bonus": 2, "initiative_bonus": 0, "attack_limit": 1,
         "credits": 0,
         "control_cost": DEFAULT_CONTROL_COST, "puppet_difficulty": DEFAULT_PUPPET_DIFFICULTY, "uncontrollable": False,
@@ -268,15 +273,23 @@ def character_creator_view() -> None:
                     ).props("dense outlined")
 
             _section_label("SKILLS")
-            ui.label("Rank 0 = untrained, 1 = proficient, 2 = expertise.").style(
+            ui.label("Rank -1 = incompetent, 0 = untrained, 1 = proficient, 2 = expertise. "
+                     "Bonus: a custom extra on top (a feat, an item…), 0 = none.").style(
                 "color: #555; font-size: 11px; font-style: italic; margin-bottom: 4px;"
             )
             with ui.row().style("gap: 10px; flex-wrap: wrap; width: 100%;"):
                 for skill in ALL_SKILLS:
-                    ui.number(
-                        f"{skill} ({SKILL_ABILITIES[skill][:3].upper()})", value=form["skills"][skill], min=0, step=1,
-                        on_change=lambda e, skill=skill: form["skills"].__setitem__(skill, int(e.value or 0)),
-                    ).style(_FIELD_STYLE + "width: 150px;").props("dense outlined")
+                    with ui.row().style("gap: 2px; flex-wrap: nowrap;"):
+                        ui.number(
+                            f"{skill} ({SKILL_ABILITIES[skill][:3].upper()})", value=form["skills"][skill], min=-1, step=1,
+                            on_change=lambda e, skill=skill: form["skills"].__setitem__(skill, int(e.value or 0)),
+                        ).style(_FIELD_STYLE + "width: 140px;").props("dense outlined").tooltip("Rank")
+                        ui.number(
+                            "bonus", value=form["skill_bonuses"][skill], step=1, format="%d",
+                            on_change=lambda e, skill=skill: form["skill_bonuses"].__setitem__(skill, int(e.value or 0)),
+                        ).style(_FIELD_STYLE + "width: 58px;").props("dense outlined").tooltip(
+                            f"A custom bonus added to {skill} on top of ability and proficiency"
+                        )
 
             _section_label("BATTLE SETTINGS")
             with ui.row().style("gap: 10px; flex-wrap: wrap; width: 100%;"):
@@ -399,6 +412,7 @@ def _create(form: dict) -> None:
         vigor=form["vigor"], dexterity=form["dexterity"], constitution=form["constitution"],
         intelligence=form["intelligence"], wisdom=form["wisdom"], charisma=form["charisma"],
         proficencies={skill: rank for skill, rank in form["skills"].items() if rank},
+        skill_bonuses={skill: bonus for skill, bonus in form["skill_bonuses"].items() if bonus},
         proficiency_bonus=form["proficiency_bonus"],
         image=form["image"].strip() or None, icon=form["icon"].strip() or None,
         initiative_bonus=form["initiative_bonus"], attack_limit=form["attack_limit"],

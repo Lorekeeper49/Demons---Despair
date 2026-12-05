@@ -6,6 +6,15 @@ the game never loads). To make a new one, copy template.json into actions/, rena
 frost_cleave.json) and change what's in it. Characters learn Actions from their sheet; the app
 reads the folder when it starts.
 
+A character can also have Actions of its OWN, which nobody else gets: on its sheet's Actions tab,
+"Create an Action" opens the Action creator (every field below), and "Import Action JSON" reads a
+.json file written exactly like these (one Action, or a list of them [ {...}, {...} ]). Either way
+the Action is copied onto that character, like one written out in a demon type's file; it doesn't
+go in this folder. A character's own Action can't use a name already in this folder, a left-out
+can_equip means the character's own species, and it's checked as it's added (a misspelled ailment,
+species or form is refused then, not left for the tests). Demons can't have one: theirs come from
+their type.
+
 You can leave out any field except "name", "description", "cost" and "available_elements". A
 left-out field gets the value in the right-hand column. If a file has a mistake the app checks for
 (a bad cost, element, area or radius, or a name used twice), the app won't start, and the error

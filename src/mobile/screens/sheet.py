@@ -18,7 +18,7 @@ from core.shapeshifts import SHAPESHIFT_POOL, with_article
 from core.species import KNOWABLE_ELEMENTS
 from mobile import theme
 from mobile.screens.base import Page
-from mobile.widgets import Bar, Chip, Column, Flow, Picker, Row, Text, card, heading, hint, search_box
+from mobile.widgets import Bar, Btn, Chip, Column, Flow, Picker, Row, Text, card, heading, hint, search_box
 
 # How many "add a shapeshift" matches to list at once (there are ~250).
 SHAPESHIFT_MATCHES = 12
@@ -122,7 +122,8 @@ class SheetScreen(Page):
             stat_row(body, t(stat), getattr(c, stat), exp(stat))
 
     def skills(self, body: Column, c: DemonCharacter) -> None:
-        body.add_widget(hint(f"Proficiency bonus: +{c.proficency_bonus} per rank. Ranks are set by the DM."))
+        body.add_widget(hint(f"Proficiency bonus: +{c.proficency_bonus} per rank, plus any custom bonus. "
+                             "Ranks and bonuses are set by the DM."))
         if c.current_demon_type is not None:
             body.add_widget(demon_stats_hint(c))
         for skill in ALL_SKILLS:
@@ -131,9 +132,10 @@ class SheetScreen(Page):
             ability = Text(SKILL_ABILITIES[skill][:3].upper(), color=theme.DIM, size=theme.SMALL, size_hint_x=None,
                            width=dp(40))
             row.add_widget(ability)
-            rank = c.proficencies[skill]
-            row.add_widget(Text(f"rank {rank}" if rank else "", color=theme.DIMMER, size=theme.SMALL,
-                                size_hint_x=None, width=dp(52)))
+            rank, extra = c.proficencies[skill], c.skill_bonuses.get(skill, 0)
+            notes = [f"rank {rank}"] * bool(rank) + [f"{extra:+d}"] * bool(extra)  # (+N: its custom bonus)
+            row.add_widget(Text(" ".join(notes), color=theme.DIMMER, size=theme.SMALL,
+                                size_hint_x=None, width=dp(76)))
             row.add_widget(Text(f"{c.get_skill_bonus(skill):+d}", color=theme.RED, bold=True, align="right",
                                 size_hint_x=None, width=dp(40)))
             body.add_widget(row)
@@ -324,12 +326,20 @@ class SheetScreen(Page):
         actions = [a for a in c.actions if isinstance(a, Action)]
         if not actions:
             body.add_widget(hint(t("no_actions")))
+        is_demon = c.current_demon_type is not None
         for a in actions:
+            custom = not is_demon and c.is_custom_action(a)
             entry = card()
-            entry.add_widget(Text(a.name, bold=True))
+            entry.add_widget(Text(a.name + ("  (custom)" if custom else ""), bold=True))
             if a.description:
                 entry.add_widget(Text(a.description, color=theme.DIM, size=theme.SMALL))
             entry.add_widget(Text("   ".join(action_badges(a)), color=theme.rgba("#aaaaaa"), size=theme.SMALL))
+            if custom:  # not in the pool's chips below, so it needs its own way off the sheet
+                def remove(name=a.name) -> None:
+                    c.forget_action(name)
+                    self.refresh()
+
+                entry.add_widget(Btn("Remove", remove, primary=False, color=theme.DIM))
             body.add_widget(entry)
         if c.current_demon_type is not None:
             body.add_widget(hint(f"A demon has its type's Actions ({c.demon_type}): they're set in its file in demons/."))

@@ -7,8 +7,8 @@ import re
 
 import copy
 
-from core.actions import ACTION_POOL, Action
-from core.attack_forms import available_forms, form_from_dict, form_from_pool, innate_forms, is_innate_for
+from core.actions import ACTION_POOL, Action, action_from_dict, check_action_details
+from core.attack_forms import ORIGIN_FORM_POOL, available_forms, form_from_dict, form_from_pool, innate_forms, is_innate_for
 from core.demons import DEFAULT_DEMON_TYPE, EXP_FIELDS, STAT_FIELDS, DemonType, find_demon_type
 from core.constants import ABILITY_SCORES, ALL_SKILLS, BATTLE_STATS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.items import Item
@@ -31,7 +31,7 @@ def _stat_attr(stat: str) -> str:
 
 
 def _normalize_skills(raw, *, strict: bool) -> dict:
-    """Every character carries every skill (rank 0 = untrained), so a skill bonus can be
+    """Every character carries every skill (rank -1 = incompetent, 0 = untrained), so a skill bonus can be
     computed for anyone. `raw` is skill -> rank multiplier, or (older saves) a bare list of
     proficient skill names, each meaning rank 1. "Arcana" is accepted as the old spelling of
     "Ethereal". An unknown skill name raises if `strict`, and is dropped otherwise (so an old
@@ -49,6 +49,22 @@ def _normalize_skills(raw, *, strict: bool) -> dict:
             continue
         skills[skill] = rank
     return skills
+
+
+def _normalize_skill_bonuses(raw, *, strict: bool) -> dict:
+    """skill -> custom bonus (a whole number, 0 = none), for every skill: a flat extra on top of the
+    ability bonus and proficiency (a feat, a magic item, the DM's say-so). Missing skills get 0;
+    "Arcana" means "Ethereal". An unknown skill or a non-whole number raises if `strict` and is
+    dropped otherwise (so an old or hand-edited save still loads)."""
+    bonuses = {skill: 0 for skill in ALL_SKILLS}
+    for skill, bonus in (raw or {}).items():
+        skill = "Ethereal" if skill == "Arcana" else skill
+        if skill not in bonuses or isinstance(bonus, bool) or not isinstance(bonus, int):
+            if strict:
+                raise ValueError(f"bad skill bonus: {skill!r}: {bonus!r}")
+            continue
+        bonuses[skill] = bonus
+    return bonuses
 
 
 def _default_file_id(names: dict) -> str:
@@ -183,6 +199,8 @@ class DemonCharacter:
         # per-rank amount a skill bonus gets added
         proficencies: dict[str, float] = None,
         proficiency_bonus: int = 2,
+        # skill -> a custom flat bonus on top of that (0 = none), see _normalize_skill_bonuses
+        skill_bonuses: dict[str, int] = None,
         # battle configuration
         initiative_bonus: int = 0,
         attack_limit: int = 1,
@@ -244,6 +262,7 @@ class DemonCharacter:
 
         _set("proficencies", _normalize_skills(proficencies, strict=True))
         _set("proficency_bonus", proficiency_bonus)
+        _set("skill_bonuses", _normalize_skill_bonuses(skill_bonuses, strict=True))
 
         _set("initiative_bonus", initiative_bonus)
         _set("attack_limit", attack_limit)
@@ -373,6 +392,7 @@ class DemonCharacter:
         state["species"] = canonical_species_name(state.get("species"))  # "humans" -> "Human"
         state["secondary_species"] = canonical_species_name(state.get("secondary_species")) or None
         state["proficencies"] = _normalize_skills(state.get("proficencies"), strict=False)
+        state["skill_bonuses"] = _normalize_skill_bonuses(state.get("skill_bonuses"), strict=False)
         state["known_forms"] = _with_innate_forms(state["known_forms"], state["species"])
         # An old name for a shapeshift ("Bear") becomes the pool's name for it ("Brown Bear"). A name
         # the pool doesn't know is kept as it is, unusable but not lost.
@@ -409,6 +429,7 @@ class DemonCharacter:
             "image": self.image, "icon": self.icon, "theme_song": self.theme_song,
             "health": self.max_health, "current_health": self.health,
             "proficencies": dict(self.proficencies), "proficiency_bonus": self.proficency_bonus,
+            "skill_bonuses": {skill: bonus for skill, bonus in self.skill_bonuses.items() if bonus},
             "initiative_bonus": self.initiative_bonus, "attack_limit": self.attack_limit,
             "known_forms": [dict(f) for f in self.known_forms],
             "known_elements": list(self.known_elements),
@@ -566,6 +587,70 @@ class DemonCharacter:
         self._refuse_if_demon()
         self.actions = [a for a in self.actions if a.name != name]
 
+    @staticmethod
+    def is_custom_action(action: Action) -> bool:
+        """Whether it's one of a character's own Actions (made in the Action creator or imported from a
+        JSON file) rather than a copy of a ready-made one in actions/."""
+        return action.name not in ACTION_POOL
+
+    def possible_form_names(self) -> list[str]:
+        """Every form an Action's requires_form/end_form could name for this species: an Origin's
+        traversal forms, a Dragonborn's element forms, every shapeshift for a Skinwalker; none for
+        anyone else."""
+        species = self.species_data
+        if species is None:
+            return []
+        if species.takes_traversal_affinities:
+            return [f.name for f in ORIGIN_FORM_POOL.values() if f.is_traversal]
+        if species.takes_active_element:
+            return [f.name for f in innate_forms(species.name) if f.element]
+        if species.collects_shapeshifts:
+            return list(SHAPESHIFT_POOL)
+        return []
+
+    def add_custom_action(self, data: dict, *, replacing: str = None) -> Action:
+        """Give this character an Action of its own, from its dictionary (the same fields as a file in
+        actions/; the dictionary is copied in, like an Action written out in a demon type's file). A
+        left-out can_equip is this character's species. Refused for a Demon (its Actions are its
+        type's), for one its species couldn't equip, for a name already in actions/ or already on this
+        character, and for anything core.actions.check_action_details or a form check catches.
+        `replacing` names one of its custom Actions to swap for this one (editing it), in the same place."""
+        self._refuse_if_demon()
+        if not isinstance(data, dict):
+            raise ValueError("an Action must be a JSON object of an Action's fields")
+        data = {**data, "can_equip": data.get("can_equip") or [self.species]}
+        action = action_from_dict(data)
+        action.name = str(action.name).strip()
+        check_action_details(action)
+        if not can_equip_matches(action.can_equip, [self.species]) or (
+                self.species_data and self.species_data.exclusive_actions
+                and not self._names_species(action.can_equip)):
+            raise ValueError(f"a {self.species} can't use {action.name!r}: its can_equip is "
+                             f"{', '.join(action.can_equip)}")
+        forms = self.possible_form_names()
+        for label in ("requires_form", "end_form"):
+            form = getattr(action, label)
+            if form is None:
+                continue
+            if self.species_data and self.species_data.collects_shapeshifts:
+                form = canonical_shapeshift(form) or form
+                setattr(action, label, form)
+            if form not in forms:
+                raise ValueError(f"{label} {form!r} isn't a form a {self.species} can be in"
+                                 if forms else f"a {self.species} has no forms, so it can't have a {label}")
+        if action.name in ACTION_POOL:
+            raise ValueError(f"there's already a ready-made Action called {action.name!r}: learn that one "
+                             f"from the list, or give yours another name")
+        if replacing is not None and not any(a.name == replacing and self.is_custom_action(a) for a in self.actions):
+            raise ValueError(f"this character has no custom Action called {replacing!r}")
+        if any(a.name == action.name and a.name != replacing for a in self.actions):
+            raise ValueError(f"this character already has an Action called {action.name!r}")
+        if replacing is None:
+            self.actions = [*self.actions, action]
+        else:
+            self.actions = [action if a.name == replacing else a for a in self.actions]
+        return action
+
     def _refuse_if_demon(self) -> None:
         species = self.species_data
         if species and species.uses_demon_types:
@@ -721,11 +806,13 @@ class DemonCharacter:
         return (getattr(self, _stat_attr(stat)) - 10) // 2
 
     def get_skill_bonus(self, skill: str, stat: str = None) -> int:
-        """A skill's bonus: its ability score's bonus plus proficiency_bonus per rank. The
-        ability defaults to constants.SKILL_ABILITIES' pick for that skill."""
+        """A skill's bonus: its ability score's bonus, plus proficiency_bonus per rank, plus its
+        custom bonus (skill_bonuses). The ability defaults to constants.SKILL_ABILITIES' pick for
+        that skill."""
         if skill not in self.proficencies:
             raise ValueError(f"unknown skill: {skill!r}")
-        return self.get_stat_bonus(stat or SKILL_ABILITIES[skill]) + self.proficency_bonus * self.proficencies[skill]
+        return (self.get_stat_bonus(stat or SKILL_ABILITIES[skill]) + self.proficency_bonus * self.proficencies[skill]
+                + self.skill_bonuses.get(skill, 0))
 
     def attach_attachment(self, attachment: SoulAttachment, slot: str):
         self.attachments[slot] = attachment
