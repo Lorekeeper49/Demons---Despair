@@ -1,13 +1,14 @@
 {
-    "name": "Origin Runner",
+    "name": "SPRINTING BOLT",
     "type": "TRAVERSAL",
-    "description": "PLACEHOLDER name. Runs faster.",
+    "description": "A bolt of wind that allows you to move quickly across the battlefield.",
     "can_equip": [
         "Origin"
     ],
     "speed_bonus": 3,
     "affinities": {
         "WIND": "resist",
+        "ELECTRIC": "reflect",
         "ICE": "weak"
     }
 }

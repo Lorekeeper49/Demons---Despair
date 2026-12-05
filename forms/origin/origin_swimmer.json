@@ -1,7 +1,7 @@
 {
-    "name": "Origin Swimmer",
+    "name": "AQUARIUS MERFOLK",
     "type": "TRAVERSAL",
-    "description": "PLACEHOLDER name. Swims and breathes underwater.",
+    "description": "Expert level swimming, you are able to breathe underwater.",
     "can_equip": [
         "Origin"
     ],

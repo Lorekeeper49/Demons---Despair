@@ -16,6 +16,7 @@ from core.i18n import t
 from core.models import Action, AttackForm, DemonCharacter, Item
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
 from core.species import KNOWABLE_ELEMENTS
+from core.validation import skill_rank_text
 from mobile import theme
 from mobile.screens.base import Page
 from mobile.widgets import Bar, Btn, Chip, Column, Flow, Picker, Row, Text, card, heading, hint, search_box
@@ -122,7 +123,7 @@ class SheetScreen(Page):
             stat_row(body, t(stat), getattr(c, stat), exp(stat))
 
     def skills(self, body: Column, c: DemonCharacter) -> None:
-        body.add_widget(hint(f"Proficiency bonus: +{c.proficency_bonus} per rank, plus any custom bonus. "
+        body.add_widget(hint(f"Proficiency bonus: +{c.proficency_bonus} per rank (½ = half, rounded down), plus any custom bonus. "
                              "Ranks and bonuses are set by the DM."))
         if c.current_demon_type is not None:
             body.add_widget(demon_stats_hint(c))
@@ -133,7 +134,7 @@ class SheetScreen(Page):
                            width=dp(40))
             row.add_widget(ability)
             rank, extra = c.proficencies[skill], c.skill_bonuses.get(skill, 0)
-            notes = [f"rank {rank}"] * bool(rank) + [f"{extra:+d}"] * bool(extra)  # (+N: its custom bonus)
+            notes = [f"rank {skill_rank_text(rank)}"] * bool(rank) + [f"{extra:+d}"] * bool(extra)  # (+N: its custom bonus)
             row.add_widget(Text(" ".join(notes), color=theme.DIMMER, size=theme.SMALL,
                                 size_hint_x=None, width=dp(76)))
             row.add_widget(Text(f"{c.get_skill_bonus(skill):+d}", color=theme.RED, bold=True, align="right",

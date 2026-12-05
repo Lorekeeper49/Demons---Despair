@@ -19,7 +19,8 @@ STATS = dict(health=40, strength=10, defense=0, speed=6, technique=10, support=1
 def hero(**kw):
     kw.setdefault("names", {"English": "Astaris"})
     kw.setdefault("wisdom", 17)
-    return DemonCharacter(species="Human", proficiency_bonus=3, **STATS, **kw)
+    kw.setdefault("proficiency_bonus", 3)
+    return DemonCharacter(species="Human", **STATS, **kw)
 
 
 class SkillBonuses(unittest.TestCase):
@@ -65,6 +66,34 @@ class SkillBonuses(unittest.TestCase):
         data = hero(skill_bonuses={"Perception": 5}).to_dict()
         self.assertEqual(data["skill_bonuses"], {"Perception": 5})
         self.assertEqual(character_from_dict(data).get_skill_bonus("Perception"), 3 + 5)
+
+
+class HalfProficiency(unittest.TestCase):
+    def setUp(self):
+        store.characters.clear()
+
+    def test_half_the_bonus_rounded_down(self):
+        self.assertEqual(hero(proficencies={"Insight": 0.5}).get_skill_bonus("Insight"), 3 + 1)   # +3 -> 1
+        four = hero(proficencies={"Insight": 0.5}, proficiency_bonus=4)
+        self.assertEqual(four.get_skill_bonus("Insight"), 3 + 2)
+
+    def test_it_round_trips(self):
+        half = hero(proficencies={"Insight": 0.5})
+        back = character_from_dict(json.loads(json.dumps(half.to_dict())))
+        self.assertEqual(back.proficencies["Insight"], 0.5)
+        self.assertEqual(pickle.loads(pickle.dumps(half)).get_skill_bonus("Insight"), 4)
+
+    def test_only_real_ranks_are_accepted(self):
+        self.assertEqual(hero(proficencies={"Insight": 1.0}).proficencies["Insight"], 1)
+        for bad in (0.25, 1.5, -2, True, "1"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                hero(proficencies={"Insight": bad})
+
+    def test_a_demon_type_file_can_use_it(self):
+        from core.demons import _stats
+        self.assertEqual(_stats({"skills": {"Perception": 0.5, "Stealth": -1}})["proficencies"]["Perception"], 0.5)
+        with self.assertRaises(ValueError):
+            _stats({"skills": {"Perception": 0.3}})
 
 
 class Exporting(unittest.TestCase):

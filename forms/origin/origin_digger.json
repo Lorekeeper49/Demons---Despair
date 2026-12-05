@@ -1,7 +1,7 @@
 {
-    "name": "Origin Digger",
+    "name": "BURROWING MOLE",
     "type": "TRAVERSAL",
-    "description": "PLACEHOLDER name. Digs underground: passes under other characters and Dangerous tiles.",
+    "description": "dig underground and surprise your enemies.",
     "can_equip": [
         "Origin"
     ],

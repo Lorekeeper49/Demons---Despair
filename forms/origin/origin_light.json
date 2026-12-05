@@ -1,7 +1,7 @@
 {
-    "name": "Origin Light",
+    "name": "GLOWING BODY",
     "type": "TRAVERSAL",
-    "description": "PLACEHOLDER name. A constant source of light.",
+    "description": "Body glows to emit constant light in dark places.",
     "can_equip": [
         "Origin"
     ],

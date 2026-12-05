@@ -32,3 +32,24 @@ def check_difficulty(value, owner: str, field: str = "difficulty"):
     if isinstance(value, bool) or not isinstance(value, Real) or not math.isfinite(value):
         raise ValueError(f"{owner}: {field} must be a number, not {value!r}")
     return value
+
+
+# A skill's rank: how many times its proficiency bonus it adds (see BATTLE_RULES.md's "Characters").
+HALF_PROFICIENCY = 0.5
+SKILL_RANK_NAMES = {-1: "incompetent", 0: "untrained", HALF_PROFICIENCY: "half proficiency", 1: "proficient",
+                    2: "expertise"}
+
+
+def check_skill_rank(value, what: str = "a skill rank"):
+    """A skill rank: a whole number of -1 or more (-1 incompetent, 0 untrained, 1 proficient, 2
+    expertise, ...) or 0.5, half proficiency. A whole float (1.0) comes back as an int."""
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, bool) or not (value == HALF_PROFICIENCY or (isinstance(value, int) and value >= -1)):
+        raise ValueError(f"{what} must be -1, 0, 0.5 (half proficiency), 1, 2 or more, not {value!r}")
+    return value
+
+
+def skill_rank_text(rank) -> str:
+    """How a rank reads on a sheet: "½" for half proficiency, the number otherwise."""
+    return "½" if rank == HALF_PROFICIENCY else str(rank)

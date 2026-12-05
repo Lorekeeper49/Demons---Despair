@@ -52,6 +52,7 @@ from core.grid import CHARACTER_SIZE
 from core.paths import data_path
 from core.shapeshifts import checked_size
 from core.species import DEFAULT_CONTROL_COST, DEFAULT_PUPPET_DIFFICULTY, KNOWABLE_ELEMENTS, find_species
+from core.validation import check_skill_rank
 
 DEMON_SPECIES = "Demon"
 
@@ -209,7 +210,7 @@ def _stats(data: dict) -> dict:
         skill = "Ethereal" if skill == "Arcana" else skill
         if skill not in ranks:
             raise ValueError(f"unknown skill: {skill!r}")
-        ranks[skill] = _whole(rank, f"skill {skill!r}")
+        ranks[skill] = check_skill_rank(rank, f"skill {skill!r}'s rank")
 
     elements = get("known_elements")
     if not isinstance(elements, list):

@@ -21,7 +21,7 @@ from core.demons import DEFAULT_DEMON_TYPE, DEMON_TYPES
 from core.describe import demon_type_summary
 from core.species import DEFAULT_CONTROL_COST, DEFAULT_PUPPET_DIFFICULTY, KNOWABLE_ELEMENTS, find_species
 from desktop.cpu_level_picker import cpu_level_picker
-from desktop.species_ui import OTHER, chip, form_tooltip, hint, lore_block, primary_options, secondary_options
+from desktop.species_ui import OTHER, chip, form_tooltip, hint, lore_block, primary_options, rank_options, secondary_options
 
 # (field, label) — health is the max-health stat; the rest are the other five battle stats.
 _BATTLE_STATS = [
@@ -273,17 +273,19 @@ def character_creator_view() -> None:
                     ).props("dense outlined")
 
             _section_label("SKILLS")
-            ui.label("Rank -1 = incompetent, 0 = untrained, 1 = proficient, 2 = expertise. "
+            ui.label("Rank: -1 incompetent, 0 untrained, ½ half proficiency (half the bonus, rounded down), "
+                     "1 proficient, 2 expertise. "
                      "Bonus: a custom extra on top (a feat, an item…), 0 = none.").style(
                 "color: #555; font-size: 11px; font-style: italic; margin-bottom: 4px;"
             )
             with ui.row().style("gap: 10px; flex-wrap: wrap; width: 100%;"):
                 for skill in ALL_SKILLS:
                     with ui.row().style("gap: 2px; flex-wrap: nowrap;"):
-                        ui.number(
-                            f"{skill} ({SKILL_ABILITIES[skill][:3].upper()})", value=form["skills"][skill], min=-1, step=1,
-                            on_change=lambda e, skill=skill: form["skills"].__setitem__(skill, int(e.value or 0)),
-                        ).style(_FIELD_STYLE + "width: 140px;").props("dense outlined").tooltip("Rank")
+                        ui.select(
+                            rank_options(form["skills"][skill]), label=f"{skill} ({SKILL_ABILITIES[skill][:3].upper()})",
+                            value=form["skills"][skill],
+                            on_change=lambda e, skill=skill: form["skills"].__setitem__(skill, e.value or 0),
+                        ).style(_FIELD_STYLE + "width: 190px;").props("dense outlined").tooltip("Rank")
                         ui.number(
                             "bonus", value=form["skill_bonuses"][skill], step=1, format="%d",
                             on_change=lambda e, skill=skill: form["skill_bonuses"].__setitem__(skill, int(e.value or 0)),

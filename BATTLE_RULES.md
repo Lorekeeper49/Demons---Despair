@@ -34,8 +34,9 @@ ones; `Battle` refuses anything else rather than reassigning someone's side.
 `vigor` (DnD's Strength, renamed so it isn't confused with the battle stat `strength`),
 `dexterity`, `constitution`, `intelligence`, `wisdom`, `charisma`. Every skill (the usual DnD
 set, with Arcana renamed **Ethereal**) is based on one of them, and a character holds a rank for
-every skill (−1 = incompetent, 0 = untrained, 1 = proficient, 2 = expertise):
-`skill bonus = ability bonus + proficiency_bonus × rank + custom bonus`, where the custom bonus
+every skill (−1 = incompetent, 0 = untrained, ½ = half proficiency, 1 = proficient, 2 = expertise):
+`skill bonus = ability bonus + ⌊proficiency_bonus × rank⌋ + custom bonus` (rounded down, so half
+proficiency on a +3 proficiency bonus adds 1), where the custom bonus
 (`skill_bonuses`, 0 unless set) is a per-skill extra for anything else that adds to it (a
 feat, an item, a blessing), and `ability bonus = (score − 10) // 2`,
 so incompetence subtracts the proficiency bonus.

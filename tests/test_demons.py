@@ -273,7 +273,8 @@ class TypeStats(unittest.TestCase):
             ({"stats": [1, 2]}, "stats"),
             ({"ability_scores": {"strength": 10}}, "strength"),
             ({"skills": {"Juggling": 1}}, "Juggling"),
-            ({"skills": {"Stealth": -1}}, "Stealth"),
+            ({"skills": {"Stealth": -2}}, "Stealth"),  # -1 (incompetent) and 0.5 (half) are ranks; -2 isn't
+            ({"skills": {"Stealth": 0.25}}, "Stealth"),
             ({"attack_limit": 0}, "attack_limit"),
             ({"proficiency_bonus": True}, "proficiency_bonus"),
             ({"known_elements": ["FIRE", "ICE", "DARK", "WIND"]}, "at most"),

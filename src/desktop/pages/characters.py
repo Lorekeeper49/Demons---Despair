@@ -17,6 +17,10 @@ def _char_name(character: DemonCharacter) -> str:
     return character.names.get(lang, character.names[keys[0]] if keys else "—")
 
 
+# Every card is the same size, so the grid can fill each column down to the window's bottom.
+_CARD_WIDTH, _CARD_HEIGHT = 156, 156
+
+
 async def characters_view() -> None:
     ui.query("body").style("margin: 0; overflow: hidden;")
     ui.query(".q-page").style("display: flex; flex-direction: column; height: 100vh;")
@@ -53,49 +57,56 @@ async def characters_view() -> None:
 
         add_dialog.open()
 
-    # ── Top bar (pinned) ──────────────────────────────────────────────────────────
-
-    with ui.row().classes("w-full items-center justify-between").style(
-        "padding: 8px 16px; border-bottom: 1px solid #2a2a2a; flex-shrink: 0;"
+    # The whole screen is pinned to the window (the app shell around it lets its content grow and
+    # shrinks it to fit, which left the card grid one card wide), so the grid gets a real width and height.
+    with ui.element("div").style(
+        "position: fixed; inset: 0; display: flex; flex-direction: column; padding: 16px 16px 0; background: #000;"
     ):
-        with ui.row().classes("items-center gap-2"):
-            ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/")).props(
-                "flat round"
-            ).style("color: white;")
-            with ui.row().classes("items-end gap-3"):
-                page_title = ui.label("CHARACTERS").classes("cinzel").style(
-                    "font-size: 28px; color: #cc2222; font-weight: 900; letter-spacing: 0.1em;"
-                )
-                ui.label(t("characters")).style(
-                    "font-size: 14px; color: rgba(255,0,0,0.4); margin-bottom: 3px;"
-                )
+        # ── Top bar (pinned) ──────────────────────────────────────────────────────────
 
-        with ui.row().classes("items-center").style("gap: 4px;"):
-            ui.button(icon="download", on_click=lambda: export_all(list(characters))).props("flat round").style(
-                "color: white;"
-            ).tooltip("Export every character to a folder (one .json each; Import reads them back)")
-            ui.button(icon="person_add", on_click=open_add_dialog).props("flat round").style(
-                "color: white;"
-            ).tooltip(t("add_character"))
+        with ui.row().classes("w-full items-center justify-between").style(
+            "padding: 8px 16px; border-bottom: 1px solid #2a2a2a; flex-shrink: 0;"
+        ):
+            with ui.row().classes("items-center gap-2"):
+                ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/")).props(
+                    "flat round"
+                ).style("color: white;")
+                with ui.row().classes("items-end gap-3"):
+                    page_title = ui.label("CHARACTERS").classes("cinzel").style(
+                        "font-size: 28px; color: #cc2222; font-weight: 900; letter-spacing: 0.1em;"
+                    )
+                    ui.label(t("characters")).style(
+                        "font-size: 14px; color: rgba(255,0,0,0.4); margin-bottom: 3px;"
+                    )
 
-    title_task = asyncio.create_task(_animate_word(page_title, "CHARACTERS", "OBJECTS", "CREATIONS", "HUMANOIDS"))
-    cancel_on_unmount(title_task)
+            with ui.row().classes("items-center").style("gap: 4px;"):
+                ui.button(icon="download", on_click=lambda: export_all(list(characters))).props("flat round").style(
+                    "color: white;"
+                ).tooltip("Export every character to a folder (one .json each; Import reads them back)")
+                ui.button(icon="person_add", on_click=open_add_dialog).props("flat round").style(
+                    "color: white;"
+                ).tooltip(t("add_character"))
 
-    # ── Grid (scrollable middle) ──────────────────────────────────────────────────
+        title_task = asyncio.create_task(_animate_word(page_title, "CHARACTERS", "OBJECTS", "CREATIONS", "HUMANOIDS"))
+        cancel_on_unmount(title_task)
 
-    with ui.element("div").style("flex: 1; overflow-y: auto; padding: 16px; min-height: 0;"):
-        grid_container = ui.element("div")
-        with grid_container:
-            _rebuild_grid(grid_container)
+        # ── Grid (scrollable middle) ──────────────────────────────────────────────────
 
-    # ── Autosave warning (pinned to bottom) ───────────────────────────────────────
+        # A fixed height for the cards to fill: each column fills down to the bottom, then the next one
+        # starts to its right (scrolling sideways once they pass the window's width).
+        with ui.element("div").style("flex: 1 1 0; overflow: auto; padding: 16px; min-height: 0;"):
+            grid_container = ui.element("div").style("height: 100%;")
+            with grid_container:
+                _rebuild_grid(grid_container)
 
-    ui.label(t("autosave_warning")).style(
-        "position: fixed; bottom: 0; left: 0; right: 0;"
-        "color: rgba(255,255,255,0.2); font-size: 11px; font-style: italic;"
-        "text-align: center; padding: 6px 16px;"
-        "border-top: 1px solid #1a1a1a; background: #000;"
-    )
+        # ── Autosave warning (pinned to bottom) ───────────────────────────────────────
+
+        ui.label(t("autosave_warning")).style(
+            "flex-shrink: 0; margin: 0 -16px;"
+            "color: rgba(255,255,255,0.2); font-size: 11px; font-style: italic;"
+            "text-align: center; padding: 6px 16px;"
+            "border-top: 1px solid #1a1a1a; background: #000;"
+        )
 
 
 def _choice_btn(icon_name: str, label: str, on_click) -> None:
@@ -110,9 +121,9 @@ def _rebuild_grid(container: ui.element) -> None:
     container.clear()
     with container:
         with ui.element("div").style(
-            "display: grid;"
-            "grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));"
-            "gap: 12px;"
+            "display: grid; grid-auto-flow: column; height: 100%;"
+            f"grid-template-rows: repeat(auto-fill, {_CARD_HEIGHT}px); grid-auto-columns: {_CARD_WIDTH}px;"
+            "gap: 12px; align-content: start; justify-content: start;"
         ):
             for char in characters:
                 _make_card(char, lambda: _rebuild_grid(container))
@@ -163,7 +174,7 @@ def _make_card(character: DemonCharacter, on_deleted) -> None:
 
     with ui.element("div").classes("dnd-card").style(
         "padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; position: relative;"
-        "align-items: center; gap: 6px; transition: border-color 0.15s;"
+        "align-items: center; justify-content: center; gap: 6px; transition: border-color 0.15s;"
     ).on("click", open_char).on(
         "mouseenter", lambda e: e.sender.style("border-color: #cc2222;")
     ).on(

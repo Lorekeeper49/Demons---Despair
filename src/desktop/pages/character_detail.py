@@ -13,8 +13,9 @@ from desktop.exporting import export_one
 from core.demons import DEMON_TYPES
 from core.describe import action_badges, demon_type_summary
 from desktop.species_ui import (
-    chip, form_tooltip, hint, lore_block, shapeshift_summary, size_text, small_heading, traversal_effects,
+    chip, form_tooltip, hint, lore_block, rank_options, shapeshift_summary, size_text, small_heading, traversal_effects,
 )
+from core.validation import check_skill_rank, skill_rank_text
 
 
 def character_detail_view() -> None:
@@ -301,9 +302,9 @@ def _render_stats(character: DemonCharacter) -> None:
 
 def _render_skills(character: DemonCharacter) -> None:
     """Every skill, with its total (ability bonus + proficiency + custom bonus), an editable rank
-    (-1 = incompetent, 0 = untrained, 1 = proficient, 2 = expertise, ...) and an editable custom
+    (-1 = incompetent, 0 = untrained, ½ = half proficiency, 1 = proficient, 2 = expertise, ...) and an editable custom
     bonus (a feat, an item… — DemonCharacter.skill_bonuses)."""
-    ui.label(f"Proficiency bonus: +{character.proficency_bonus} per rank. "
+    ui.label(f"Proficiency bonus: +{character.proficency_bonus} per rank (half proficiency adds half, rounded down). "
              "Bonus: a custom extra on top (a feat, an item…).").style(
         "color: #555; font-size: 11px; font-style: italic; margin-bottom: 6px;"
     )
@@ -313,7 +314,7 @@ def _render_skills(character: DemonCharacter) -> None:
 
     def set_rank(skill: str, value) -> None:
         # Assigning a fresh dict (rather than editing in place) is what triggers the autosave.
-        character.proficencies = {**character.proficencies, skill: int(value or 0)}
+        character.proficencies = {**character.proficencies, skill: check_skill_rank(value or 0)}
         bonus_labels[skill].text = f"{character.get_skill_bonus(skill):+d}"
 
     def set_extra(skill: str, value) -> None:
@@ -334,14 +335,15 @@ def _render_skills(character: DemonCharacter) -> None:
             )
             if demon:
                 rank = character.proficencies[skill]
-                ui.label(f"rank {rank}" if rank else "").style("color: #666; font-size: 11px; width: 64px;")
+                ui.label(f"rank {skill_rank_text(rank)}" if rank else "").style("color: #666; font-size: 11px; width: 64px;")
                 extra = character.skill_bonuses.get(skill, 0)
                 ui.label(f"{extra:+d} bonus" if extra else "").style("color: #666; font-size: 11px; width: 64px;")
                 continue
-            ui.number(
-                value=character.proficencies[skill], min=-1, step=1,
+            ui.select(
+                rank_options(character.proficencies[skill]), value=character.proficencies[skill],
                 on_change=lambda e, skill=skill: set_rank(skill, e.value),
-            ).style("width: 64px; background: #1e1e1e; color: white;").props("dense outlined").tooltip("Rank: -1 incompetent, 0 untrained, 1 proficient, 2 expertise")
+            ).style("width: 170px; background: #1e1e1e; color: white;").props("dense outlined").tooltip(
+                "Rank: how many times the proficiency bonus it adds")
             ui.number(
                 "bonus", value=character.skill_bonuses.get(skill, 0), step=1, format="%d",
                 on_change=lambda e, skill=skill: set_extra(skill, e.value),

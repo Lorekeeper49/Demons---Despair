@@ -34,6 +34,16 @@ def chip(label: str, *, active: bool, on_click, tooltip: str | None = None) -> u
     return element
 
 
+def rank_options(current=0) -> dict:
+    """The skill-rank dropdown's choices (value -> label): -1 to 2 with half proficiency, plus the
+    current rank if it's something else (a 3 from an imported character)."""
+    from core.validation import SKILL_RANK_NAMES, skill_rank_text
+    options = {rank: f"{skill_rank_text(rank)} {name}" for rank, name in SKILL_RANK_NAMES.items()}
+    if current not in options:
+        options[current] = skill_rank_text(current)
+    return options
+
+
 def small_heading(text: str) -> None:
     ui.label(text).style(
         "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif; margin: 16px 0 2px;"

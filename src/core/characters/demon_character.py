@@ -3,9 +3,9 @@ DemonCharacter — the base character class (a player-controlled member of the p
 four kinds (DemonAlly, DemonEnemy, CPUEnemy, CPUAlly) are subclasses in their own modules here;
 core/characters/__init__.py has the CHARACTER_TYPES pool and character_from_dict().
 """
-import re
-
 import copy
+import math
+import re
 
 from core.actions import ACTION_POOL, Action, action_from_dict, check_action_details
 from core.attack_forms import ORIGIN_FORM_POOL, available_forms, form_from_dict, form_from_pool, innate_forms, is_innate_for
@@ -19,7 +19,7 @@ from core.species import (
 )
 from core.shapeshifts import SHAPESHIFT_POOL, Shapeshift, canonical_shapeshift
 from core.store import characters, save_characters
-from core.validation import check_difficulty
+from core.validation import check_difficulty, check_skill_rank
 
 
 def _stat_attr(stat: str) -> str:
@@ -31,7 +31,8 @@ def _stat_attr(stat: str) -> str:
 
 
 def _normalize_skills(raw, *, strict: bool) -> dict:
-    """Every character carries every skill (rank -1 = incompetent, 0 = untrained), so a skill bonus can be
+    """Every character carries every skill (rank -1 = incompetent, 0 = untrained, 0.5 = half
+    proficiency, 1 = proficient, 2 = expertise), so a skill bonus can be
     computed for anyone. `raw` is skill -> rank multiplier, or (older saves) a bare list of
     proficient skill names, each meaning rank 1. "Arcana" is accepted as the old spelling of
     "Ethereal". An unknown skill name raises if `strict`, and is dropped otherwise (so an old
@@ -47,6 +48,8 @@ def _normalize_skills(raw, *, strict: bool) -> dict:
             if strict:
                 raise ValueError(f"unknown skill: {skill!r}")
             continue
+        if strict:
+            rank = check_skill_rank(rank, f"{skill}'s rank")
         skills[skill] = rank
     return skills
 
@@ -806,13 +809,13 @@ class DemonCharacter:
         return (getattr(self, _stat_attr(stat)) - 10) // 2
 
     def get_skill_bonus(self, skill: str, stat: str = None) -> int:
-        """A skill's bonus: its ability score's bonus, plus proficiency_bonus per rank, plus its
-        custom bonus (skill_bonuses). The ability defaults to constants.SKILL_ABILITIES' pick for
-        that skill."""
+        """A skill's bonus: its ability score's bonus, plus proficiency_bonus per rank (rounded down,
+        so half proficiency on +3 adds 1), plus its custom bonus (skill_bonuses). The ability defaults
+        to constants.SKILL_ABILITIES' pick for that skill."""
         if skill not in self.proficencies:
             raise ValueError(f"unknown skill: {skill!r}")
-        return (self.get_stat_bonus(stat or SKILL_ABILITIES[skill]) + self.proficency_bonus * self.proficencies[skill]
-                + self.skill_bonuses.get(skill, 0))
+        return (self.get_stat_bonus(stat or SKILL_ABILITIES[skill])
+                + math.floor(self.proficency_bonus * self.proficencies[skill]) + self.skill_bonuses.get(skill, 0))
 
     def attach_attachment(self, attachment: SoulAttachment, slot: str):
         self.attachments[slot] = attachment
