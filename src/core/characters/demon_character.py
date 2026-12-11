@@ -111,7 +111,7 @@ def _base_state_defaults() -> dict:
         "vigor": 10, "vigor_exp": 0, "speed_exp": 0,
         "initiative_bonus": 0, "attack_limit": 1, "credits": 0,
         "known_forms": [], "known_elements": [], "element_affinities": {},
-        "actions": [], "locker": [], "attachments": {}, "locked_tabs": [],
+        "actions": [], "locker": [], "attachments": {}, "locked_tabs": [], "actions_locked": False,
         "action_points": 0, "action_meter": 0.0, "attacks_remaining": 0, "guarding": False,
         "ailments": [], "stat_modifiers": [], "discovered_elements": set(), "taunted_by": None,
         "secondary_species": None, "shapeshift_forms": [], "control_cost": DEFAULT_CONTROL_COST, "puppet_difficulty": DEFAULT_PUPPET_DIFFICULTY, "traversal_form": None, "shapeshift": None,
@@ -316,6 +316,7 @@ class DemonCharacter:
         _set("controlled_by", None)   # Puppeteer that has taken over this character's next turn
 
         _set("locked_tabs", [])       # sheet tabs the DM has locked, see set_tab_locked; saved but not exported
+        _set("actions_locked", False)  # the DM has locked adding/editing/removing Actions on the sheet (same)
         # Died in a real battle — set by Battle.aftermath, never undone: a dead character can't fight.
         _set("dead", bool(dead))
 
@@ -770,6 +771,13 @@ class DemonCharacter:
             tabs.append(tab)
         self.locked_tabs = tabs  # a fresh list, assigned normally -> saves
 
+    def set_actions_locked(self, locked: bool = True) -> None:
+        """Lock or unlock changing this character's Actions from its own sheet (adding, creating,
+        importing, editing, removing): the player still sees them. Like set_tab_locked, the DM's
+        power only: called from the DM Operator screen, whose own Actions editor ignores the lock
+        (the DM can always give or take an Action). The sheet only reads `actions_locked`."""
+        self.actions_locked = bool(locked)
+
     # ── Stats ──────────────────────────────────────────────────────────────────
 
     def has_ailment(self, name: str) -> bool:
@@ -804,6 +812,38 @@ class DemonCharacter:
             if stat == "health":
                 self.health += gained
         self.__setattr__(f"{stat}_exp", exp)
+
+    def exp_needed(self, stat: str) -> int:
+        """The exp that raises `stat` by one: its current value + 1 (increase_stat's rule)."""
+        return getattr(self, _stat_attr(stat)) + 1
+
+    def award_exp(self, stat: str, amount: int) -> int:
+        """Add exp the DM awarded (the sheet's Experience tab): `amount` is a whole number of 1 or
+        more, `stat` a battle stat or ability score. Goes through increase_stat, so it levels the
+        stat up as many times as it pays for. Returns how many points the stat went up. Refused for a
+        demon, which doesn't level up."""
+        if self.current_demon_type is not None:
+            raise ValueError("a demon doesn't level up: its stats are its type's")
+        if stat not in BATTLE_STATS and stat not in ABILITY_SCORES:
+            raise ValueError(f"unknown stat: {stat!r}")
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount < 1:
+            raise ValueError(f"exp must be a whole number of 1 or more, not {amount!r}")
+        before = getattr(self, _stat_attr(stat))
+        self.increase_stat(stat, amount)
+        return getattr(self, _stat_attr(stat)) - before
+
+    def exp_snapshot(self, stat: str) -> tuple:
+        """What award_exp can change on `stat` (its value, its exp, current health), for restore_exp
+        to put back: the Experience tab's undo."""
+        return stat, getattr(self, _stat_attr(stat)), getattr(self, f"{stat}_exp"), self.health
+
+    def restore_exp(self, snapshot: tuple) -> None:
+        """Put back an exp_snapshot (each assignment saves, like any edit)."""
+        stat, value, exp, health = snapshot
+        setattr(self, _stat_attr(stat), value)
+        setattr(self, f"{stat}_exp", exp)
+        if stat == "health":
+            self.health = health
 
     def get_stat_bonus(self, stat: str) -> int:
         return (getattr(self, _stat_attr(stat)) - 10) // 2

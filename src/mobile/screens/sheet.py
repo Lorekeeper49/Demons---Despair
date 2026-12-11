@@ -19,6 +19,7 @@ from core.species import KNOWABLE_ELEMENTS
 from core.validation import skill_rank_text
 from mobile import theme
 from mobile.screens.base import Page
+from kivy.uix.textinput import TextInput
 from mobile.widgets import Bar, Btn, Chip, Column, Flow, Picker, Row, Text, card, heading, hint, search_box
 
 # How many "add a shapeshift" matches to list at once (there are ~250).
@@ -66,7 +67,7 @@ class SheetScreen(Page):
         if self.tab in c.locked_tabs:
             body.add_widget(hint("The DM has locked this tab."))
             return
-        {"stats": self.stats, "skills": self.skills, "actions": self.actions,
+        {"stats": self.stats, "experience": self.experience, "skills": self.skills, "actions": self.actions,
          "locker": self.locker}.get(self.tab, self.overview)(body, c)
 
     # ── Overview ─────────────────────────────────────────────────────────────────
@@ -328,6 +329,7 @@ class SheetScreen(Page):
         if not actions:
             body.add_widget(hint(t("no_actions")))
         is_demon = c.current_demon_type is not None
+        locked = c.actions_locked  # the DM's lock (DemonCharacter.set_actions_locked): see them, change nothing
         for a in actions:
             custom = not is_demon and c.is_custom_action(a)
             entry = card()
@@ -335,7 +337,7 @@ class SheetScreen(Page):
             if a.description:
                 entry.add_widget(Text(a.description, color=theme.DIM, size=theme.SMALL))
             entry.add_widget(Text("   ".join(action_badges(a)), color=theme.rgba("#aaaaaa"), size=theme.SMALL))
-            if custom:  # not in the pool's chips below, so it needs its own way off the sheet
+            if custom and not locked:  # not in the pool's chips below, so it needs its own way off the sheet
                 def remove(name=a.name) -> None:
                     c.forget_action(name)
                     self.refresh()
@@ -344,6 +346,10 @@ class SheetScreen(Page):
             body.add_widget(entry)
         if c.current_demon_type is not None:
             body.add_widget(hint(f"A demon has its type's Actions ({c.demon_type}): they're set in its file in demons/."))
+            return
+        if locked:
+            body.add_widget(hint("The DM has locked changes to this character's Actions. Ask them when you learn a "
+                                 "new one."))
             return
         pool = c.equippable_actions()
         if not pool:
@@ -366,7 +372,60 @@ class SheetScreen(Page):
 
     # ── Locker ───────────────────────────────────────────────────────────────────
 
+    def experience(self, body: Column, c: DemonCharacter) -> None:
+        """Adding the exp the DM awards, one stat at a time (DemonCharacter.award_exp), with an undo."""
+        if c.current_demon_type is not None:
+            body.add_widget(demon_stats_hint(c))
+            return
+        body.add_widget(hint("When the DM awards experience, add it to the stat they name. Raising a stat by one "
+                             "costs its current value + 1 exp; what's left over counts toward the next point."))
+        undo = _EXP_UNDO.setdefault(id(c), [])
+
+        def add(stat: str, box: TextInput) -> None:
+            try:
+                amount = int(box.text)
+            except ValueError:
+                amount = 0
+            if amount < 1:
+                self.app.notify("Enter a whole number of exp, 1 or more.", "warning")
+                return
+            before = (amount, c.exp_snapshot(stat))
+            try:
+                gained = c.award_exp(stat, amount)
+            except ValueError as exc:
+                self.warn(exc)
+                return
+            undo.append(before)
+            value = c.max_health if stat == "health" else getattr(c, stat)
+            self.app.notify(f"{t(stat)} +{amount} exp" + (f": up {gained} to {value}!" if gained else ""))
+            self.refresh()
+
+        def undo_last() -> None:
+            amount, snapshot = undo.pop()
+            c.restore_exp(snapshot)
+            self.app.notify(f"Undid {t(snapshot[0])} +{amount} exp")
+            self.refresh()
+
+        if undo:
+            body.add_widget(Btn(f"Undo {t(undo[-1][1][0])} +{undo[-1][0]} exp", undo_last, primary=False,
+                                color=theme.DIM))
+        for group, stats in ((t("battle_stats"), ("health", "strength", "defense", "speed", "technique", "support")),
+                             (t("ability_scores"), ABILITY_SCORES)):
+            body.add_widget(heading(group))
+            for stat in stats:
+                stat_row(body, t(stat), c.max_health if stat == "health" else getattr(c, stat), getattr(c, f"{stat}_exp"))
+                row = Row(height=dp(40))
+                box = TextInput(hint_text="exp", input_filter="int", multiline=False, background_color=theme.CARD_DARK,
+                                foreground_color=theme.TEXT, cursor_color=theme.TEXT, hint_text_color=theme.DIMMER,
+                                font_size=theme.BODY, padding=(dp(10), dp(10)))
+                row.add_widget(box)
+                row.add_widget(Btn("Add", lambda stat=stat, box=box: add(stat, box), width=dp(80)))
+                body.add_widget(row)
+
     def locker(self, body: Column, c: DemonCharacter) -> None:
+        credits = card()
+        credits.add_widget(Text(f"Credits   [color=cc2222]{c.credits}¢[/color]", bold=True, markup=True))
+        body.add_widget(credits)
         items = [i for i in c.locker if isinstance(i, Item)]
         if not items:
             body.add_widget(hint(t("empty_locker")))
@@ -377,6 +436,10 @@ class SheetScreen(Page):
             if item.description:
                 entry.add_widget(Text(item.description, color=theme.DIM, size=theme.SMALL))
             body.add_widget(entry)
+
+
+# What each character's Experience tab can undo (most recent last), by id: (amount, exp_snapshot).
+_EXP_UNDO: dict[int, list[tuple]] = {}
 
 
 def a_species(species) -> str:
@@ -399,10 +462,10 @@ def stat_row(body: Column, label: str, value: int, exp: int | None, current: int
     if exp is None:
         body.add_widget(row)
         return
-    row.add_widget(Text(f"{exp}/{value} exp", color=theme.DIMMER, size=theme.SMALL, align="right",
+    row.add_widget(Text(f"{exp}/{value + 1} exp", color=theme.DIMMER, size=theme.SMALL, align="right",
                         size_hint_x=None, width=dp(80)))
     body.add_widget(row)
-    body.add_widget(Bar(min(exp / value, 1.0) if value > 0 else 0.0))
+    body.add_widget(Bar(min(exp / (value + 1), 1.0) if value >= 0 else 0.0))  # value + 1 exp raises it
 
 
 def demon_stats_hint(c: DemonCharacter):

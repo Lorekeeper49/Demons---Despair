@@ -76,13 +76,15 @@ class Making(unittest.TestCase):
         self.assertEqual(hero.actions, [])
 
     def test_forms_must_be_ones_the_species_can_be_in(self):
-        self.assertEqual(person("Origin").add_custom_action(blast(requires_form="Origin Flyer")).requires_form,
-                         "Origin Flyer")
-        self.assertEqual(person("Dragonborn").add_custom_action(blast(end_form="Dragon Fire")).end_form, "Dragon Fire")
+        # Names read from forms/ rather than written here, since the form files get renamed.
+        origin, dragonborn = person("Origin"), person("Dragonborn")
+        traversal, element = origin.possible_form_names()[0], dragonborn.possible_form_names()[0]
+        self.assertEqual(origin.add_custom_action(blast(requires_form=traversal)).requires_form, traversal)
+        self.assertEqual(dragonborn.add_custom_action(blast(end_form=element)).end_form, element)
         with self.assertRaises(ValueError):
-            person("Origin", name="O2").add_custom_action(blast(requires_form="Dragon Fire"))
+            person("Origin", name="O2").add_custom_action(blast(requires_form=element))
         with self.assertRaises(ValueError):
-            person().add_custom_action(blast(requires_form="Origin Flyer"))  # a Human has no forms
+            person().add_custom_action(blast(requires_form=traversal))  # a Human has no forms
 
     def test_a_demon_refuses(self):
         demon = person("Demon", cls=CPUEnemy)
@@ -107,6 +109,36 @@ class Making(unittest.TestCase):
         back = character_from_dict(json.loads(json.dumps(hero.to_dict())))
         self.assertEqual(back.actions[0].name, "Astral Lance")
         self.assertTrue(back.is_custom_action(back.actions[0]))
+
+
+class DmLock(unittest.TestCase):
+    """The DM's lock on changing a character's Actions from its sheet: a saved setting the sheets read
+    (desktop/actions_editor.py, mobile/screens/sheet.py), which only the DM Operator changes."""
+
+    def setUp(self):
+        store.characters.clear()
+
+    def test_unlocked_by_default_and_the_dm_toggles_it(self):
+        hero = person()
+        self.assertFalse(hero.actions_locked)
+        hero.set_actions_locked(True)
+        self.assertTrue(hero.actions_locked)
+        self.assertTrue(pickle.loads(pickle.dumps(hero)).actions_locked)
+        hero.set_actions_locked(False)
+        self.assertFalse(hero.actions_locked)
+
+    def test_an_old_save_comes_back_unlocked(self):
+        state = dict(person().__dict__)
+        del state["actions_locked"]
+        old = DemonCharacter.__new__(DemonCharacter)
+        old.__setstate__(state)
+        self.assertFalse(old.actions_locked)
+
+    def test_it_is_not_exported(self):  # like locked_tabs: a DM setting, not part of the character
+        hero = person()
+        hero.set_actions_locked(True)
+        self.assertNotIn("actions_locked", hero.to_dict())
+        self.assertFalse(character_from_dict(hero.to_dict()).actions_locked)
 
 
 class Importing(unittest.TestCase):

@@ -8,7 +8,7 @@ from core.attack_forms import available_forms, is_innate_for
 from core.shapeshifts import SHAPESHIFT_POOL
 from core.species import DEFAULT_CONTROL_COST, KNOWABLE_ELEMENTS
 from desktop.cpu_level_picker import cpu_level_picker
-from desktop.action_creator import import_action_files, open_action_creator
+from desktop.actions_editor import actions_editor
 from desktop.exporting import export_one
 from core.demons import DEMON_TYPES
 from core.describe import action_badges, demon_type_summary
@@ -131,6 +131,8 @@ def _render_content(active: str, character: DemonCharacter, refresh) -> None:
     match active:
         case "stats":
             _render_stats(character)
+        case "experience":
+            _render_experience(character, refresh)
         case "skills":
             _render_skills(character)
         case "actions":
@@ -152,8 +154,9 @@ def _section(label: str, value: str) -> None:
 
 
 def _stat_row(label: str, value: int, exp: int | None, current: int | None = None) -> None:
-    """A stat, with its exp bar (exp None: none, for a demon, which doesn't level up)."""
-    progress = min(exp / value, 1.0) if exp is not None and value > 0 else 0.0
+    """A stat, with its exp bar toward the next point (value + 1 exp; exp None: none, for a demon,
+    which doesn't level up)."""
+    progress = min(exp / (value + 1), 1.0) if exp is not None and value >= 0 else 0.0
     val_text = f"{current}/{value}" if current is not None else str(value)
 
     with ui.element("div").style(
@@ -166,7 +169,7 @@ def _stat_row(label: str, value: int, exp: int | None, current: int | None = Non
             return
         with ui.element("div").classes("stat-bar").style("flex: 1;"):
             ui.element("div").classes("stat-bar-fill").style(f"width: {progress*100:.1f}%;")
-        ui.label(f"{exp}/{value}").style("color: #555; font-size: 10px; width: 60px; text-align: right;")
+        ui.label(f"{exp}/{value + 1}").style("color: #555; font-size: 10px; width: 60px; text-align: right;")
 
 
 def _render_overview(character: DemonCharacter) -> None:
@@ -300,6 +303,78 @@ def _render_stats(character: DemonCharacter) -> None:
         _stat_row(t(stat), getattr(c, stat), exp(stat))
 
 
+# What each character's Experience tab can undo (most recent last), by id: it survives the tab
+# being redrawn, not the app restarting. Each entry: (amount, DemonCharacter.exp_snapshot from before it).
+_exp_undo: dict[int, list[tuple]] = {}
+
+
+def _render_experience(character: DemonCharacter, refresh) -> None:
+    """Where a player adds the exp the DM awards (DemonCharacter.award_exp), one stat at a time,
+    with an undo for a typo."""
+    c = character
+    if c.current_demon_type is not None:
+        hint(_DEMON_STATS_HINT.format(c.demon_type))
+        return
+    ui.label("When the DM awards experience, add it to the stat they name. Raising a stat by one costs "
+             "its current value + 1 exp, and whatever's left over counts toward the next point.").style(
+        "color: #888; font-size: 12px; margin-bottom: 8px;")
+    undo = _exp_undo.setdefault(id(c), [])
+
+    def add(stat: str, box) -> None:
+        amount = box.value
+        if amount is None or amount != int(amount) or amount < 1:
+            ui.notify("Enter a whole number of exp, 1 or more.", type="warning")
+            return
+        attr = "max_health" if stat == "health" else stat
+        before = (int(amount), c.exp_snapshot(stat))
+        try:
+            gained = c.award_exp(stat, int(amount))
+        except ValueError as exc:
+            ui.notify(str(exc), type="warning")
+            return
+        undo.append(before)
+        name = t(stat)
+        ui.notify(f"{name} +{int(amount)} exp" + (f": {name} went up {gained} to {getattr(c, attr)}!" if gained else ""),
+                  type="positive")
+        refresh()
+
+    def undo_last() -> None:
+        amount, snapshot = undo.pop()
+        c.restore_exp(snapshot)
+        stat = snapshot[0]
+        ui.notify(f"Undid {t(stat)} +{amount} exp", type="info")
+        refresh()
+
+    if undo:
+        amount, stat = undo[-1][0], undo[-1][1][0]
+        ui.button(f"Undo {t(stat)} +{amount} exp", icon="undo", on_click=undo_last).classes("dnd-btn-ghost").style(
+            "font-size: 12px; margin-bottom: 8px;")
+
+    def row(stat: str) -> None:
+        value, exp, needed = getattr(c, "max_health" if stat == "health" else stat), getattr(c, f"{stat}_exp"), \
+            c.exp_needed(stat)
+        with ui.element("div").style(
+            "display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #111;"
+        ):
+            ui.label(t(stat)).style("color: white; font-size: 13px; width: 130px; flex-shrink: 0;")
+            ui.label(str(value)).style("color: #cc2222; font-weight: bold; font-size: 13px; width: 40px;")
+            with ui.element("div").classes("stat-bar").style("flex: 1; min-width: 80px;"):
+                ui.element("div").classes("stat-bar-fill").style(f"width: {min(exp / needed, 1.0) * 100:.1f}%;")
+            ui.label(f"{exp}/{needed} exp").style("color: #777; font-size: 11px; width: 80px; text-align: right;")
+            box = ui.number(placeholder="exp", min=1, step=1, format="%d").style(
+                "width: 90px; background: #1e1e1e; color: white;").props("dense outlined")
+            box.on("keydown.enter", lambda stat=stat, box=box: add(stat, box))
+            ui.button("Add", icon="add", on_click=lambda stat=stat, box=box: add(stat, box)).classes(
+                "dnd-btn-ghost").style("font-size: 12px;")
+
+    _group_label(t("battle_stats").upper())
+    for stat in ("health", "strength", "defense", "speed", "technique", "support"):
+        row(stat)
+    _group_label(t("ability_scores").upper())
+    for stat in ABILITY_SCORES:
+        row(stat)
+
+
 def _render_skills(character: DemonCharacter) -> None:
     """Every skill, with its total (ability bonus + proficiency + custom bonus), an editable rank
     (-1 = incompetent, 0 = untrained, ½ = half proficiency, 1 = proficient, 2 = expertise, ...) and an editable custom
@@ -391,81 +466,7 @@ def _render_actions(character: DemonCharacter, refresh_tab) -> None:
     _element_picker(character)
     _shapeshift_picker(character)
 
-    _actions_section(character)
-
-
-def _actions_section(character: DemonCharacter) -> None:
-    """The character's Actions, and (below) every ready-made one its species can equip: tap one to
-    add or remove it. Its own Actions (made in the Action creator or imported from JSON) can be
-    edited or removed on their cards."""
-    @ui.refreshable
-    def section() -> None:
-        actions = [a for a in getattr(character, "actions", []) if isinstance(a, Action)]
-        ui.label("ACTIONS").style(
-            "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif;"
-            "margin: 16px 0 6px;"
-        )
-        if not actions:
-            ui.label(t("no_actions")).style("color: #555; font-style: italic; font-size: 12px;")
-        is_demon = character.current_demon_type is not None
-        for a in actions:
-            custom = not is_demon and character.is_custom_action(a)
-            with ui.element("div").classes("dnd-card").style("padding: 12px 14px; margin-bottom: 8px;"):
-                with ui.row().classes("w-full items-center").style("gap: 8px; flex-wrap: nowrap;"):
-                    ui.label(a.name).style("color: white; font-size: 14px; font-weight: bold; flex: 1;")
-                    if custom:
-                        ui.label("custom").style(
-                            "color: #cc2222; font-size: 10px; border: 1px solid #cc2222; border-radius: 4px;"
-                            "padding: 0 6px;"
-                        ).tooltip("This character's own Action (made in the Action creator or imported)")
-
-                        def edit(a=a) -> None:
-                            open_action_creator(character, section.refresh, existing=a)
-
-                        def remove(a=a) -> None:
-                            character.forget_action(a.name)
-                            section.refresh()
-
-                        ui.button(icon="edit", on_click=edit).props("flat round dense").style(
-                            "color: #888;").tooltip("Edit this Action")
-                        ui.button(icon="delete", on_click=remove).props("flat round dense").style(
-                            "color: #888;").tooltip("Remove this Action")
-                if a.description:
-                    ui.label(a.description).style("color: #888; font-size: 12px; margin-top: 4px;")
-                with ui.row().style("gap: 12px; flex-wrap: wrap; margin-top: 6px;"):
-                    for badge in action_badges(a):
-                        ui.label(badge).style("color: #aaa; font-size: 11px;")
-
-        if is_demon:
-            hint(f"A demon has its type's Actions ({character.demon_type}): they're set in its file in demons/.")
-            return
-        with ui.row().style("gap: 8px; flex-wrap: wrap; margin: 4px 0 4px;"):
-            ui.button("Create an Action", icon="add",
-                      on_click=lambda: open_action_creator(character, section.refresh)).classes(
-                "dnd-btn-ghost").style("font-size: 12px;")
-            ui.button("Import Action JSON", icon="upload",
-                      on_click=lambda: import_action_files(character, section.refresh)).classes(
-                "dnd-btn-ghost").style("font-size: 12px;").tooltip(
-                "A .json file with an Action's fields (like a file in actions/), or a list of them")
-        pool = character.equippable_actions()
-        if not pool:
-            return
-        small_heading("ADD AN ACTION")
-        hint("Tap an action to add or remove it. A multi-hit one can use a different element on each hit: "
-             "the first element is free, each other different one costs 1 more AP.")
-        owned = {a.name for a in actions}
-        with ui.row().style("gap: 8px; flex-wrap: wrap;"):
-            for name, pool_action in pool.items():
-                def toggle(name=name, has=name in owned) -> None:
-                    try:
-                        character.forget_action(name) if has else character.learn_action(name)
-                    except ValueError as exc:
-                        ui.notify(str(exc), type="warning")
-                    section.refresh()
-
-                chip(name, active=name in owned, on_click=toggle, tooltip=", ".join(action_badges(pool_action)))
-
-    section()
+    actions_editor(character)  # desktop/actions_editor.py: honours the DM's lock
 
 
 def _element_picker(character: DemonCharacter) -> None:
@@ -636,6 +637,13 @@ def _shapeshift_picker(character: DemonCharacter) -> None:
 
 
 def _render_locker(character: DemonCharacter) -> None:
+    with ui.element("div").classes("dnd-card").style(
+        "display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 12px;"
+        "width: 100%; max-width: 420px; box-sizing: border-box;"
+    ):
+        ui.icon("payments").style("color: #cc2222; font-size: 20px;")
+        ui.label("Credits").style("color: white; font-size: 13px; font-weight: bold; flex: 1;")
+        ui.label(f"{character.credits}¢").style("color: #cc2222; font-size: 16px; font-weight: bold;")
     items = [i for i in getattr(character, "locker", []) if isinstance(i, Item)]
     if not items:
         ui.label(t("empty_locker")).style("color: #555; font-style: italic;")

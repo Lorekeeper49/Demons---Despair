@@ -37,6 +37,7 @@ from desktop.music_player import (
     set_loop, stop_looping, set_volume, set_pitch, set_speed,
 )
 from desktop.pages.dm_display import push_content
+from desktop.actions_editor import actions_editor
 
 
 async def dm_operator_view() -> None:
@@ -242,6 +243,10 @@ def _roster_group(label: str, chars: list) -> None:
             with ui.row().classes("items-center").style("gap: 8px; width: 100%;"):
                 ui.label(name).style("color: white; font-size: 12px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;")
                 ui.label(f"{c.health}/{c.max_health} HP").style("color: #cc2222; font-size: 11px; flex-shrink: 0;")
+                if c.current_demon_type is None:  # a demon's Actions are its type's
+                    ui.button(icon="auto_fix_high", on_click=lambda c=c, name=name: _open_actions(c, name)).props(
+                        "flat round dense size=sm").style("color: #aaa;").tooltip(
+                        f"Give {name} Actions, or take them away (works even while their Actions are locked)")
             if c.controller == "player":
                 _tab_lock_row(c)
 
@@ -270,8 +275,46 @@ def _tab_lock_row(character) -> None:
                 ).tooltip(f"{'Unlock' if locked else 'Lock'} the {tab} tab for this player"):
                     ui.icon("lock" if locked else "lock_open").style("font-size: 11px;")
                     ui.label(tab)
+            if character.current_demon_type is None:
+                _actions_lock_chip(character, chips.refresh)
 
     chips()
+
+
+def _actions_lock_chip(character, refresh) -> None:
+    """The DM's switch for whether the player can change this character's Actions from the sheet
+    (DemonCharacter.set_actions_locked). Unlike locking the actions tab, they still see them."""
+    locked = character.actions_locked
+
+    def toggle() -> None:
+        character.set_actions_locked(not locked)
+        refresh()
+
+    style = "padding: 1px 6px; font-size: 10px; cursor: pointer; border-radius: 4px; margin-left: 6px;"
+    style += ("background: #2a0000; border: 1px solid #cc2222; color: white;" if locked else
+              "background: #111111; border: 1px solid #333; color: #666;")
+    with ui.element("div").style(style + "display: flex; align-items: center; gap: 2px;").on("click", toggle).tooltip(
+        "Unlock: the player can add and change their Actions again" if locked else
+        "Lock changes to Actions: the player still sees them, but only you can add, edit or remove them"
+    ):
+        ui.icon("edit_off" if locked else "edit").style("font-size: 11px;")
+        ui.label("editing actions")
+
+
+def _open_actions(character, name: str) -> None:
+    """The DM's Actions editor for one character: everything the sheet's has, never locked."""
+    with ui.dialog() as dialog, ui.card().style(
+        "background: #111111; border: 1px solid #333; width: 720px; max-width: 95vw; max-height: 90vh;"
+        "padding: 20px; overflow-y: auto;"
+    ):
+        with ui.row().classes("w-full items-center"):
+            ui.label(f"{name}'s Actions").classes("cinzel text-red-accent").style(
+                "font-size: 18px; font-weight: bold; flex: 1;")
+            ui.button(icon="close", on_click=dialog.close).props("flat round dense").style("color: #888;")
+        ui.label("Whatever you add or remove here is saved straight to the character, even while their "
+                 "Actions are locked.").style("color: #888; font-size: 12px;")
+        actions_editor(character, dm=True)
+    dialog.open()
 
 
 # ── Player-view display selector ────────────────────────────────────────────────────

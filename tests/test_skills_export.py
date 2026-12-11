@@ -1,5 +1,6 @@
 """Custom skill bonuses (an extra on top of ability + proficiency, e.g. a feat), exporting characters
-to JSON files that Import reads back, and deleting them from the roster."""
+to JSON files that Import reads back, deleting them from the roster, and the Experience tab's
+awarded exp."""
 import json
 import pickle
 import tempfile
@@ -20,7 +21,7 @@ def hero(**kw):
     kw.setdefault("names", {"English": "Astaris"})
     kw.setdefault("wisdom", 17)
     kw.setdefault("proficiency_bonus", 3)
-    return DemonCharacter(species="Human", **STATS, **kw)
+    return DemonCharacter(species="Human", **{**STATS, **kw})
 
 
 class SkillBonuses(unittest.TestCase):
@@ -126,6 +127,57 @@ class Exporting(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.folder.iterdir()), sorted(p.name for p in written))
         back = [character_from_dict(json.loads(p.read_text(encoding="utf-8"))) for p in written]
         self.assertEqual([x.to_dict() for x in back], [x.to_dict() for x in (a, b, c)])
+
+
+class AwardingExp(unittest.TestCase):
+    def setUp(self):
+        store.characters.clear()
+
+    def test_it_levels_up_as_many_times_as_it_pays_for(self):
+        astaris = hero(strength=10)
+        self.assertEqual(astaris.exp_needed("strength"), 11)
+        self.assertEqual(astaris.award_exp("strength", 5), 0)
+        self.assertEqual((astaris.strength, astaris.strength_exp), (10, 5))
+        self.assertEqual(astaris.award_exp("strength", 6 + 12 + 3), 2)  # 11 for 10->11, 12 for 11->12
+        self.assertEqual((astaris.strength, astaris.strength_exp), (12, 3))
+
+    def test_health_heals_the_points_it_gains(self):
+        astaris = hero()
+        astaris.health = 30
+        astaris.award_exp("health", 41)
+        self.assertEqual((astaris.max_health, astaris.health), (41, 31))
+
+    def test_ability_scores_too(self):
+        self.assertEqual(hero(wisdom=17).award_exp("wisdom", 18), 1)
+
+    def test_bad_amounts_and_stats_are_refused(self):
+        astaris = hero()
+        for stat, amount in (("strength", 0), ("strength", -5), ("strength", 2.5), ("strength", True),
+                             ("luck", 5), ("max_health", 5)):
+            with self.subTest(stat=stat, amount=amount), self.assertRaises(ValueError):
+                astaris.award_exp(stat, amount)
+        self.assertEqual(astaris.strength_exp, 0)
+
+    def test_a_demon_refuses(self):
+        from core.models import CPUEnemy
+        demon = CPUEnemy(names={"English": "D"}, species="Demon", **STATS)
+        with self.assertRaises(ValueError):
+            demon.award_exp("strength", 5)
+
+    def test_undo_puts_everything_back(self):
+        astaris = hero()
+        astaris.health = 30
+        snapshot = astaris.exp_snapshot("health")
+        astaris.award_exp("health", 100)
+        astaris.restore_exp(snapshot)
+        self.assertEqual((astaris.max_health, astaris.health_exp, astaris.health), (40, 0, 30))
+
+    def test_the_dm_can_lock_the_tab(self):
+        from core.constants import CHARACTER_SHEET_TABS
+        self.assertIn("experience", CHARACTER_SHEET_TABS)
+        astaris = hero()
+        astaris.set_tab_locked("experience", True)
+        self.assertIn("experience", astaris.locked_tabs)
 
 
 class Deleting(unittest.TestCase):

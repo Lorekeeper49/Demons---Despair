@@ -33,8 +33,12 @@ for action in ("Double Cut", "Field Dressing"):
     hero.learn_action(action)
 origin = DemonCharacter(names={"English": "WalkOrigin"}, species="Origin", health=80, strength=14, technique=12,
                         support=10, speed=4, defense=0)
-origin.learn_form("Origin Flyer")
-origin.set_traversal_form("Origin Flyer")
+from core.attack_forms import ORIGIN_FORM_POOL  # noqa: E402
+
+# The flying traversal form, found by what it does: the form files get renamed.
+flyer = next(f.name for f in ORIGIN_FORM_POOL.values() if getattr(f, "movement", None) == "fly")
+origin.learn_form(flyer)
+origin.set_traversal_form(flyer)
 skin = DemonCharacter(names={"English": "WalkSkin"}, species="Skinwalker", health=80, strength=14, technique=12,
                       support=10, speed=4, defense=0)
 skin.set_tab_locked("locker", True)
