@@ -8,6 +8,7 @@ from core.battle import Battle
 selected_character: DemonCharacter | None = None
 page_subroute: str = ""
 current_battle: Battle | None = None
+placement_facing: str = "right"  # the facing a player picks while placing their character (battle setup)
 current_battle_is_test: bool = False  # the battle in progress is a test battle (on copies — see battle_copy)
 battle_screen: tuple | None = None    # the battle screen on show: (an element that dies with it, its refresh)
 cpu_loop: asyncio.Task | None = None  # the one loop playing CPU turns (desktop/pages/battle.py), if running

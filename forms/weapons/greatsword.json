@@ -1,7 +1,0 @@
-{
-    "name": "Greatsword",
-    "description": "A huge two-handed blade.",
-    "range": 1,
-    "bonus": 0,
-    "damage_multiplier": 1.5
-}

@@ -72,7 +72,7 @@ class Pools(unittest.TestCase):
         self.assertEqual([f.name for f in innate_forms("Skinwalker")], ["Bare Hands"])
 
     def test_innate_forms_are_not_offered_to_learn(self):
-        self.assertNotIn("Origin Blast", available_forms("origin", "Origin"))
+        self.assertNotIn("MAGIC BLASTER", available_forms("origin", "Origin"))
 
     def test_loader_reads_subfolders_and_names_a_bad_file_by_its_path(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -109,12 +109,12 @@ class InnateForms(unittest.TestCase):
         dragon = make(DemonCharacter, "D", species="Dragonborn", known_forms=[])
         origin = make(DemonCharacter, "O", species="Origin", known_forms=[])
         self.assertEqual({f.element for f in dragon.attack_forms}, set(KNOWABLE_ELEMENTS))
-        self.assertEqual([f.name for f in origin.attack_forms], ["Origin Blast"])
+        self.assertEqual([f.name for f in origin.attack_forms], ["MAGIC BLASTER"])
 
     def test_they_cannot_be_forgotten(self):
         origin = make(DemonCharacter, "O", species="Origin", known_forms=[])
         with self.assertRaises(ValueError):
-            origin.forget_form("Origin Blast")
+            origin.forget_form("MAGIC BLASTER")
 
     def test_an_old_save_gets_them(self):
         origin = make(DemonCharacter, "O", species="Origin", known_forms=[])
@@ -122,7 +122,7 @@ class InnateForms(unittest.TestCase):
         state["known_forms"] = []
         old = DemonCharacter.__new__(DemonCharacter)
         old.__setstate__(state)
-        self.assertEqual([f.name for f in old.known_forms], ["Origin Blast"])
+        self.assertEqual([f.name for f in old.known_forms], ["MAGIC BLASTER"])
 
     def test_no_duplicates_through_json_or_pickle(self):
         dragon = make(DemonCharacter, "D", species="Dragonborn", known_forms=[])
@@ -247,7 +247,7 @@ class OriginAffinities(unittest.TestCase):
         origin = _origin(forms=[RUNNER], current="Runner", known_elements=["FIRE"])
         orc = make(DemonEnemy, "Orc")
         battle = tactics([origin], [orc], {origin: (0, 0), orc: (0, 9)}, first=origin, cols=10)
-        blast = next(f for f in origin.attack_forms if f.name == "Origin Blast")
+        blast = next(f for f in origin.attack_forms if f.name == "MAGIC BLASTER")
         ap = origin.action_points
         self.assertTrue(run(battle.attack(origin, orc, blast, element="FIRE")).success)
         self.assertEqual(origin.action_points, ap - 3)

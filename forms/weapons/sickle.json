@@ -1,7 +1,0 @@
-{
-    "name": "Sickle",
-    "description": "A curved harvesting blade turned weapon.",
-    "range": 1,
-    "bonus": 0,
-    "damage_multiplier": 1.0
-}

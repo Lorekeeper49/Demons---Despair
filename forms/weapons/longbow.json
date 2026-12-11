@@ -1,7 +1,0 @@
-{
-    "name": "Longbow",
-    "description": "A tall bow with a long reach.",
-    "range": 8,
-    "bonus": 0,
-    "damage_multiplier": 1.0
-}

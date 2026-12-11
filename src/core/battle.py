@@ -193,6 +193,9 @@ class Battle:
         self.knowledge = BattleKnowledge()  # what the CPUs have seen so far — see core/cpu/knowledge.py
         self.turns_taken: int = 0           # goes up every time a turn ends
         self._started = False
+        # The DM's party start zone (TACTICS): the tiles the party may start on, every tile of the body.
+        # None = anywhere. Only place() reads it, before start(); see core.battle_setup.new_battle.
+        self.ally_zone: frozenset | None = None
 
     # ── Setup (before start()) ───────────────────────────────────────────────────
 
@@ -200,18 +203,45 @@ class Battle:
         """Put a combatant on the grid, optionally facing a starting direction. TACTICS only, call before start()."""
         if self.battle_type is not BattleType.TACTICS:
             raise ValueError("place() only applies to TACTICS battles")
+        if self._started:
+            raise ValueError("place() is for before the battle starts")
         if facing not in _FACING_VECTORS:
             raise ValueError(f"invalid facing: {facing!r}")
-        refusal = self._body_refusal(character, position, facing=facing)
+        refusal = self.placement_refusal(character, position, facing=facing)
         if refusal == "out_of_bounds":
             raise ValueError(f"{position} is outside the grid (or the body doesn't fit there)")
         if refusal == "invalid_tile":
             raise ValueError(f"{position} is not a valid tile")
         if refusal == "occupied":
             raise ValueError(f"{position} is already occupied")
+        if refusal == "outside_start_zone":
+            raise ValueError(f"{position} isn't inside the party's start zone (all of the body must be)")
         combatant = self._combatant_for(character)
         combatant.position = position
         combatant.facing = facing
+
+    def placement_refusal(self, character: DemonCharacter, position: Position, *, facing: str = "down") -> str | None:
+        """Why `character` couldn't start with its top-left tile on `position`: the body checks
+        (out_of_bounds / invalid_tile / occupied), or outside_start_zone for a party member any of
+        whose tiles is outside `ally_zone`. None if it could."""
+        refusal = self._body_refusal(character, position, facing=facing)
+        if refusal is None and self.ally_zone is not None and character.ally:
+            if not all(tile in self.ally_zone for tile in self.body_of(character, anchor=position, facing=facing).tiles):
+                return "outside_start_zone"
+        return refusal
+
+    def unplace(self, character: DemonCharacter) -> None:
+        """Take a combatant back off the grid before the battle starts (to place it again)."""
+        if self._started:
+            raise ValueError("unplace() is for before the battle starts")
+        self._combatant_for(character).position = None
+
+    @property
+    def unplaced(self) -> list[DemonCharacter]:
+        """TACTICS: who isn't on the grid yet (start() refuses until nobody is)."""
+        if self.battle_type is not BattleType.TACTICS:
+            return []
+        return [c.character for c in self.combatants if c.position is None]
 
     async def start(self) -> None:
         """Roll initiative (via prompt_roll — see BATTLE_RULES.md) and begin round 1."""

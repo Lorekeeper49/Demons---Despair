@@ -1,7 +1,0 @@
-{
-    "name": "Falchion",
-    "description": "A broad single-edged chopping sword.",
-    "range": 1,
-    "bonus": 0,
-    "damage_multiplier": 1.0
-}

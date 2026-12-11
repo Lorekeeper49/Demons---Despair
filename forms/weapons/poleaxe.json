@@ -1,7 +1,0 @@
-{
-    "name": "Poleaxe",
-    "description": "An axe, a hammer and a spike on a pole.",
-    "range": 2,
-    "bonus": 0,
-    "damage_multiplier": 1.0
-}

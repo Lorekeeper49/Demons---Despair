@@ -1,7 +1,0 @@
-{
-    "name": "Lance",
-    "description": "A long spear made for the charge.",
-    "range": 2,
-    "bonus": 0,
-    "damage_multiplier": 1.0
-}

@@ -1,12 +1,13 @@
 """The character classes, one module each, and the pool of them. See DemonCharacter's docstring."""
 import json
+from contextlib import contextmanager
 from pathlib import Path
 
 from core.characters.battle_copy import battle_copy
 from core.characters.cpu_ally import CPUAlly
 from core.characters.cpu_enemy import CPUEnemy
 from core.characters.demon_ally import DemonAlly
-from core.characters.demon_character import DemonCharacter
+from core.characters.demon_character import _REGISTER, DemonCharacter
 from core.characters.demon_enemy import DemonEnemy
 
 
@@ -15,6 +16,17 @@ from core.characters.demon_enemy import DemonEnemy
 CHARACTER_TYPES: dict[str, type[DemonCharacter]] = {
     cls.__name__: cls for cls in (DemonCharacter, DemonAlly, DemonEnemy, CPUEnemy, CPUAlly)
 }
+
+
+@contextmanager
+def unregistered():
+    """Characters made inside this block aren't added to the roster or saved (like a battle_copy):
+    for battles loaded from a file (core.battle_files), which must never touch characters.pkl."""
+    token = _REGISTER.set(False)
+    try:
+        yield
+    finally:
+        _REGISTER.reset(token)
 
 
 def character_from_dict(data: dict) -> DemonCharacter:

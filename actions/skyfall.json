@@ -13,6 +13,6 @@
         "GROUND",
         "FIRE"
     ],
-    "requires_form": "Origin Flyer",
-    "end_form": "Origin Digger"
+    "requires_form": "FLYING HUMAN",
+    "end_form": "BURROWING MOLE"
 }

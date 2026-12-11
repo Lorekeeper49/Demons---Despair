@@ -1,7 +1,0 @@
-{
-    "name": "Maul",
-    "description": "A huge two-handed hammer.",
-    "range": 1,
-    "bonus": 0,
-    "damage_multiplier": 1.0
-}

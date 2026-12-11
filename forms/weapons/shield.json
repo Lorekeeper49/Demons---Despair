@@ -1,7 +1,0 @@
-{
-    "name": "Shield",
-    "description": "A shield used to bash.",
-    "range": 1,
-    "bonus": 0,
-    "damage_multiplier": 1.0
-}

@@ -1,7 +1,0 @@
-{
-    "name": "Sling",
-    "description": "A cord pouch that hurls stones.",
-    "range": 5,
-    "bonus": 0,
-    "damage_multiplier": 1.0
-}

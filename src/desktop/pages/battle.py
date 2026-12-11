@@ -24,6 +24,7 @@ character put on the other side than its own fights there as that side's equival
 core/characters/battle_copy.py), and the same character may be on both teams.
 """
 import asyncio
+from pathlib import Path
 
 from nicegui import ui
 
@@ -36,8 +37,8 @@ from core.grid import (
 )
 from core.battle_setup import (
     CPU_STEP_DELAY, FACING_ARROWS, MAX_GRID_SIZE, MAX_QUIET_CPU_TURNS, MIN_GRID_SIZE, TERRAIN_COLORS, TERRAIN_LABELS,
-    action_messages, display_name, first_elements, hit_messages, new_battle, painted_grid, refusal_message,
-    starting_spots,
+    action_messages, display_name, first_elements, hit_messages, new_battle, painted_grid, placement_message,
+    places_themselves, refusal_message, starting_spots,
 )
 from core.describe import area_text
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
@@ -159,7 +160,10 @@ def battle_view(test: bool = False) -> None:
                     ui.label(
                         "Test battle — everyone here is a temporary copy; nothing that happens is saved to your characters."
                     ).style("color: #d4a017; font-size: 12px; font-style: italic;")
-                _battle_screen(screen.refresh)
+                if not state.current_battle.started:
+                    _placement_screen(state.current_battle, screen.refresh)
+                else:
+                    _battle_screen(screen.refresh)
 
         state.battle_screen = (body, screen.refresh)
         screen()
@@ -172,6 +176,11 @@ def _setup_screen(refresh_screen, test: bool = False) -> None:
         "type": "TACTICS", "allies": set(), "enemies": set(), "rows": 6, "cols": 6,
         "terrain": {}, "brush": SquareType.DIFFICULT,  # the painted tiles (the rest are Default)
         "fallen_leave": False,
+        "tool": "terrain",   # what clicking the map does: "terrain", "zone" or "place"
+        "zone": set(),       # the party's start zone (empty = none: everyone's placed automatically)
+        "placements": {},    # ("allies" | "enemies", character) -> ((row, col), facing): the DM's
+        "placing": None,     # the (team, character) the next click places
+        "facing": "left",
     }
 
     def toggle(group: str, character, checked: bool) -> None:
@@ -179,6 +188,11 @@ def _setup_screen(refresh_screen, test: bool = False) -> None:
             picks[group].add(character)
         else:
             picks[group].discard(character)
+            picks["placements"].pop((group, character), None)
+            if picks["placing"] == (group, character):
+                picks["placing"] = None
+        if picks["tool"] == "place":
+            map_painter.refresh()
 
     ui.label("New Test Battle" if test else "New Battle").classes("cinzel text-red-accent").style(
         "font-size: 18px; font-weight: bold;"
@@ -197,7 +211,7 @@ def _setup_screen(refresh_screen, test: bool = False) -> None:
 
     @ui.refreshable
     def map_painter() -> None:
-        _map_painter(picks, map_painter.refresh)
+        _map_painter(picks, map_painter.refresh, form.refresh)
 
     @ui.refreshable
     def form() -> None:
@@ -267,8 +281,10 @@ async def _start_battle(picks: dict, refresh_screen, test: bool = False) -> None
     battle_type = BattleType.TACTICS if picks["type"] == "TACTICS" else BattleType.STRATEGY
     try:
         battle = new_battle(battle_type, allies, enemies, test=test, fallen_leave=picks["fallen_leave"],
-                            grid=painted_grid(picks["rows"], picks["cols"], picks["terrain"]))
-        await battle.start()
+                            grid=painted_grid(picks["rows"], picks["cols"], picks["terrain"]),
+                            placements=_live_placements(picks), ally_zone=_live_zone(picks))
+        if not battle.unplaced:  # otherwise the players place their characters first (_placement_screen)
+            await battle.start()
     except ValueError as exc:
         ui.notify(str(exc), type="negative")
         return
@@ -280,47 +296,284 @@ async def _start_battle(picks: dict, refresh_screen, test: bool = False) -> None
 
 
 _starting_spots = starting_spots
+_TOOLS = (("terrain", "Paint terrain"), ("zone", "Party start zone"), ("place", "Place characters"))
+_ZONE_OUTLINE = "inset 0 0 0 2px #3c9d3c"
 
 
-def _map_painter(picks: dict, refresh_painter) -> None:
-    """The map: pick a brush, click tiles to paint them with it."""
-    ui.label("MAP").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
-    with ui.row().classes("items-center").style("gap: 6px; flex-wrap: wrap;"):
-        for terrain, label in _TERRAIN_LABELS.items():
-            chosen = picks["brush"] == terrain
-            with ui.button(on_click=lambda t=terrain: (picks.__setitem__("brush", t), refresh_painter())).classes(
-                "dnd-btn" if chosen else "dnd-btn-ghost"
-            ).style(f"padding: 3px 10px; font-size: 11px; {'outline: 2px solid white;' if chosen else ''}"):
-                ui.element("span").style(
-                    f"display: inline-block; width: 11px; height: 11px; margin-right: 6px;"
-                    f"background: {_TERRAIN_COLORS[terrain]}; border: 1px solid #555;"
-                )
-                ui.label(label)
-        ui.button(
-            "Clear", on_click=lambda: (picks["terrain"].clear(), refresh_painter())
-        ).classes("dnd-btn-ghost").style("padding: 3px 10px; font-size: 11px; color: #666;")
+def _on_map(picks: dict, position) -> bool:
+    return 0 <= position[0] < picks["rows"] and 0 <= position[1] < picks["cols"]
 
+
+def _live_zone(picks: dict) -> set:
+    return {tile for tile in picks["zone"] if _on_map(picks, tile)}
+
+
+def _live_placements(picks: dict) -> dict:
+    """The DM's placements for characters still picked for that team, on the map as it is now."""
+    return {key: spot for key, spot in picks["placements"].items()
+            if key[1] in picks[key[0]] and _on_map(picks, spot[0])}
+
+
+def _dm_places(team: str, character) -> bool:
+    """Who the DM places in setup: every enemy, and the party members no player controls (on the party's
+    side a character keeps its control, even in a test battle; see core.battle_setup.places_themselves)."""
+    return team == "enemies" or character.controller != "player"
+
+
+def _map_painter(picks: dict, refresh_painter, refresh_form) -> None:
+    """The map: load or save one, then paint terrain, the party's start zone, or where people start."""
+    with ui.row().classes("items-center").style("gap: 8px; margin-top: 6px;"):
+        ui.label("MAP").style("color: #555; font-size: 10px; font-weight: bold;")
+        ui.button("Load map…", icon="file_open", on_click=lambda: _load_map_clicked(picks, refresh_form)).classes(
+            "dnd-btn-ghost").style("padding: 3px 10px; font-size: 11px;").tooltip(
+            "A map .json file (see core/maps.py): its size, terrain and party start zone")
+        ui.button("Save map…", icon="save", on_click=lambda: _save_map_clicked(picks)).classes(
+            "dnd-btn-ghost").style("padding: 3px 10px; font-size: 11px;")
+    with ui.row().style("gap: 6px; flex-wrap: wrap;"):
+        for tool, label in _TOOLS:
+            ui.button(label, on_click=lambda tool=tool: (picks.__setitem__("tool", tool), refresh_painter())).classes(
+                "dnd-btn" if picks["tool"] == tool else "dnd-btn-ghost").style(
+                "padding: 3px 10px; font-size: 11px;" + (" box-shadow: 0 0 0 2px white;" if picks["tool"] == tool else ""))
+
+    tool = picks["tool"]
+    if tool == "terrain":
+        with ui.row().classes("items-center").style("gap: 6px; flex-wrap: wrap;"):
+            for terrain, label in _TERRAIN_LABELS.items():
+                chosen = picks["brush"] == terrain
+                with ui.button(on_click=lambda t=terrain: (picks.__setitem__("brush", t), refresh_painter())).classes(
+                    "dnd-btn" if chosen else "dnd-btn-ghost"
+                ).style(f"padding: 3px 10px; font-size: 11px; {'box-shadow: 0 0 0 2px white;' if chosen else ''}"):
+                    ui.element("span").style(
+                        f"display: inline-block; width: 11px; height: 11px; margin-right: 6px;"
+                        f"background: {_TERRAIN_COLORS[terrain]}; border: 1px solid #555;"
+                    )
+                    ui.label(label)
+            ui.button(
+                "Clear", on_click=lambda: (picks["terrain"].clear(), refresh_painter())
+            ).classes("dnd-btn-ghost").style("padding: 3px 10px; font-size: 11px; color: #666;")
+    elif tool == "zone":
+        with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
+            ui.label("Click tiles to add them to the party's start zone (green), or take them out. With a zone, "
+                     "players place their own characters inside it when the battle starts, and you can only "
+                     "place the party's other members inside it. With none, the party is placed automatically "
+                     "down the left edge.").style("color: #888; font-size: 12px; max-width: 640px;")
+            ui.button("Clear zone", on_click=lambda: (picks["zone"].clear(), refresh_painter())).classes(
+                "dnd-btn-ghost").style("padding: 3px 10px; font-size: 11px; color: #666;")
+    else:
+        _placement_tools(picks, refresh_painter)
+
+    zone = _live_zone(picks)
+    tokens = {spot[0]: (key, spot[1]) for key, spot in _live_placements(picks).items()}
     with ui.element("div").style(
         f"display: grid; grid-template-columns: repeat({picks['cols']}, 24px);"
         f"grid-template-rows: repeat({picks['rows']}, 24px); gap: 2px; width: fit-content;"
     ):
         for r in range(picks["rows"]):
             for col in range(picks["cols"]):
-                _painter_tile(picks, (r, col))
+                _painter_tile(picks, (r, col), (r, col) in zone, tokens.get((r, col)), refresh_painter)
 
 
-def _painter_tile(picks: dict, position: tuple) -> None:
-    def color_of(terrain) -> str:
-        return f"background: {_TERRAIN_COLORS[terrain]};"
+def _placement_tools(picks: dict, refresh_painter) -> None:
+    ui.label("Pick a character, then click the tile where it starts (its top-left tile, for a big body). "
+             "Players place their own characters when the battle starts; anyone you don't place is "
+             "placed automatically.").style("color: #888; font-size: 12px; max-width: 640px;")
+    mine = [(team, c) for team in ("enemies", "allies") for c in characters
+            if c in picks[team] and _dm_places(team, c)]
+    if not mine:
+        ui.label("Tick some enemies (or DM-run party members) below first.").style(
+            "color: #555; font-size: 12px; font-style: italic;")
+        return
+    if picks["placing"] not in mine:
+        picks["placing"] = mine[0]
+    with ui.row().style("gap: 6px; flex-wrap: wrap;"):
+        for key in mine:
+            team, c = key
+            chosen = picks["placing"] == key
+            placed = key in picks["placements"]
+            color = "#3c9d3c" if team == "allies" else "#cc2222"
+            with ui.element("div").style(
+                f"padding: 2px 8px; border-radius: 12px; cursor: pointer; font-size: 12px; color: white;"
+                f"border: {'2px solid white' if chosen else '1px solid ' + color}; background: {color + '55' if chosen else '#111'};"
+                "display: flex; align-items: center; gap: 4px;"
+            ).on("click", lambda key=key: (picks.__setitem__("placing", key), refresh_painter())):
+                ui.label(_char_name(c) + ("" if placed else "  (auto)"))
+                if placed:
+                    ui.icon("close").style("font-size: 13px; color: #aaa;").on(
+                        "click.stop", lambda key=key: (picks["placements"].pop(key, None), refresh_painter())
+                    ).tooltip("Take it off: it'll be placed automatically")
+    with ui.row().classes("items-center").style("gap: 4px;"):
+        ui.label("Facing:").style("color: #888; font-size: 12px;")
+        for facing, arrow in _FACING_ARROWS.items():
+            ui.button(arrow, on_click=lambda facing=facing: (picks.__setitem__("facing", facing), refresh_painter())
+                      ).classes("dnd-btn" if picks["facing"] == facing else "dnd-btn-ghost").style(
+                "padding: 2px 8px; font-size: 12px; min-width: 0;"
+                + (" box-shadow: 0 0 0 2px white;" if picks["facing"] == facing else "")).tooltip(facing)
 
-    def paint() -> None:
-        picks["terrain"][position] = picks["brush"]
-        tile.style(color_of(picks["brush"]))
 
-    tile = ui.element("div").style(
+def _painter_tile(picks: dict, position: tuple, in_zone: bool, token, refresh_painter) -> None:
+    def look() -> str:
+        terrain = picks["terrain"].get(position, SquareType.DEFAULT)
+        ring = _ZONE_OUTLINE if position in picks["zone"] else "none"
+        return f"background: {_TERRAIN_COLORS[terrain]}; box-shadow: {ring};"
+
+    def click() -> None:
+        tool = picks["tool"]
+        if tool == "terrain":
+            picks["terrain"][position] = picks["brush"]
+            tile.style(look())
+        elif tool == "zone":
+            picks["zone"].symmetric_difference_update({position})
+            tile.style(look())
+        elif picks["placing"] is not None:
+            team, c = picks["placing"]
+            if picks["terrain"].get(position) == SquareType.EMPTY:
+                ui.notify("That's void: nobody can start there.", type="warning")
+                return
+            zone = _live_zone(picks)
+            if team == "allies" and zone and position not in zone:
+                ui.notify("The party starts inside the start zone (the green tiles).", type="warning")
+                return
+            for key, (spot, _facing) in list(picks["placements"].items()):
+                if spot == position and key != picks["placing"]:
+                    picks["placements"].pop(key)  # whoever was there goes back to automatic
+            picks["placements"][picks["placing"]] = (position, picks["facing"])
+            refresh_painter()
+
+    with ui.element("div").style(
         f"width: 24px; height: 24px; border: 1px solid #333; border-radius: 3px; cursor: pointer;"
-        f"{color_of(picks['terrain'].get(position, SquareType.DEFAULT))}"
-    ).on("click", paint)
+        f"position: relative; display: flex; align-items: center; justify-content: center; {look()}"
+    ).on("click", click) as tile:
+        if token is not None:
+            (team, c), facing = token
+            ui.label(_char_name(c)[:1].upper()).style(
+                f"width: 18px; height: 18px; border-radius: 50%; background: "
+                f"{'#3c9d3c' if team == 'allies' else '#cc2222'}; color: white; font-size: 10px;"
+                "font-weight: bold; text-align: center; line-height: 18px; pointer-events: none;"
+            )
+            ui.label(_FACING_ARROWS[facing]).style(
+                f"position: absolute; font-size: 7px; color: #ccc; pointer-events: none; {_FACING_OFFSET[facing]}")
+            tile.tooltip(f"{_char_name(c)}, facing {facing}")
+
+
+def _maps_folder() -> str:
+    from core.paths import DATA_DIR, USER_DIR
+    folder = DATA_DIR / "maps"
+    return str(folder if folder.is_dir() else USER_DIR)
+
+
+def _load_map_clicked(picks: dict, refresh_form) -> None:
+    from tkinter import filedialog
+    from core.maps import load_map
+    from desktop.exporting import _dialog
+    path = _dialog(filedialog.askopenfilename, title="Load a map", initialdir=_maps_folder(),
+                   filetypes=[("Map files", "*.json")])
+    if not path:
+        return
+    try:
+        grid, zone = load_map(path)
+    except ValueError as exc:
+        ui.notify(str(exc), type="negative")
+        return
+    picks.update(rows=grid.rows, cols=grid.cols, zone=set(zone),
+                 terrain={(r, c): t for r, c, t in grid.iter_cells() if t != SquareType.DEFAULT})
+    picks["placements"] = {key: spot for key, spot in picks["placements"].items()
+                           if _on_map(picks, spot[0]) and grid.get(*spot[0]) != SquareType.EMPTY}
+    ui.notify(f"Loaded a {grid.rows}×{grid.cols} map" + (f" with a {len(zone)}-tile start zone" if zone else ""),
+              type="positive")
+    refresh_form()
+
+
+def _save_map_clicked(picks: dict) -> None:
+    from tkinter import filedialog
+    from core.maps import save_map
+    from desktop.exporting import _dialog
+    path = _dialog(filedialog.asksaveasfilename, title="Save this map", initialdir=_maps_folder(),
+                   defaultextension=".json", filetypes=[("Map files", "*.json")])
+    if not path:
+        return
+    try:
+        save_map(path, painted_grid(picks["rows"], picks["cols"], picks["terrain"]), _live_zone(picks))
+    except OSError as exc:
+        ui.notify(f"Couldn't save the map: {exc}", type="negative")
+        return
+    ui.notify(f"Saved {Path(path).name}", type="positive")
+
+
+def _placement_screen(battle: Battle, refresh_screen) -> None:
+    """Before a battle with a party start zone begins: each player places their own character inside
+    it (Battle.unplaced, in the party's order), then the battle starts."""
+    waiting = battle.unplaced
+    ui.label("Placing the party").classes("cinzel text-red-accent").style("font-size: 18px; font-weight: bold;")
+    facing = state.placement_facing
+    if waiting:
+        who = waiting[0]
+        ui.label(f"{_char_name(who)}'s player: click a tile inside the green start zone for {_char_name(who)} "
+                 "to start on.").style("color: white; font-size: 14px;")
+        with ui.row().classes("items-center").style("gap: 4px;"):
+            ui.label("Facing:").style("color: #888; font-size: 12px;")
+            for way, arrow in _FACING_ARROWS.items():
+                ui.button(arrow, on_click=lambda way=way: (setattr(state, "placement_facing", way), refresh_screen())
+                          ).classes("dnd-btn" if facing == way else "dnd-btn-ghost").style(
+                    "padding: 2px 8px; font-size: 12px; min-width: 0;"
+                    + (" box-shadow: 0 0 0 2px white;" if facing == way else "")).tooltip(way)
+    else:
+        ui.label("Everyone's placed.").style("color: white; font-size: 14px;")
+
+    def tile_clicked(position) -> None:
+        if not waiting:
+            return
+        refusal = battle.placement_refusal(waiting[0], position, facing=facing)
+        if refusal is not None:
+            ui.notify(placement_message(refusal), type="warning")
+            return
+        battle.place(waiting[0], position, facing=facing)
+        refresh_screen()
+
+    tile = _tile_px(battle)
+    zone = battle.ally_zone or frozenset()
+    occupants_at = {c.position: [c] for c in battle.combatants if c.position is not None}
+    with ui.element("div").style(
+        f"display: grid; grid-template-columns: repeat({battle.grid.cols}, {tile}px);"
+        f"grid-template-rows: repeat({battle.grid.rows}, {tile}px); gap: 2px; width: fit-content;"
+    ):
+        for r in range(battle.grid.rows):
+            for col in range(battle.grid.cols):
+                terrain = battle.grid.get(r, col)
+                with ui.element("div").style(
+                    f"width: {tile}px; height: {tile}px; background: {_TERRAIN_COLORS.get(terrain, '#1a1a1a')};"
+                    f"border: 1px solid #222; box-sizing: border-box; border-radius: 3px; position: relative;"
+                    f"cursor: pointer; box-shadow: {_ZONE_OUTLINE if (r, col) in zone else 'none'};"
+                ).on("click", lambda position=(r, col): tile_clicked(position)):
+                    for occupant in occupants_at.get((r, col), []):
+                        _token(battle, occupant)
+
+    players = [c.character for c in battle.combatants
+               if places_themselves(c.character) and c.position is not None]
+    if players:
+        with ui.row().classes("items-center").style("gap: 6px; flex-wrap: wrap;"):
+            ui.label("Placed:").style("color: #888; font-size: 12px;")
+            for c in players:
+                ui.button(f"Move {_char_name(c)}", on_click=lambda c=c: (battle.unplace(c), refresh_screen())).classes(
+                    "dnd-btn-ghost").style("padding: 2px 10px; font-size: 11px;")
+
+    async def begin() -> None:
+        try:
+            await battle.start()
+        except ValueError as exc:
+            ui.notify(str(exc), type="negative")
+            return
+        refresh_screen()
+
+    with ui.row().style("gap: 8px; margin-top: 8px;"):
+        if not waiting:
+            ui.button("Start the battle", on_click=begin).classes("dnd-btn").style("padding: 8px 24px;")
+        ui.button("Cancel", on_click=lambda: (setattr(state, "current_battle", None), refresh_screen())).classes(
+            "dnd-btn-ghost").style("padding: 8px 24px;").tooltip("Back to setup: nothing has happened yet")
+
+
+def _tile_px(battle: Battle) -> int:
+    """How big the battle screen's tiles are: smaller for a big map, so it still fits."""
+    return 34 if max(battle.grid.rows, battle.grid.cols) <= 20 else 24
 
 
 # ── In battle ─────────────────────────────────────────────────────────────────────
@@ -488,9 +741,10 @@ def _grid_panel(battle: Battle, refresh_screen, *, can_move: bool) -> None:
         occupants_at: dict = {}  # top-left tile -> everyone whose body starts there, lowest first
         for c in sorted((c for c in battle.combatants if c.position is not None), key=lambda c: c.altitude):
             occupants_at.setdefault(c.position, []).append(c)
+        tile = _tile_px(battle)
         with ui.element("div").style(
-            f"display: grid; grid-template-columns: repeat({grid.cols}, 34px);"
-            f"grid-template-rows: repeat({grid.rows}, 34px); gap: 2px; width: fit-content;"
+            f"display: grid; grid-template-columns: repeat({grid.cols}, {tile}px);"
+            f"grid-template-rows: repeat({grid.rows}, {tile}px); gap: 2px; width: fit-content;"
         ):
             for r in range(grid.rows):
                 for col in range(grid.cols):
@@ -533,8 +787,9 @@ def _grid_cell(battle: Battle, position, occupants: list, mode: dict, grid_ui, r
         refresh_screen()
 
     border = "2px solid #ddaa44" if in_area else "1px solid #222"
+    tile = _tile_px(battle)
     with ui.element("div").style(
-        f"width: 34px; height: 34px; background: {bg}; border: {border}; box-sizing: border-box;"
+        f"width: {tile}px; height: {tile}px; background: {bg}; border: {border}; box-sizing: border-box;"
         "display: flex; align-items: center; justify-content: center; cursor: pointer;"
         "border-radius: 3px; position: relative;"
     ).on("click", on_click) as cell:
@@ -549,14 +804,15 @@ def _token(battle: Battle, occupant) -> None:
     the tiles underneath. A flyer is drawn over anyone under it, nudged aside, with its height."""
     character = occupant.character
     body = battle.body_of(character)
-    is_current = character is battle.current.character
+    is_current = battle.started and character is battle.current.character
     token_color = "#3c9d3c" if character.ally else "#cc2222"
     if battle.is_knocked_out(character):
         token_color = "#2a4a2a"  # knocked out: still there, still targetable
     ring = "2px solid white" if is_current else "1px solid #000"
     if body.altitude:
         ring = ring.replace("solid", "dashed")
-    width, height = body.cols * 34 + (body.cols - 1) * 2 - 10, body.rows * 34 + (body.rows - 1) * 2 - 10
+    tile = _tile_px(battle)
+    width, height = body.cols * tile + (body.cols - 1) * 2 - 10, body.rows * tile + (body.rows - 1) * 2 - 10
     round_ = "50%" if (body.rows, body.cols) == (1, 1) else "12px"
     nudge = 6 if body.altitude else 0
     with ui.element("div").style(

@@ -1,7 +1,0 @@
-{
-    "name": "Composite Bow",
-    "description": "A compact bow of horn and sinew.",
-    "range": 7,
-    "bonus": 0,
-    "damage_multiplier": 1.0
-}

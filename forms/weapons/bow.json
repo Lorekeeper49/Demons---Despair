@@ -1,7 +1,0 @@
-{
-    "name": "Bow",
-    "description": "A ranged weapon.",
-    "range": 6,
-    "bonus": 0,
-    "damage_multiplier": 1.0
-}

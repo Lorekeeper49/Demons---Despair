@@ -1,7 +1,0 @@
-{
-    "name": "Dagger",
-    "description": "A short blade, quick and precise.",
-    "range": 1,
-    "bonus": 2,
-    "damage_multiplier": 0.75
-}

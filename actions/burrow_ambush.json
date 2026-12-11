@@ -10,6 +10,6 @@
     "available_elements": [
         "GROUND"
     ],
-    "requires_form": "Origin Digger",
-    "end_form": "Origin Runner"
+    "requires_form": "BURROWING MOLE",
+    "end_form": "SPRINTING BOLT"
 }

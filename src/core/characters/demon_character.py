@@ -5,6 +5,7 @@ core/characters/__init__.py has the CHARACTER_TYPES pool and character_from_dict
 """
 import copy
 import math
+from contextvars import ContextVar
 import re
 
 from core.actions import ACTION_POOL, Action, action_from_dict, check_action_details
@@ -101,6 +102,10 @@ def _type_fields(demon_type: DemonType) -> dict:
     stats (core.demons.STAT_FIELDS), no exp (demons don't level up) and its Actions."""
     return {**copy.deepcopy(demon_type.stats), **{field: 0 for field in EXP_FIELDS},
             "actions": _type_actions(demon_type)}
+
+
+# False inside core.characters.unregistered(): a new character isn't added to the roster or saved.
+_REGISTER: ContextVar[bool] = ContextVar("register_new_characters", default=True)
 
 
 def _base_state_defaults() -> dict:
@@ -322,8 +327,9 @@ class DemonCharacter:
 
         self._check_species_rules()  # raises before the character is registered anywhere
 
-        characters.append(self)
-        save_characters()
+        if _REGISTER.get():  # see core.characters.unregistered()
+            characters.append(self)
+            save_characters()
 
     # ── Side & control ─────────────────────────────────────────────────────────
 

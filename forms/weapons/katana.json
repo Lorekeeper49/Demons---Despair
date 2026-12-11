@@ -1,7 +1,0 @@
-{
-    "name": "Katana",
-    "description": "A curved single-edged sword with a long grip.",
-    "range": 1,
-    "bonus": 0,
-    "damage_multiplier": 1.0
-}

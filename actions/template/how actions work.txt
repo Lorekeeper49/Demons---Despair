@@ -76,9 +76,9 @@ target_move           Pushes each target that's hit: [distance, direction].     
 
 requires_form         The form you must be in to use it (null = any). Only for   null
                       species with forms:
-                        Origin       "Origin Runner", "Origin Flyer",
-                                     "Origin Swimmer", "Origin Digger",
-                                     "Origin Light"
+                        Origin       "SPRINTING BOLT", "FLYING HUMAN",
+                                     "AQUARIUS MERFOLK", "BURROWING MOLE",
+                                     "GLOWING BODY"
                         Dragonborn   "Dragon Fire", "Dragon Ice", ... (one
                                      per element)
                         Skinwalker   a shapeshift's name, e.g. "Brown Bear"

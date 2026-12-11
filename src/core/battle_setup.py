@@ -9,7 +9,7 @@ from core.battle import Battle, BattleType, HitResult, MultiHitOutcome
 from core.grid import DANGEROUS_DAMAGE_FRACTION, TERRAIN_MOVE_COST, Grid, SquareType
 from core.i18n import options
 
-MIN_GRID_SIZE, MAX_GRID_SIZE = 2, 20
+from core.maps import MAX_MAP_SIZE as MAX_GRID_SIZE, MIN_MAP_SIZE as MIN_GRID_SIZE  # noqa: E402
 CPU_STEP_DELAY = 1.0      # seconds to wait after each thing a CPU does (a move, an attack, an action...)
 # If every living combatant is CPU-controlled but none of them can hurt the others (no attack forms,
 # or Defense soaking up every hit), the CPU turns would go on forever — so after this many in a row
@@ -48,22 +48,39 @@ def painted_grid(rows: int, cols: int, terrain: dict) -> Grid:
     return grid
 
 
-def starting_spots(battle: Battle, character, columns):
+def starting_spots(battle: Battle, character, columns, *, facing: str | None = None):
     """Where `character` could start (its top-left tile), going through `columns` in order: anywhere
-    its whole body fits — no void, nobody already placed — so painting over a corner, or a big
-    shapeshift, just moves people along."""
+    its whole body fits — no void, nobody already placed, inside the party's start zone if it's a party
+    member and the battle has one — so painting over a corner, or a big shapeshift, just moves people
+    along."""
+    facing = facing or battle._combatant_for(character).facing
     for col in columns:
         for row in range(battle.grid.rows):
-            if battle._body_refusal(character, (row, col)) is None:
+            if battle.placement_refusal(character, (row, col), facing=facing) is None:
                 yield row, col
 
 
+def places_themselves(character) -> bool:
+    """A party member its player places at the start of a battle with a start zone (the DM places
+    everyone else, or leaves them to be placed automatically)."""
+    return character.ally and character.controller == "player"
+
+
 def new_battle(battle_type: BattleType, allies: list, enemies: list, *, test: bool = False,
-               grid: Grid | None = None, fallen_leave: bool = False) -> Battle:
+               grid: Grid | None = None, fallen_leave: bool = False, placements: dict | None = None,
+               ally_zone=None) -> Battle:
     """A battle ready to start(): for a test battle everyone is a battle_copy (nothing that happens is
-    saved; the same character on both teams gets numbered copies), and on a map allies start on the
-    left edge facing right, enemies on the right edge facing left. Raises ValueError if the teams
-    aren't valid or the map hasn't room for everyone."""
+    saved; the same character on both teams gets numbered copies). Raises ValueError if the teams
+    aren't valid or the map hasn't room for everyone.
+
+    On a map (TACTICS):
+    - `placements`: where the DM put people, {("allies" | "enemies", character as passed in):
+      ((row, col), facing)}. A party member's must be inside `ally_zone` (all of its body).
+    - `ally_zone`: the tiles the party may start on (a set of (row, col)), or None/empty for no zone.
+    - Everyone else is placed automatically: enemies down the right edge facing left; the party down
+      the left edge facing right, or with a zone, the first spots inside it, except player-controlled
+      party members (places_themselves), who are left off the map for their players to place
+      (Battle.unplaced / place) before start()."""
     from core.models import battle_copy
 
     if not allies or not enemies:
@@ -77,21 +94,57 @@ def new_battle(battle_type: BattleType, allies: list, enemies: list, *, test: bo
             seen[name] += 1
             return f" ({seen[name]})" if total[name] > 1 else ""
 
-        allies = [battle_copy(c, ally=True, name_suffix=suffix(c)) for c in allies]
-        enemies = [battle_copy(c, ally=False, name_suffix=suffix(c)) for c in enemies]
+        copies = {}
+        new_allies, new_enemies = [], []
+        for team, members, out, ally in (("allies", allies, new_allies, True), ("enemies", enemies, new_enemies, False)):
+            for c in members:
+                copy = battle_copy(c, ally=ally, name_suffix=suffix(c))
+                copies[(team, id(c))] = copy
+                out.append(copy)
+        allies, enemies = new_allies, new_enemies
+    else:
+        copies = {**{("allies", id(c)): c for c in allies}, **{("enemies", id(c)): c for c in enemies}}
 
     battle = Battle(battle_type, allies, enemies, grid=grid if battle_type is BattleType.TACTICS else None,
                     fallen_leave=fallen_leave)
-    if battle_type is BattleType.TACTICS:
-        for side, columns, facing in (
-            (allies, range(grid.cols), "right"), (enemies, range(grid.cols - 1, -1, -1), "left"),
-        ):
-            for c in side:
-                spot = next(starting_spots(battle, c, columns), None)
-                if spot is None:
-                    raise ValueError("The map doesn't have enough open space for everyone.")
-                battle.place(c, spot, facing=facing)
+    if battle_type is not BattleType.TACTICS:
+        return battle
+    zone = frozenset(ally_zone or ())
+    if zone:
+        battle.ally_zone = zone
+    for (team, original), (position, facing) in (placements or {}).items():
+        character = copies.get((team, id(original)))
+        if character is None:
+            continue  # (no longer picked for that team)
+        refusal = battle.placement_refusal(character, tuple(position), facing=facing)
+        if refusal is not None:
+            raise ValueError(f"{display_name(character)} can't start there ({_PLACEMENT_REASONS.get(refusal, refusal)}).")
+        battle.place(character, tuple(position), facing=facing)
+    placed = {id(c) for c in allies + enemies if battle.body_of(c) is not None}
+    for side, columns, facing in (
+        (allies, range(grid.cols), "right"), (enemies, range(grid.cols - 1, -1, -1), "left"),
+    ):
+        for c in side:
+            if id(c) in placed or (zone and places_themselves(c)):
+                continue
+            spot = next(starting_spots(battle, c, columns, facing=facing), None)
+            if spot is None:
+                raise ValueError("The party's start zone doesn't have room for everyone." if zone and c.ally
+                                 else "The map doesn't have enough open space for everyone.")
+            battle.place(c, spot, facing=facing)
     return battle
+
+
+_PLACEMENT_REASONS = {
+    "out_of_bounds": "its body doesn't fit on the map there",
+    "invalid_tile": "that's void",
+    "occupied": "someone's already there",
+    "outside_start_zone": "outside the party's start zone",
+}
+
+
+def placement_message(reason: str) -> str:
+    return f"Can't start there: {_PLACEMENT_REASONS.get(reason, reason.replace('_', ' '))}."
 
 
 # ── Messages ─────────────────────────────────────────────────────────────────────

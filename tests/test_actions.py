@@ -105,9 +105,9 @@ class Pool(unittest.TestCase):
         self.assertNotIn(template.name, ACTION_POOL)  # template/ isn't loaded into the pool
 
     def test_filter_by_form(self):
-        self.assertIn("Dive Bomb", filter_actions(requires_form="Origin Flyer"))
-        self.assertIn("Dive Bomb", filter_actions(end_form="Origin Runner"))
-        self.assertNotIn("Updraft", filter_actions(requires_form="Origin Flyer"))
+        self.assertIn("Dive Bomb", filter_actions(requires_form="FLYING HUMAN"))
+        self.assertIn("Dive Bomb", filter_actions(end_form="SPRINTING BOLT"))
+        self.assertNotIn("Updraft", filter_actions(requires_form="FLYING HUMAN"))
 
 
 class Elements(unittest.TestCase):
@@ -332,7 +332,7 @@ class NoFormsForOthers(unittest.TestCase):
     def test_a_human_has_no_form_to_need_or_end_in(self):
         use_dice(self)
         orc = make(DemonEnemy, "Orc")
-        for kw in ({"requires_form": "Origin Flyer"}, {"end_form": "Origin Flyer"}):
+        for kw in ({"requires_form": "FLYING HUMAN"}, {"end_form": "FLYING HUMAN"}):
             action = hit(**kw)
             human = make(DemonCharacter, "Human", actions=[action])
             battle = strategy([human], [orc], first=human)
@@ -387,8 +387,8 @@ class CpuUsesThePool(unittest.TestCase):
                 character = of_species(cls, f"{prefix} {species}", species, level=10, health=60, technique=20,
                                        known_elements=["FIRE"])
                 if species == "Origin":
-                    character.learn_form("Origin Runner")
-                    character.learn_form("Origin Flyer")
+                    character.learn_form("SPRINTING BOLT")
+                    character.learn_form("FLYING HUMAN")
                 if species == "Skinwalker":
                     character.shapeshift_forms = ["Wolf", "Eagle"]
                 if species == "Demon":

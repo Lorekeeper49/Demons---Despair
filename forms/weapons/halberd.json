@@ -1,7 +1,0 @@
-{
-    "name": "Halberd",
-    "description": "A spear with an axe blade.",
-    "range": 2,
-    "bonus": -1,
-    "damage_multiplier": 1.4
-}

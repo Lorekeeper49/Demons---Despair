@@ -13,6 +13,6 @@
         "FIRE",
         "ICE"
     ],
-    "requires_form": "Origin Runner",
-    "end_form": "Origin Flyer"
+    "requires_form": "SPRINTING BOLT",
+    "end_form": "FLYING HUMAN"
 }
