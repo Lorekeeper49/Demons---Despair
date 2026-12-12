@@ -87,7 +87,7 @@ async def characters_view() -> None:
                     "color: white;"
                 ).tooltip(t("add_character"))
 
-        title_task = asyncio.create_task(_animate_word(page_title, "CHARACTERS", "OBJECTS", "CREATIONS", "HUMANOIDS"))
+        title_task = asyncio.create_task(_animate_word(page_title, "CHARACTERS", "OBJECTS", "CREATIONS", "HUMANOIDS", "BIPEDALS"))
         cancel_on_unmount(title_task)
 
         # ── Grid (scrollable middle) ──────────────────────────────────────────────────

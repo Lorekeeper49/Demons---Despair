@@ -303,6 +303,12 @@ themselves; if that still ties, they roll again, and so on until it's settled. A
 rather just negotiate the order by hand instead is free to — the engine only automates the
 "roll it off" option.
 
+**What a turn does, in order** (`Battle._begin_turn` / `next_turn`): at the start of your own turn,
+your movement, attacks and guard reset and your ailments' and stat modifiers' turns count down
+(a stun then skips the turn). When your turn ends — however it ends — the affinities of your
+element or form settle, you gain half your Technique in action points (not on a skipped turn), and
+BURN/POISON/REGENERATION tick (SLEEP heals at the end of everyone's turn).
+
 Rolling one dialog per human-controlled combatant before a battle can begin is slower than
 a silent random roll would be, but CPU-controlled (`CPUEnemy`/`CPUAlly`) combatants don't pop a
 dialog at all — see `prompt_roll` below — so in practice only the player-controlled side
@@ -613,7 +619,7 @@ turns.
 
 An ailment's or stat modifier's remaining turns tick down by one at the start of each of
 *that character's own* turns (removed once it hits 0), not on every turn that passes for
-anyone.
+anyone. The same countdown runs the 3 turns of an Action's ailments (see "Ailments").
 
 ## Actions
 
@@ -631,7 +637,7 @@ Actions are the special moves beyond a plain weapon attack:
 | `bonus` | Added to each hit's d20 to-hit roll; its only to-hit bonus. Optional, default 0, can be negative. |
 | `available_elements` | The elements its hits can have: at least one, never `BASIC` (`core.actions.check_action_elements`; constructing one that breaks this is a `ValueError`, while an old save keeps loading with BASIC dropped, and an Action left with none is refused in battle as `no_element`). |
 | `inflict_ailments` | Optional list of `(ailment, chance, hits)` — `hits` is either a list of which of the action's hits can apply the ailment (counting from 0), or `ALL`. `chance` is out of 100, on the ailment's own d100 (see below). |
-| `cure_ailments` | Optional list of ailment names the action cures: every copy of them comes off a target if at least one of the action's hits lands on that target, whichever side it's on. A complete miss cures nothing. |
+| `cure_ailments` | Optional list of ailment names the action cures: every copy of them comes off a target if at least one of the action's hits lands on that target, whichever side it's on. A complete miss cures nothing — but a hit on a teammate is a heal, which never misses, so a cure aimed at a teammate always works. |
 | `self_move` | Optional `(distance, direction)` forcing the user to move as part of using the action. |
 | `target_move` | Optional `(distance, direction)` forcing each hit target to move. |
 | `can_equip` | Optional list of species that can equip the action; empty means every species can. The ready-made pool (`actions/*.json`, at least 25 per species, each for one species) is learned with `DemonCharacter.learn_action`. |
@@ -660,8 +666,9 @@ an Action is two form changes in one turn. `_settle_affinities` then takes the a
 
 Every hit of a multi-hit action is resolved exactly like its own attack — its own d20 roll (plus the
 Action's `bonus`, its only to-hit bonus),
-its own d100 roll, same hit/miss/crit rules — with one exception: a missed action-hit does
-not give the target a counter attempt. Only a missed plain weapon attack can be countered.
+its own d100 roll, same hit/miss/crit rules (so a hit that heals never misses) — with one
+exception: a missed action-hit does not give the target a counter attempt. Only a missed plain
+weapon attack can be countered.
 **Ailment roll.** When a hit lands and at least one of the Action's `inflict_ailments` can come from
 that hit, the user rolls a **separate d100** for it (`prompt_roll(100, 0, user)`, through `_roller`
 like every other roll): a plain 1-100, never raised to 50 like the hit's d100 and not doubled by a
@@ -845,7 +852,8 @@ not what they do to a stat. A CPU does use its own items.
 and per stat, so a CPU misjudges someone the same way all fight long and its mistakes are readable.
 The error starts at up to ±25%. Levels 7 and 8 stay there; level 9 narrows by 3 points per relevant
 thing it watches, down to ±10%; level 10 by 5 points, down to ±5%. Taking damage shows Defense and
-health, dealing it shows Strength, healing shows Support, any attack roll shows Dexterity.
+health, dealing it shows Strength, healing shows Support, any attack roll shows Dexterity (a heal,
+which always lands, shows nothing of it).
 
 **Patience.** Every one of its turns in a row in which it couldn't attack, use an Action or an item, or
 take control halves how much it minds walking over Dangerous ground, so two sides that won't cross a

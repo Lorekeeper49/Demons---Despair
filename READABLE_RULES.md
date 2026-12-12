@@ -186,7 +186,7 @@ If you target an ally instead of an enemy, the same roll heals them instead:
 
 > `Healing = Form Heal Multiplier × (Battle Support × (d100 Result / 100))`
 
-A negative heal multiplier hurts the ally instead, and a negative damage multiplier heals an enemy (see "Negative Multipliers" in section 7).
+A heal **never misses** (see "Critical Hits & Fumbles" above), so it never gives a counter-attack. A negative heal multiplier hurts the ally instead (that's damage, so it rolls to hit as normal), and a negative damage multiplier heals an enemy (see "Negative Multipliers" in section 7).
 
 ---
 
@@ -194,7 +194,7 @@ A negative heal multiplier hurts the ally instead, and a negative damage multipl
 
 You start every battle with **exactly** as many Action Points as your **Technique** stat. Nothing carries over from a previous battle.
 
-Your **Action Meter** starts at 0. Each time you land a hit, you gain meter as described above. Once the meter hits 100, it converts into **1 Action Point** and resets.
+Your **Action Meter** starts at 0. Each time you land a hit with a basic attack or a counter-attack (never an Action), you gain meter as described above. Once the meter hits 100, it converts into **1 Action Point** and resets.
 
 > **Example:** Your Technique is 8. You roll a d100 of 65. You gain 5 × 8 × 0.65 = 26 meter. If you already had 80 meter, you'd hit 106—gain 1 Action Point, and carry over the 6 leftover.
 
@@ -219,7 +219,7 @@ Actions are powerful techniques beyond a basic attack. Each Action has:
 | **Range**                    | How far it reaches.                                                              |
 | **Available Elements**       | Which elements its hits can have. Every Action has at least one, and **never Basic**. |
 | **Ailments**                 | Optional status effects (chance to apply, per hit). See "Ailment Rolls" below. |
-| **Cures**                    | Optional ailments it removes. They come off a target if at least one hit lands on that target; a complete miss cures nothing. |
+| **Cures**                    | Optional ailments it removes. They come off a target if at least one hit lands on that target; a complete miss cures nothing. A hit on a teammate is a heal, which never misses, so curing a teammate always works. |
 | **Forced Movement**          | May push the user or target in a direction (see below).                          |
 | **Needs Form**               | Optional: the form you have to be in to use it (see "Forms" below).              |
 | **Ends In Form**             | Optional: the form you're in once it's done (see "Forms" below).                 |
@@ -248,7 +248,7 @@ Some species are always *in* a form: an Origin in a traversal form, a Dragonborn
 Each hit of a multi-hit Action is resolved separately:
 
 - Roll d20 (plus the Action's own to-hit bonus, if it has one) and d100 **for each hit**.
-- Each hit can miss or crit independently.
+- Each hit can miss or crit independently (a hit that heals never misses).
 - **Exception:** If a hit misses, the target **does not** get a counter-attack. Only basic attacks provoke counters.
 
 **Ailment Rolls:** When a hit lands and that hit can cause an ailment, roll **another d100** just for the ailment. If it's at or under the ailment's chance, the ailment sticks. This roll is never bumped up to 50 like the damage d100 is, so a 30% chance really is 30%.
@@ -313,7 +313,7 @@ Items can:
 - Inflict ailments on enemies.
 - Buff or debuff stats for a set number of turns.
 
-> **Ailment Duration:** Counts down at the start of *each affected character's own turn*, not globally.
+> **Ailment Duration:** Counts down at the start of *each affected character's own turn*, not globally. (An Action's ailments last 3 turns; see section 14.)
 
 ---
 
@@ -346,7 +346,7 @@ There is no penalty for passing.
 
 ## 12. Quick Reference: Turn Structure
 
-1. **Start of Turn:** Reset movement speed. Tick down ailment/buff durations.
+1. **Start of Turn:** Reset movement speed. Tick down ailment/buff durations (a Paralysis, Frozen or Sleep then skips the turn).
 2. **Move (optional):** Up to your speed, split however you like.
 3. **Take Actions (in any order):**
    - Basic attacks (up to your `attack_limit`).
@@ -355,6 +355,7 @@ There is no penalty for passing.
    - Use **one** item (costs 1 attack, ends Action usage for the turn).
 4. **Guard** (only if you haven't attacked or used an item yet).
 5. **Pass** (end turn voluntarily at any point).
+6. **End of Turn** (however it ends): gain **half your Technique** (rounded down) in Action Points, unless the turn was skipped. Burn, Poison and Regeneration trigger.
 
 ---
 
