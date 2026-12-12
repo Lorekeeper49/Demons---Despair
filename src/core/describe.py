@@ -74,6 +74,47 @@ def shapeshift_summary(shape) -> str:
     return "; ".join(bits)
 
 
+# What each affinity does to a hit of that element (see BATTLE_RULES.md's "Elements").
+AFFINITY_EFFECTS = {
+    "normal": "normal damage",
+    "weak": "double damage",
+    "resist": "half damage",
+    "immune": "no damage",
+    "absorb": "heals half instead",
+    "reflect": "sent back at the attacker",
+}
+
+# The colour each affinity is shown in on both sheets (the phone turns them into Kivy colours).
+AFFINITY_COLORS = {
+    "normal": "#666666", "weak": "#dd4444", "resist": "#4488cc",
+    "immune": "#aaaaaa", "absorb": "#66bb66", "reflect": "#aa66cc",
+}
+
+
+def affinity_rows(character) -> list[tuple[str, str]]:
+    """(element, affinity) for every element, as the character takes hits outside battle: its own
+    `element_affinities` (anything not listed is normal)."""
+    from core.constants import ALL_ELEMENTS
+    return [(element, character.affinity_to(element)) for element in ALL_ELEMENTS]
+
+
+def affinity_note(character) -> str | None:
+    """For a species whose affinities change in battle, what they change to."""
+    species = character.species_data
+    if species is None:
+        return None
+    if species.takes_active_element:
+        return ("In battle, when your turn ends you take on the strengths and weaknesses of the last element you "
+                "used that turn. These are yours until then.")
+    if species.takes_traversal_affinities:
+        return ("In battle, when your turn ends you take on the affinities of the traversal form you're in. "
+                "These are yours until then.")
+    if species.collects_shapeshifts:
+        return ("In battle, when your turn ends in a shapeshift you take on that creature's affinities. "
+                "These are your own body's.")
+    return None
+
+
 def ailments_text(ailments) -> str:
     """A character's ailments in battle, each with the turns it has left ("POISON (2), PRONE")."""
     return ", ".join(name if turns is None else f"{name} ({turns})" for name, turns in ailments)

@@ -11,7 +11,8 @@ from core.battle_setup import display_name
 from core.constants import ABILITY_SCORES, ALL_SKILLS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.cpu.levels import MAX_CPU_LEVEL, level_for
 from core.demons import DEMON_TYPES
-from core.describe import action_badges, demon_type_summary, size_text, traversal_effects
+from core.describe import (AFFINITY_COLORS, AFFINITY_EFFECTS, action_badges, affinity_note, affinity_rows,
+                           demon_type_summary, size_text, traversal_effects)
 from core.i18n import t
 from core.models import Action, AttackForm, DemonCharacter, Item
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
@@ -122,6 +123,18 @@ class SheetScreen(Page):
         body.add_widget(heading(t("ability_scores")))
         for stat in ABILITY_SCORES:
             stat_row(body, t(stat), getattr(c, stat), exp(stat))
+        body.add_widget(heading("Elemental affinities"))
+        note = affinity_note(c)
+        if note:
+            body.add_widget(hint(note))
+        for element, affinity in affinity_rows(c):  # how each element's hits affect them, read-only
+            row = Row(height=dp(30))
+            row.add_widget(Text(element.title(), size=theme.BODY - 1))
+            row.add_widget(Text(affinity.upper(), color=theme.rgba(AFFINITY_COLORS.get(affinity, "#666666")), bold=True,
+                                size=theme.SMALL, size_hint_x=None, width=dp(70)))
+            row.add_widget(Text(AFFINITY_EFFECTS.get(affinity, ""), color=theme.DIMMER, size=theme.SMALL,
+                                size_hint_x=None, width=dp(150), align="right"))
+            body.add_widget(row)
 
     def skills(self, body: Column, c: DemonCharacter) -> None:
         body.add_widget(hint(f"Proficiency bonus: +{c.proficency_bonus} per rank (½ = half, rounded down), plus any custom bonus. "

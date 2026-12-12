@@ -11,7 +11,7 @@ from desktop.cpu_level_picker import cpu_level_picker
 from desktop.actions_editor import actions_editor
 from desktop.exporting import export_one
 from core.demons import DEMON_TYPES
-from core.describe import action_badges, demon_type_summary
+from core.describe import AFFINITY_COLORS, AFFINITY_EFFECTS, action_badges, affinity_note, affinity_rows, demon_type_summary
 from desktop.species_ui import (
     chip, form_tooltip, hint, lore_block, rank_options, shapeshift_summary, size_text, small_heading, traversal_effects,
 )
@@ -301,6 +301,22 @@ def _render_stats(character: DemonCharacter) -> None:
     _group_label(t("ability_scores").upper())
     for stat in ABILITY_SCORES:
         _stat_row(t(stat), getattr(c, stat), exp(stat))
+    _affinities(c)
+
+
+def _affinities(character: DemonCharacter) -> None:
+    """How each element's hits affect this character (DemonCharacter.affinity_to), read-only."""
+    _group_label("ELEMENTAL AFFINITIES")
+    note = affinity_note(character)
+    if note:
+        hint(note)
+    for element, affinity in affinity_rows(character):
+        color = AFFINITY_COLORS.get(affinity, "#666666")
+        with ui.element("div").style("display: flex; align-items: center; gap: 8px; padding: 4px 0;"
+                                     " border-bottom: 1px solid #111;"):
+            ui.label(element.title()).style("color: white; font-size: 13px; width: 130px; flex-shrink: 0;")
+            ui.label(affinity.upper()).style(f"color: {color}; font-weight: bold; font-size: 12px; width: 70px;")
+            ui.label(AFFINITY_EFFECTS.get(affinity, "")).style("color: #666; font-size: 11px;")
 
 
 # What each character's Experience tab can undo (most recent last), by id: it survives the tab
