@@ -269,7 +269,8 @@ class Battle:
             if combatant.character.health <= 0:  # down from before (a real battle saves health)
                 self._fall(combatant.character, 100, explode=False)
         for combatant in self.combatants:
-            [combatant.initiative] = await prompt_roll(20, combatant.character.initiative_bonus, combatant.character)
+            [combatant.initiative] = await prompt_roll(20, combatant.character.initiative_bonus, combatant.character,
+                                                       bonus_from="initiative")
         self.turn_order = await self._resolve_initiative_order()
         self.turn_index = 0
         while self.turn_order[self.turn_index].character.health <= 0 and self.turn_index < len(self.turn_order) - 1:
@@ -522,7 +523,9 @@ class Battle:
 
         difficulty = target.puppet_difficulty
         bonus = user.get_stat_bonus("charisma")
-        [roll] = await prompt_roll(20, bonus, self._roller(user))
+        [roll] = await prompt_roll(
+            20, bonus, self._roller(user), bonus_from="Charisma",
+            result_note=lambda r: f"Needs {difficulty}: " + ("takes control" if r >= difficulty else "fails"))
         controlled = roll >= difficulty
         if controlled:
             object.__setattr__(target, "controlled_by", user)
@@ -1312,13 +1315,13 @@ class Battle:
         element = element or "BASIC"
 
         # The to-hit bonus is the form's alone (not Strength): see BATTLE_RULES.md's "Resolving an attack".
-        [d20] = await prompt_roll(20, form.bonus, self._roller(user))
-        d100 = await self._roll_d100(user)
+        [d20] = await prompt_roll(20, form.bonus, self._roller(user), bonus_from=form.name)
 
         had_paralysis = target.has_ailment("PARALYSIS")
         damage_multiplier = form.damage_multiplier
         if self.is_close(user, target):
             damage_multiplier *= form.melee_damage_multiplier
+        d100 = await self._roll_d100(user, target, d20, damage_multiplier, form.heal_multiplier)
         mark = len(self.log)
         result = await self._resolve_hit(user, target, damage_multiplier, form.heal_multiplier, d20, d100, element)
         self._log_hit(user, target, form.name, result, at=mark)
@@ -1528,8 +1531,9 @@ class Battle:
                 # A user that goes down (a Reflect, an explosion) stops; a target that's gone takes no more.
                 if not self.is_up(user) or not self.in_fight(target):
                     break
-                [d20] = await prompt_roll(20, action.bonus, self._roller(user))  # the Action's bonus alone
-                d100 = await self._roll_d100(user)
+                [d20] = await prompt_roll(20, action.bonus, self._roller(user),  # the Action's bonus alone
+                                          bonus_from=action.name)
+                d100 = await self._roll_d100(user, target, d20, action.damage_multiplier, action.heal_multiplier)
                 mark = len(self.log)
                 result = await self._resolve_hit(
                     user, target, action.damage_multiplier, action.heal_multiplier, d20, d100, chosen[hit_index],
@@ -1568,11 +1572,33 @@ class Battle:
                 self.knowledge.saw_cure(target, name, self.round)
                 self.log.append(f"{self._name(target)} is cured of {name}.")
 
-    async def _roll_d100(self, user: DemonCharacter) -> int:
-        [d100] = await prompt_roll(100, 0, self._roller(user))
-        if d100 < 50 and not user.has_ailment("WEAK_RANGE"):
-            d100 += 50
-        return d100
+    async def _roll_d100(self, user: DemonCharacter, target: DemonCharacter | None = None, d20: int = 0,
+                         damage_mult: float = 1.0, heal_mult: float = 1.0) -> int:
+        """A hit's d100: the percentage of the hit's power it does (under 50 gets +50, unless the user
+        has WEAK_RANGE). With the target and the hit's d20, the roll prompt also shows what that comes
+        to: the percentage, doubled for a critical, times the hit's multiplier — see _resolve_hit."""
+        def counts_as(d100: int) -> int:
+            return d100 + 50 if d100 < 50 and not user.has_ailment("WEAK_RANGE") else d100
+
+        note = None
+        if target is not None:
+            friendly = self._is_friendly(user, target)
+            multiplier, stat = (heal_mult, "Support") if friendly else (damage_mult, "Strength")
+            heals = multiplier >= 0 if friendly else multiplier < 0
+            critical = d20 == 50 or self._always_crit(target)
+
+            def note(d100: int) -> str:
+                percent = counts_as(d100)
+                text = f"Counts as {percent}%" + (" (under 50 gets +50)" if percent != d100 else "")
+                if critical:
+                    percent *= 2
+                    text += f", doubled by the critical to {percent}%"
+                if abs(multiplier) != 1:
+                    text += f"; × {abs(multiplier):g} = {percent * abs(multiplier):g}%"
+                return text + f" of {stat} as {'healing' if heals else 'damage'}, if it lands"
+
+        [d100] = await prompt_roll(100, 0, self._roller(user), result_note=note)
+        return counts_as(d100)
 
     async def _resolve_hit(
         self, user: DemonCharacter, target: DemonCharacter,
@@ -1650,7 +1676,7 @@ class Battle:
     ) -> HitResult | None:
         if defender.health <= 0:
             return None
-        [d20] = await prompt_roll(20, 0, defender, advantage=advantage)  # no form, so no bonus
+        [d20] = await prompt_roll(20, 0, defender, advantage=advantage, bonus_from="counter")  # no form, no bonus
         critical = d20 == 50 or self._always_crit(attacker)
         natural_one = d20 == -20
         effective_evasion = 0 if attacker.guarding else attacker.evasion_class
@@ -1808,7 +1834,12 @@ class Battle:
                    if (hits == "ALL" or hit_index in hits) and not (ailment == "TAUNTED" and friendly)]
         if not entries:
             return None
-        [roll] = await prompt_roll(100, 0, self._roller(user))
+        def note(roll: int) -> str:
+            landed = next((ailment for ailment, chance in entries if roll <= chance), None)
+            chances = ", ".join(f"{ailment} at {chance} or under" for ailment, chance in entries)
+            return f"{landed} lands" if landed else f"No ailment ({chances})"
+
+        [roll] = await prompt_roll(100, 0, self._roller(user), bonus_from="ailment", result_note=note)
         for ailment, chance in entries:
             if roll <= chance:
                 # An Action's ailments wear off on their own (an Item's carry their own duration).

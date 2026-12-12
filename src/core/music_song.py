@@ -8,7 +8,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-SUPPORTED_EXTENSIONS = ("wav", "mp3", "ogg")
+SUPPORTED_EXTENSIONS = ("wav", "mp3", "ogg", "opus")
 
 
 @dataclass

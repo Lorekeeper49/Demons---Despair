@@ -69,11 +69,44 @@ def roulette_values(sides: int, bonus: int) -> list[int]:
     return values
 
 
+def typed_roll_result(sides: int, bonus: int, typed) -> int:
+    """What a natural number someone rolled on a real die and typed in counts as: the roulette's entry
+    for that face — the face plus the bonus, and on a d20 a natural 1 or 20 is -20 or 50 (see
+    roulette_values). Raises ValueError if nothing usable was typed or it isn't a face of the die."""
+    if typed is None or str(typed).strip() == "":
+        raise ValueError("Type the number you rolled first.")
+    try:
+        number = float(typed)
+    except (TypeError, ValueError):
+        raise ValueError("Type the number you rolled first.") from None
+    if number != int(number) or not 1 <= number <= sides:
+        raise ValueError(f"A d{sides} shows 1 to {sides}.")
+    return roulette_values(sides, bonus)[int(number) - 1]
+
+
+def roll_breakdown(sides: int, bonus_parts: list[tuple[str, int]], value: int) -> str:
+    """How a roll's result came about, for showing once it's rolled: the natural face plus each bonus
+    and where it's from ("Natural 12 + 2 (Sword) + 1 (party) = 15"), or what a d20's natural 1 or 20
+    counts as instead."""
+    values = roulette_values(sides, sum(bonus for _, bonus in bonus_parts))
+    if value not in values:
+        return str(value)
+    natural = values.index(value) + 1
+    if sides == 20 and natural == 20:
+        return "Natural 20: counts as 50, a critical"
+    if sides == 20 and natural == 1:
+        return "Natural 1: counts as -20, a sure miss"
+    parts = "".join(f" {'+' if bonus >= 0 else '-'} {abs(bonus)} ({label})" for label, bonus in bonus_parts if bonus)
+    return f"Natural {natural}{parts} = {value}" if parts else f"Natural {natural}"
+
+
 # How a roll for a person-controlled character is asked for: an async function
-# (sides, bonus, names, title_suffix) -> one of roulette_values(sides, bonus). Each front end sets its
-# own with set_roll_prompt — the desktop app a NiceGUI roulette dialog (desktop/roll_dialog.py), the
-# mobile app a Kivy popup (mobile/roll_popup.py). With none set (tests, scripts) it just rolls.
-RollPrompt = Callable[[int, int, str, str], Awaitable[int]]
+# (sides, bonus, names, title_suffix, *, describe=None) -> one of roulette_values(sides, bonus).
+# `describe(result)`, when given, is what the result means ("Natural 12 + 2 (Sword) = 14", what a
+# d100 counts as...), to show with it once it's rolled. Each front end sets its own with
+# set_roll_prompt — the desktop app a NiceGUI roulette dialog (desktop/roll_dialog.py), the mobile app
+# a Kivy popup (mobile/roll_popup.py). With none set (tests, scripts) it just rolls.
+RollPrompt = Callable[..., Awaitable[int]]
 _roll_prompt: RollPrompt | None = None
 
 
@@ -82,11 +115,12 @@ def set_roll_prompt(prompt: RollPrompt | None) -> None:
     _roll_prompt = prompt
 
 
-async def _prompt_single_roll(sides: int, bonus: int, names: str, *, title_suffix: str = "") -> int:
+async def _prompt_single_roll(sides: int, bonus: int, names: str, *, title_suffix: str = "",
+                              describe: Callable[[int], str] | None = None) -> int:
     """One person's roll, through whichever roll prompt the front end set. See prompt_roll."""
     if _roll_prompt is None:
         return random.choice(roulette_values(sides, bonus))
-    return await _roll_prompt(sides, bonus, names, title_suffix)
+    return await _roll_prompt(sides, bonus, names, title_suffix, describe=describe)
 
 
 def _rng_roll(values: list[int], advantage: int) -> int:
@@ -99,7 +133,9 @@ def _rng_roll(values: list[int], advantage: int) -> int:
     return max(a, b) if advantage == 1 else min(a, b)
 
 
-async def prompt_roll(sides: int, bonus: int, *characters: DemonCharacter, advantage: int = 0) -> list[int]:
+async def prompt_roll(sides: int, bonus: int, *characters: DemonCharacter, advantage: int = 0,
+                      bonus_from: str | None = None,
+                      result_note: Callable[[int], str | None] | None = None) -> list[int]:
     """
     Roll for each of the given characters and return one result per character, in the
     same order — see BATTLE_RULES.md. A character a person controls (a player's DemonCharacter,
@@ -119,6 +155,10 @@ async def prompt_roll(sides: int, bonus: int, *characters: DemonCharacter, advan
     A d20 also gets the party's d20 bonus for a party member (core.party — the DM's, on top of
     `bonus`), so every d20 anyone in the party rolls is d20 + `bonus` + that. The natural 1/20
     results stay -20/50 whatever the bonus.
+
+    Once a person's roll is in, the prompt shows how it came about (roll_breakdown): `bonus_from`
+    names where `bonus` comes from (a weapon, an Action...), and `result_note(result)` adds what the
+    result means for whatever's being rolled (a d100's damage percentage, say).
     """
     from core.party import d20_bonus_for
     if not characters:
@@ -135,12 +175,20 @@ async def prompt_roll(sides: int, bonus: int, *characters: DemonCharacter, advan
             continue
 
         name = character.names.get("English", next(iter(character.names.values()), "—"))
+        parts = [(bonus_from or "bonus", base_bonus), ("party", bonus - base_bonus)]
+
+        def describe(value: int, parts=parts) -> str:
+            note = result_note(value) if result_note else None
+            return roll_breakdown(sides, parts, value) + (f"\n{note}" if note else "")
+
         if advantage == 0:
-            results.append(await _prompt_single_roll(sides, bonus, name))
+            results.append(await _prompt_single_roll(sides, bonus, name, describe=describe))
         else:
             label = "Advantage" if advantage == 1 else "Disadvantage"
-            first = await _prompt_single_roll(sides, bonus, name, title_suffix=f" ({label}, roll 1 of 2)")
-            second = await _prompt_single_roll(sides, bonus, name, title_suffix=f" ({label}, roll 2 of 2)")
+            first = await _prompt_single_roll(sides, bonus, name, title_suffix=f" ({label}, roll 1 of 2)",
+                                              describe=describe)
+            second = await _prompt_single_roll(sides, bonus, name, title_suffix=f" ({label}, roll 2 of 2)",
+                                               describe=describe)
             results.append(max(first, second) if advantage == 1 else min(first, second))
     return results
 

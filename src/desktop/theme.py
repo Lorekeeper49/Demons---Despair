@@ -20,6 +20,11 @@ def apply_global_styles() -> None:
         /* Let each view fill the window: without this the sub-pages box shrinks to its content, so a
            view's flex: 1 parts (the character sheet's tab content) collapse to a sliver. */
         .nicegui-content:has(> .nicegui-sub-pages), .nicegui-sub-pages { flex: 1 1 auto; width: 100%; }
+        /* ...and never taller than the window: a flex item's min-height defaults to its content's
+           height, so without min-height: 0 these grow with a long view (a 31x31 battle map) instead of
+           handing the view a bounded height, and the view's own overflow-y: auto box never scrolls
+           (the views that fill the window set body to overflow: hidden). */
+        .nicegui-content:has(> .nicegui-sub-pages), .nicegui-sub-pages { min-height: 0; }
 
         /* Scrollbar */
         ::-webkit-scrollbar { width: 6px; }

@@ -8,9 +8,10 @@ The JSON will have the following variables (they will be lowercase in the actual
 - File Prefix (str): The prefix of the audio files, this is optional and will default to "audio" if not provided.
 - File Suffix (str): The suffix of the audio files, this is optional and will default to "" if not provided (removing the unnecessary hyphen).  The suffix does not include the extenstion.
 
-# The extensions are not included because the program automatically looks for the files regarding all supported formats (wav, mp3, and ogg).  Regardless, the file naming convention is like the folllowing: "[prefix]-[index]-[suffix].[extension]"
+# The extensions are not included because the program automatically looks for the files regarding all supported formats (wav, mp3, ogg, and opus).  Regardless, the file naming convention is like the folllowing: "[prefix]-[index]-[suffix].[extension]"
 # If your file name has "-loop" after the suffix (like "audio-0-suffix-loop.wav"), the program will automatically detect it and use it as a loop.  This can work for if your music is only one file that loops from the end of the file to the beginning, you can just simply name it "audio-loop.[extension]".
 # The reason why the loop starts and ends are lists as opposed to just one value is because some songs have multiple loops, the program will use points inbetween loop ends and starts (in that order) to transition to the next loop
+# A single file with loop points is cut into segments in file order: the part before the first loop start (the intro), each loop, the parts between a loop end and the next loop start, and the part after the last loop end (the outro, which Stop plays).  A part that's empty (a loop starting at 0:00 or ending at the very end) is left out.  So one loop gives segments 0 intro, 1 loop, 2 outro; the DM Operator lists them once the song is loaded.
 # If the file count is 1, the program will just look for any supported audio file that exists in that folder, but the loop suffix still applies.  It will not loop if either that loop suffix does not exist or if the loop starts and ends are not provided.
 
 # Inside the program's UI itself for playing the music, there exist multiple buttons:

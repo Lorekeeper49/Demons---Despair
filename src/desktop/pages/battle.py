@@ -26,7 +26,7 @@ core/characters/battle_copy.py), and the same character may be on both teams.
 import asyncio
 from pathlib import Path
 
-from nicegui import ui
+from nicegui import context, ui
 
 import desktop.state as state
 from core.battle import Battle, BattleType
@@ -44,6 +44,9 @@ from core.describe import ailments_text, area_text
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
 from desktop.species_ui import shapeshift_summary, traversal_effects
 from core.store import characters, load_characters
+# The DM Operator's Music panel, the same one: it follows whatever the music player is doing, so a
+# song started there keeps going here (the app is one page) and can be changed from either.
+from desktop.pages.dm_operator import _music_panel as music_panel
 
 # Shared with the mobile app (core/battle_setup.py).
 _TERRAIN_COLORS, _TERRAIN_LABELS = TERRAIN_COLORS, TERRAIN_LABELS
@@ -149,6 +152,13 @@ def battle_view(test: bool = False) -> None:
         ui.label("TEST BATTLE" if is_test else "BATTLE").classes("cinzel").style(
             f"font-size: 22px; font-weight: bold; color: {'#d4a017' if is_test else '#cc2222'};"
         )
+
+    # Music, folded away until wanted. It sits outside screen() below, which redraws after every
+    # move: drawn in there, the panel would be rebuilt (and its controls reset) all the time.
+    with ui.expansion("Music", icon="music_note").classes("w-full").style(
+        "flex-shrink: 0; padding: 0 16px; color: #aaa;"
+    ):
+        music_panel(context.client, grid_style="width: 100%; max-height: 45vh;")
 
     with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; padding: 16px; gap: 12px; width: 100%;") as body:
         @ui.refreshable
@@ -634,6 +644,8 @@ def _battle_screen(refresh_screen) -> None:
                     "End Turn", on_click=lambda: _end_turn(battle, refresh_screen)
                 ).classes("dnd-btn").style("padding: 4px 14px; font-size: 12px;")
 
+    _turn_order_row(battle)
+
     with ui.row().style("flex-wrap: wrap; gap: 8px; width: 100%;"):
         for combatant in battle.combatants:
             _combatant_chip(battle, combatant, is_current=combatant.character is current)
@@ -667,6 +679,33 @@ def _battle_screen(refresh_screen) -> None:
     _guard_button(battle, current, refresh_screen)
 
     _log_panel(battle)
+
+
+def _turn_order_row(battle: Battle) -> None:
+    """Who goes when: the initiative order from the current turn round to it again, with where the
+    next round starts. Anyone at 0 health is left out (their turns are skipped)."""
+    order = battle.turn_order
+    if not order:
+        return
+    with ui.row().classes("items-center").style("gap: 4px; width: 100%; flex-wrap: wrap;"):
+        ui.label("Turn order:").style("color: #888; font-size: 11px; font-weight: bold; margin-right: 2px;")
+        shown = 0
+        for step in range(len(order)):
+            index = (battle.turn_index + step) % len(order)
+            combatant = order[index]
+            character = combatant.character
+            if character.health <= 0:
+                continue
+            if step and index == 0:
+                ui.label(f"| Round {battle.round + 1}").style("color: #555; font-size: 10px; margin: 0 4px;")
+            elif shown:
+                ui.label("›").style("color: #444; font-size: 12px;")
+            current = step == 0
+            ui.label(_char_name(character)).style(
+                f"color: {'#77dd77' if character.ally else '#ff8888'}; font-size: 11px;"
+                + (" font-weight: bold; border-bottom: 2px solid #cc2222;" if current else " opacity: 0.8;")
+            )
+            shown += 1
 
 
 def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
@@ -845,9 +884,13 @@ def _attack_panel(battle: Battle, current, others: list, refresh_screen) -> None
 
     ui.label("ATTACK").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
     with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
+        # Each option says how many of the turn's attacks it uses (a form's cost): a Maul's 3 can be a
+        # whole turn's worth.
         ui.select(
-            {f: f.name + (f" ({f.element})" if f.element else "") for f in current.attack_forms}, value=picked["form"],
-            on_change=lambda e: picked.__setitem__("form", e.value),
+            {f: f.name + (f" ({f.element})" if f.element else "") + f" · {_attacks_text(f.cost)}"
+             for f in current.attack_forms},
+            value=picked["form"],
+            on_change=lambda e: (picked.__setitem__("form", e.value), attack_cost_note.refresh()),
         ).style(_SELECT_STYLE).props("dense outlined")
         ui.select(
             {c: _char_name(c) for c in others}, value=picked["target"],
@@ -865,6 +908,44 @@ def _attack_panel(battle: Battle, current, others: list, refresh_screen) -> None
         ui.button(
             "Attack", on_click=lambda: _do_attack(battle, current, picked, refresh_screen)
         ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
+
+    @ui.refreshable
+    def attack_cost_note() -> None:
+        form = picked["form"]
+        with ui.row().style("gap: 10px; flex-wrap: wrap;"):
+            for badge in _form_badges(battle, form):
+                ui.label(badge).style("color: #aaa; font-size: 11px;")
+        ui.label(_attack_cost_note(current, form.cost)).style(
+            f"color: {'#ddaa44' if form.cost >= current.attacks_remaining else '#666'}; font-size: 11px;")
+
+    attack_cost_note()
+
+
+def _form_badges(battle: Battle, form) -> list[str]:
+    """What a weapon/attack form does when it hits: its multipliers and to-hit bonus."""
+    return [
+        f"damage ×{form.damage_multiplier:g}",
+        *([f"×{form.melee_damage_multiplier:g} more within 1 tile"]
+          if form.melee_damage_multiplier != 1 and battle.battle_type is BattleType.TACTICS else []),
+        f"support ×{form.heal_multiplier:g}",
+        f"{form.bonus:+d} to hit",
+        *([f"always {form.element}"] if form.element else []),
+        f"range {form.range}",
+    ]
+
+
+def _attacks_text(count: int) -> str:
+    return f"{count} attack" + ("" if count == 1 else "s")
+
+
+def _attack_cost_note(current, cost: int) -> str:
+    """What using something that costs `cost` attacks does to the rest of this turn."""
+    left = current.attacks_remaining
+    if cost > left:
+        return f"Uses {_attacks_text(cost)}, but you have {left} left this turn."
+    if cost == left:
+        return f"Uses {_attacks_text(cost)}: your last, so it ends your turn."
+    return f"Uses {_attacks_text(cost)}: {_attacks_text(left - cost)} left after it."
 
 
 async def _do_attack(battle: Battle, user, picked: dict, refresh_screen) -> None:
@@ -905,21 +986,26 @@ def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None
                     ).classes("dnd-btn" if picked["aiming"] else "dnd-btn-ghost").style(
                         "padding: 4px 12px; font-size: 12px;")
             else:
-                # ui.select needs a scalar value when it's a single-select and a list value
-                # when it's multiple — passing a list to a not-yet-multiple select leaves it
-                # showing blank, so only pass a list once .props("multiple") is actually set.
+                # A multi-target Action's picker has to be multiple=True in NiceGUI itself: made
+                # multiple only through Quasar's props, NiceGUI still treats it as a single choice
+                # and a pick never sticks. Its value is then a list (a single one's, one target).
                 limit = action.target_limit
-                targets = [t for t in picked["targets"] if t in others]
-                initial_value = targets if limit > 1 else (targets[0] if targets else None)
+                targets = [t for t in picked["targets"] if t in others][:limit]
+                picked["targets"] = targets
+
+                def set_targets(value) -> None:
+                    chosen = value if isinstance(value, list) else ([value] if value is not None else [])
+                    picked["targets"] = chosen[:limit]
+
                 target_select = ui.select(
-                    {c: _char_name(c) for c in others}, value=initial_value,
-                    on_change=lambda e: picked.__setitem__(
-                        "targets", e.value if isinstance(e.value, list) else ([e.value] if e.value is not None else [])
-                    ),
+                    {c: _char_name(c) for c in others},
+                    value=targets if limit > 1 else (targets[0] if targets else None),
+                    multiple=limit > 1,
+                    on_change=lambda e: set_targets(e.value),
                 ).style(_SELECT_STYLE).props("dense outlined")
                 if limit > 1:
-                    target_select.props("multiple")
-                    target_select.tooltip(f"Pick up to {limit} targets")
+                    target_select.props(f"use-chips max-values={limit}")
+                    target_select.props(f'label="Up to {limit} targets"')
 
             # Every Action has an element (never BASIC). A multi-hit one with several can have a
             # different one per hit: the first is free, each other different one costs 1 more AP.
@@ -943,8 +1029,8 @@ def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None
             def cost_label() -> None:
                 cost = battle.action_cost(action, elements=picked["elements"])
                 extra = cost - action.cost
-                ui.label(f"{cost} AP" + (f" (+{extra} for elements)" if extra else "")).style(
-                    "color: #aaa; font-size: 11px;")
+                ui.label(f"{cost} AP" + (f" (+{extra} for elements)" if extra else "")
+                         + f" · {_attacks_text(action.attacks)}").style("color: #aaa; font-size: 11px;")
 
             cost_label()
 
@@ -965,9 +1051,21 @@ def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None
                              + ". Teammates get its support, enemies its damage.")
             ui.label(hint_text).style("color: #ddaa44; font-size: 11px;")
 
+        ui.label(_attack_cost_note(current, action.attacks)).style(
+            f"color: {'#ddaa44' if action.attacks >= current.attacks_remaining else '#666'}; font-size: 11px;")
         if action.description:
             ui.label(action.description).style("color: #666; font-size: 11px;")
 
+        with ui.row().style("gap: 10px; flex-wrap: wrap;"):
+            for badge in [
+                f"{action.hits} hit" + ("" if action.hits == 1 else "s"),
+                f"damage ×{action.damage_multiplier:g}",
+                f"support ×{action.heal_multiplier:g}",
+                f"{action.bonus:+d} to hit",
+                *([f"{ailment} {chance}%" for ailment, chance, _ in action.inflict_ailments]),
+                *([f"cures {', '.join(action.cure_ailments)}"] if action.cure_ailments else []),
+            ]:
+                ui.label(badge).style("color: #aaa; font-size: 11px;")
         with ui.row().style("gap: 10px; flex-wrap: wrap;"):
             for badge in [
                 *([area_text(action)] if action.area else []),

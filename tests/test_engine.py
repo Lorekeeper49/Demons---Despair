@@ -239,7 +239,7 @@ class Inflicting(unittest.TestCase):
         rolls = list(d100s)
         self.d100_calls = 0
 
-        async def dice(sides, bonus, *characters, advantage=0):
+        async def dice(sides, bonus, *characters, advantage=0, **_):
             if sides == 100:
                 self.d100_calls += 1
                 return [rolls.pop(0) for _ in characters]

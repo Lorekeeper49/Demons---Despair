@@ -35,6 +35,7 @@ from desktop.music_player import (
     load_song as player_load_song,
     play_segment, toggle_pause, stop as player_stop, continue_to_segment,
     set_loop, stop_looping, set_volume, set_pitch, set_speed,
+    peek_status, load_fraction, load_message, SongLoadSuperseded,
 )
 from desktop.pages.dm_display import push_content
 from desktop.actions_editor import actions_editor
@@ -376,7 +377,12 @@ def _display_selector_panel(client, *, grid_style: str) -> None:
 
 def _music_panel(client, *, grid_style: str) -> None:
     with _panel("Music", grid_style=grid_style):
-        song_state = {"song": None}
+        # Only the newest load may report back: picking another song while one is loading replaces it.
+        song_state = {"song": None, "load_token": None}
+        # Everything that can't act until a song is loaded, and the last state drawn (so the status
+        # poll below only sends what changed).
+        controls: list = []
+        shown: dict = {}
 
         with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; width: 100%; gap: 6px;"):
             song_label = ui.label("No song loaded.").style(
@@ -395,15 +401,23 @@ def _music_panel(client, *, grid_style: str) -> None:
                 except Exception as exc:
                     ui.notify(f"{t('error')}: {exc}", type="negative")
                     return
+                token = song_state["load_token"] = object()
                 song_state["song"] = song
                 remember_song(path, song.title)
-                try:
-                    await player_load_song(client, song)
-                except Exception as exc:
-                    ui.notify(f"Couldn't load audio: {exc}", type="negative")
-                    return
-                song_label.text = f"{song.title} — {len(song.segments)} segment(s)"
                 library_select.set_options({e["json_path"]: e["title"] for e in list_songs()})
+                # The controls go out at once rather than at the next status poll, so a click right
+                # after picking a song isn't sent to a song that's being replaced.
+                _draw_load({"state": "starting", "title": song.title, "fileCount": len(song.segments)})
+                try:
+                    await player_load_song(client, song, on_progress=lambda load: (
+                        _draw_load(load) if song_state["load_token"] is token else None
+                    ))
+                except SongLoadSuperseded:
+                    return
+                except Exception as exc:
+                    if song_state["load_token"] is token:
+                        ui.notify(f"Couldn't load audio: {exc}", type="negative")
+                    return
 
             async def pick_from_library(json_path: str) -> None:
                 if json_path:
@@ -419,39 +433,63 @@ def _music_panel(client, *, grid_style: str) -> None:
                     on_change=lambda e: asyncio.create_task(pick_from_library(e.value)),
                 ).style("background: #1e1e1e; color: white; flex: 1;").props("dense outlined")
 
+            # Loading progress: bytes fetched, then an indeterminate bar while the browser decodes.
+            with ui.column().style("gap: 2px; width: 100%;") as load_box:
+                load_bar = ui.linear_progress(value=0, show_value=False, size="6px", color="red-9")
+                load_label = ui.label("").style("color: #aaa; font-size: 10px;")
+            load_box.set_visibility(False)
+
             ui.separator().style("border-color: #2a2a2a;")
 
-            with ui.row().classes("items-center").style("gap: 4px; width: 100%; flex-wrap: wrap;"):
-                segment_input = ui.number(label="Segment", value=0, min=0).style("width: 70px;").props("dense outlined")
-                ui.button(
-                    "Play", on_click=lambda: asyncio.create_task(play_segment(client, int(segment_input.value or 0)))
-                ).classes("dnd-btn").style("font-size: 11px; padding: 3px 10px;")
-                ui.button(
-                    "Pause/Resume", on_click=lambda: asyncio.create_task(toggle_pause(client))
-                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #aaa;")
-                ui.button(
-                    "Stop", on_click=lambda: asyncio.create_task(player_stop(client))
-                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #666;")
+            status_label = ui.label("").style("color: #888; font-size: 11px;")
+
+            def control(element):
+                controls.append(element)
+                return element
 
             with ui.row().classes("items-center").style("gap: 4px; width: 100%; flex-wrap: wrap;"):
-                continue_input = ui.number(label="By", value=1, min=1).style("width: 60px;").props("dense outlined")
-                ui.button(
+                segment_input = control(
+                    ui.number(label="Segment", value=0, min=0).style("width: 70px;").props("dense outlined")
+                )
+                control(ui.button(
+                    "Play", on_click=lambda: asyncio.create_task(play_segment(client, int(segment_input.value or 0)))
+                ).classes("dnd-btn").style("font-size: 11px; padding: 3px 10px;"))
+                pause_button = control(ui.button(
+                    "Pause/Resume", on_click=lambda: asyncio.create_task(toggle_pause(client))
+                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #aaa;"))
+                stop_button = control(ui.button(
+                    "Stop", on_click=lambda: asyncio.create_task(player_stop(client))
+                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #aaa;"))
+                stop_button.tooltip(
+                    "Plays the outro, then stops (from the second-to-last segment, it finishes that one first). "
+                    "Click again to stop at once."
+                )
+
+            with ui.row().classes("items-center").style("gap: 4px; width: 100%; flex-wrap: wrap;"):
+                continue_input = control(
+                    ui.number(label="By", value=1, min=1).style("width: 60px;").props("dense outlined")
+                )
+                control(ui.button(
                     "Continue to next segment",
                     on_click=lambda: asyncio.create_task(continue_to_segment(client, int(continue_input.value or 1))),
-                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #aaa;")
+                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #aaa;"))
 
             with ui.row().classes("items-center").style("gap: 4px; width: 100%; flex-wrap: wrap;"):
-                loop_start_input = ui.number(label="Loop start (s)", value=0.0).style("width: 90px;").props("dense outlined")
-                loop_end_input = ui.number(label="Loop end (s)", value=0.0).style("width: 90px;").props("dense outlined")
-                ui.button(
+                loop_start_input = control(
+                    ui.number(label="Loop start (s)", value=0.0).style("width: 90px;").props("dense outlined")
+                )
+                loop_end_input = control(
+                    ui.number(label="Loop end (s)", value=0.0).style("width: 90px;").props("dense outlined")
+                )
+                control(ui.button(
                     "Set loop",
                     on_click=lambda: asyncio.create_task(
                         set_loop(client, float(loop_start_input.value or 0.0), float(loop_end_input.value or 0.0))
                     ),
-                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #aaa;")
-                ui.button(
+                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #aaa;"))
+                control(ui.button(
                     "Stop looping", on_click=lambda: asyncio.create_task(stop_looping(client))
-                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #666;")
+                ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #666;"))
 
             with ui.row().classes("items-center").style("gap: 6px; width: 100%;"):
                 ui.label("Vol").style("color: #666; font-size: 10px; width: 26px;").tooltip("0% and up")
@@ -471,6 +509,88 @@ def _music_panel(client, *, grid_style: str) -> None:
                     min=-100, max=100, step=5, value=0,
                     on_change=lambda e: asyncio.create_task(set_speed(client, e.value)),
                 ).style("flex: 1;")
+
+        def _set(key: str, value, apply) -> None:
+            if shown.get(key, object()) != value:
+                shown[key] = value
+                apply(value)
+
+        def _set_ready(ready: bool) -> None:
+            def apply(on: bool) -> None:
+                for element in controls:
+                    element.set_enabled(on)
+            _set("ready", ready, apply)
+
+        def _draw_load(load: dict) -> None:
+            state = load.get("state")
+            loading = state not in (None, "idle", "ready", "error")
+            if loading:
+                _set_ready(False)
+            _set("load_visible", loading or state == "error", load_box.set_visibility)
+            _set("bar_visible", loading, load_bar.set_visibility)
+            if state == "error":
+                _set("song", f"{load.get('title', '')} — couldn't load", lambda text: song_label.set_text(text))
+            fraction = load_fraction(load)
+            _set("load_indeterminate", loading and fraction is None,
+                 lambda on: load_bar.props("indeterminate") if on else load_bar.props(remove="indeterminate"))
+            _set("load_value", fraction if fraction is not None else 0, lambda v: load_bar.set_value(v))
+            _set("load_text", load_message(load), lambda text: load_label.set_text(text))
+            if loading:
+                _set("song", f"{load.get('title', '')} — loading…", lambda text: song_label.set_text(text))
+
+        def _draw_status(status: dict) -> None:
+            load = status.get("load") or {}
+            _draw_load(load)
+            ready = bool(status.get("ready"))
+            _set_ready(ready)
+            if ready:
+                names = status.get("regionNames") or []
+                parts = ", ".join(f"{i} {name}" for i, name in enumerate(names))
+                title = status.get("songTitle") or ""
+                _set("song", f"{title} — segments: {parts}" if parts else title, lambda text: song_label.set_text(text))
+            elif load.get("state") in (None, "idle"):
+                _set("song", "No song loaded.", lambda text: song_label.set_text(text))
+            _set("status", _status_text(status), lambda text: status_label.set_text(text))
+            _set("pause_text", "Resume" if status.get("paused") else "Pause",
+                 lambda text: pause_button.set_text(text))
+            stopping = bool(status.get("stopRequested"))
+            _set("stop_text", "Stop now" if stopping else "Stop", lambda text: stop_button.set_text(text))
+            _set("stop_colour", "#ff5555" if stopping else "#aaa",
+                 lambda colour: stop_button.style(f"color: {colour};"))
+
+        async def poll() -> None:
+            try:
+                status = await peek_status(client)
+            except Exception:  # the page is going away, or the engine is busy injecting
+                return
+            if status:
+                _draw_status(status)
+            else:
+                _set_ready(False)
+
+        _set_ready(False)
+        ui.timer(0.25, poll)
+
+
+def _status_text(status: dict) -> str:
+    """The Music panel's one-line transport state."""
+    load = status.get("load") or {}
+    if load.get("state") not in (None, "idle", "ready", "error"):
+        return "Loading — the controls wait for it."
+    if not status.get("ready"):
+        return ""
+    names = status.get("regionNames") or []
+    index = status.get("regionIndex") or 0
+    name = names[index] if index < len(names) else ""
+    if not status.get("playing"):
+        return "Stopped."
+    text = f"{'Paused' if status.get('paused') else 'Playing'} segment {index} ({name})"
+    seconds = status.get("secondsToBoundary")
+    when = f" in {int(seconds) // 60}:{int(seconds) % 60:02d}" if seconds is not None else ""
+    if status.get("stopRequested"):
+        what = "outro" if status.get("stopNext") == "outro" else "ends"
+        text += f" — stopping: {what}{when}. Stop again to stop now."
+    return text
 
 
 # ── SFX ───────────────────────────────────────────────────────────────────────────

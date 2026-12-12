@@ -15,7 +15,7 @@ class Recorder:
     def __init__(self, d20=15):
         self.d20, self.bonuses = d20, []
 
-    async def __call__(self, sides, bonus, *characters, advantage=0):
+    async def __call__(self, sides, bonus, *characters, advantage=0, **_):
         if sides == 20:
             self.bonuses.append(bonus)
         return [self.d20 if sides == 20 else 100 for _ in characters]

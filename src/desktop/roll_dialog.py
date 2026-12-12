@@ -5,12 +5,19 @@ import random
 
 from nicegui import ui
 
-from core.models import animate_roulette, roulette_values, set_roll_prompt
+from core.models import animate_roulette, roulette_values, set_roll_prompt, typed_roll_result
+
+# How long the roulette stays stopped on the result before the dialog closes, so everyone sees what the
+# roll came to (0 = close at once).
+RESULT_HOLD_SECONDS = 1.5
 
 
-async def nicegui_roll_prompt(sides: int, bonus: int, names: str, title_suffix: str = "") -> int:
+async def nicegui_roll_prompt(sides: int, bonus: int, names: str, title_suffix: str = "", *,
+                              describe=None) -> int:
     """One roulette dialog, stopped either by manual entry or 'Roll for me' (core.models.prompt_roll's
-    roll prompt on the desktop; it needs a page with a live client, since it opens a dialog there)."""
+    roll prompt on the desktop; it needs a page with a live client, since it opens a dialog there).
+    `describe(result)`, if given, is shown under the result while it's held: how the roll came about
+    and what it means (core.models.prompt_roll builds it)."""
     values = roulette_values(sides, bonus)
     bonus_str = f" {bonus:+d}" if bonus else ""
 
@@ -27,27 +34,57 @@ async def nicegui_roll_prompt(sides: int, bonus: int, names: str, title_suffix: 
         roulette_label = ui.label(str(values[0])).classes("cinzel").style(
             "color: #cc2222; font-size: 40px; font-weight: 900; margin: 8px 0;"
         )
+        breakdown_label = ui.label("").style(
+            "color: #cccccc; font-size: 12px; text-align: center; white-space: pre-line; max-width: 320px;")
+        breakdown_label.set_visibility(False)
         task = asyncio.create_task(animate_roulette(roulette_label, *values, hold=0.03, rand=True))
+        stopping: list = []  # once a result's in, the buttons and the field do nothing more
 
-        def _stop(value: int) -> None:
+        async def _stop(value: int) -> None:
+            if stopping:
+                return
+            stopping.append(value)
             task.cancel()
             roulette_label.text = str(value)
+            roulette_label.style("color: #ff4444; transform: scale(1.25); transition: transform 0.2s;")
+            error_label.set_visibility(False)
+            if describe is not None:
+                breakdown_label.set_text(describe(value))
+                breakdown_label.set_visibility(True)
+            for control in controls:
+                control.disable()
+            # Hold the result on screen, then hand it back -- the battle goes on only once it closes.
+            await asyncio.sleep(RESULT_HOLD_SECONDS)
             result["value"] = value
-            done.set()
             dialog.close()
+            done.set()
 
         manual_input = ui.number(
-            label="Rolled physically?  Input natural", min=min(values), max=max(values), step=1
+            label="Rolled physically?  Input natural", min=1, max=sides, step=1
         ).style("width: 160px;").props("dense outlined dark")
+        error_label = ui.label("").style("color: #ff5555; font-size: 11px; text-align: center;")
+        error_label.set_visibility(False)
+
+        async def _use_typed() -> None:
+            # The natural number from a real die counts as its roulette entry: + the bonus, and a
+            # natural 1/20 on a d20 is the -20/50 extreme. Nothing typed says so instead of doing nothing.
+            try:
+                value = typed_roll_result(sides, bonus, manual_input.value)
+            except ValueError as exc:
+                error_label.set_text(str(exc))
+                error_label.set_visibility(True)
+                return
+            await _stop(value)
+
+        manual_input.on("keydown.enter", _use_typed)
 
         with ui.row().style("gap: 8px; margin-top: 8px;"):
-            ui.button(
-                "Use that roll",
-                on_click=lambda: _stop(int(manual_input.value)) if manual_input.value is not None else None,
-            ).classes("dnd-btn").style("font-size: 12px; padding: 4px 12px;")
-            ui.button(
+            use_button = ui.button("Use that roll", on_click=_use_typed).classes("dnd-btn").style(
+                "font-size: 12px; padding: 4px 12px;")
+            roll_button = ui.button(
                 "Roll for me", on_click=lambda: _stop(random.choice(values))
             ).classes("dnd-btn-ghost").style("font-size: 12px; padding: 4px 12px; color: #666;")
+        controls = [manual_input, use_button, roll_button]
 
     dialog.open()
     await done.wait()

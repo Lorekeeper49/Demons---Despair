@@ -22,7 +22,7 @@ class Asked:
     def __init__(self, natural=10):
         self.natural, self.calls = natural, []
 
-    async def __call__(self, sides, bonus, name, title_suffix=""):
+    async def __call__(self, sides, bonus, name, title_suffix="", describe=None):
         self.calls.append((sides, bonus, name))
         return models.roulette_values(sides, bonus)[self.natural - 1]
 

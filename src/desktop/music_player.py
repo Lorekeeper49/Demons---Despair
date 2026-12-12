@@ -21,8 +21,11 @@ there's no separate scripting layer to learn.
 """
 from __future__ import annotations
 
+import asyncio
+import inspect
 import json
 import uuid
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -71,6 +74,8 @@ _ENGINE_JS = """
     const LOOKAHEAD = 0.5;   // seconds -- how far ahead we pre-schedule a handoff
     const TICK_MS = 100;     // how often we check whether a handoff is due
     const RAMP = 0.3;        // seconds -- volume/pitch/speed change ramp time
+    const PART_MIN = 0.01;   // seconds -- a gap shorter than this between loop points isn't a segment
+    const STOP_FADE = 0.15;  // seconds -- a Stop-now fades out over this instead of clicking
 
     class DndMusicPlayer {
         constructor() {
@@ -78,7 +83,7 @@ _ENGINE_JS = """
             this.stNode = null;
             this.gain = null;
             this.buffers = [];    // AudioBuffer per segment index, as given to loadSong
-            this.regions = [];    // [{bufferIndex, start, end (seconds, null = buffer end), loops}]
+            this.regions = [];    // [{bufferIndex, start, end (seconds, null = buffer end), loops, name}]
             this.regionIndex = 0;
             this.sources = [];    // currently live/scheduled AudioBufferSourceNodes (usually 1)
             this.playing = false;
@@ -92,10 +97,31 @@ _ENGINE_JS = """
             this.handoffScheduled = false;
             this.songTitle = "";
             this._tickHandle = null;
+            this._ctxPromise = null;
+            // Loading: every loadSong gets a new id, and an older load still running when a newer one
+            // starts gives up at its next step. `load` is the current one's progress (see loadStatus).
+            this.loadId = 0;
+            this.load = { id: 0, state: "idle", title: "", fileIndex: 0, fileCount: 0, loaded: 0, total: 0, error: null };
+            this.stopRequested = false;  // a Stop is on its way (the outro, or the end of this pass)
+            // Bumped by anything that replaces the transport (play, stop now, load, continue), so a
+            // timer left by an earlier stop can't mark the new playback as stopped.
+            this.transportGen = 0;
         }
 
-        async ensureContext() {
-            if (this.ctx) return;
+        /** The audio context and the SoundTouch node, made once: concurrent callers share one promise
+            (a second caller used to return before the node existed). */
+        ensureContext() {
+            if (!this._ctxPromise) {
+                this._ctxPromise = this._createContext().catch((e) => {
+                    if (this.ctx) { try { this.ctx.close(); } catch (_) {} }
+                    this.ctx = null; this.stNode = null; this.gain = null; this._ctxPromise = null;
+                    throw e;
+                });
+            }
+            return this._ctxPromise;
+        }
+
+        async _createContext() {
             this.ctx = new (window.AudioContext || window.webkitAudioContext)();
             if (this.ctx.state === "suspended") {
                 // Browsers keep audio silent until the user has interacted with the page, so a song
@@ -115,24 +141,100 @@ _ENGINE_JS = """
             this._applySpeed(true);
         }
 
+        /** Starts loading a song and returns its load id at once; follow it with loadStatus(). */
+        startLoad(title, urls, loopFlags, loopStarts, loopEnds) {
+            this.loadSong(title, urls, loopFlags, loopStarts, loopEnds);  // never rejects
+            return this.loadId;
+        }
+
+        loadStatus() { return Object.assign({}, this.load); }
+
+        /** Fetches and decodes every segment, reporting progress in this.load. Resolves true when the
+            song is ready, false if it failed (this.load.error says why) or a newer load replaced it. */
         async loadSong(title, urls, loopFlags, loopStarts, loopEnds) {
-            await this.ensureContext();
-            this._haltAll();
+            const id = ++this.loadId;
+            // `st` is this load's own record: a superseded load only ever writes to its own.
+            const st = this.load = { id, state: "starting", title, fileIndex: 0, fileCount: urls.length,
+                                     loaded: 0, total: 0, error: null };
+            // The song playing now is being replaced, and the controls wait for the new one.
+            this._stopTransport();
             this.songTitle = title;
             this.buffers = [];
-            for (const url of urls) {
-                const resp = await fetch(url);
-                const arrBuf = await resp.arrayBuffer();
-                this.buffers.push(await this.ctx.decodeAudioData(arrBuf));
+            this.regions = [];
+            const current = () => id === this.loadId;
+            try {
+                await this.ensureContext();
+                if (!current()) return false;
+                const buffers = [];
+                for (let i = 0; i < urls.length; i++) {
+                    st.fileIndex = i; st.loaded = 0; st.total = 0; st.state = "fetching";
+                    const resp = await fetch(urls[i]);
+                    if (!resp.ok) throw new Error(`couldn't fetch segment ${i} (HTTP ${resp.status})`);
+                    st.total = Number(resp.headers.get("Content-Length")) || 0;
+                    let bytes;
+                    if (resp.body && resp.body.getReader) {
+                        const reader = resp.body.getReader();
+                        const chunks = [];
+                        for (;;) {
+                            const { done, value } = await reader.read();
+                            if (!current()) { try { reader.cancel(); } catch (_) {} return false; }
+                            if (done) break;
+                            chunks.push(value);
+                            st.loaded += value.length;
+                        }
+                        bytes = new Uint8Array(st.loaded);
+                        let pos = 0;
+                        for (const c of chunks) { bytes.set(c, pos); pos += c.length; }
+                    } else {
+                        bytes = new Uint8Array(await resp.arrayBuffer());
+                        st.loaded = bytes.length;
+                    }
+                    if (!current()) return false;
+                    st.state = "decoding";
+                    buffers.push(await this.ctx.decodeAudioData(bytes.buffer));
+                    if (!current()) return false;
+                }
+                this.buffers = buffers;
+                this._buildRegions(urls, loopFlags, loopStarts, loopEnds);
+                st.fileIndex = urls.length;
+                st.state = "ready";
+                return true;
+            } catch (e) {
+                st.state = "error";
+                st.error = String((e && e.message) || e);
+                if (current()) { this.buffers = []; this.regions = []; }
+                return false;
             }
+        }
+
+        _ready() { return this.load.state === "ready" && this.regions.length > 0 && !!this.ctx; }
+
+        _buildRegions(urls, loopFlags, loopStarts, loopEnds) {
             this.regions = [];
             if (urls.length === 1 && loopStarts.length > 0) {
+                // One file with loop points: it's cut into the part before the first loop (an
+                // intro), each loop, the parts between loops, and the part after the last loop (an
+                // outro, which Stop plays) -- every one of them a segment, in file order. A part
+                // shorter than PART_MIN (a loop starting at 0:00, or ending at the file's end) is
+                // left out.
+                const duration = this.buffers[0].duration;
+                let cursor = 0;
                 for (let i = 0; i < loopStarts.length; i++) {
-                    this.regions.push({ bufferIndex: 0, start: loopStarts[i], end: loopEnds[i], loops: true });
+                    if (loopStarts[i] - cursor > PART_MIN) {
+                        this.regions.push({ bufferIndex: 0, start: cursor, end: loopStarts[i], loops: false,
+                                            name: i === 0 ? "intro" : "bridge" });
+                    }
+                    this.regions.push({ bufferIndex: 0, start: loopStarts[i], end: loopEnds[i], loops: true,
+                                        name: "loop" });
+                    cursor = loopEnds[i];
+                }
+                if (duration - cursor > PART_MIN) {
+                    this.regions.push({ bufferIndex: 0, start: cursor, end: null, loops: false, name: "outro" });
                 }
             } else {
                 for (let i = 0; i < urls.length; i++) {
-                    this.regions.push({ bufferIndex: i, start: 0, end: null, loops: !!loopFlags[i] });
+                    this.regions.push({ bufferIndex: i, start: 0, end: null, loops: !!loopFlags[i],
+                                        name: loopFlags[i] ? "loop" : "part" });
                 }
             }
             this.regionIndex = 0;
@@ -163,6 +265,26 @@ _ENGINE_JS = """
             if (this._tickHandle) { clearInterval(this._tickHandle); this._tickHandle = null; }
         }
 
+        /** Everything stops at once and nothing is pending: the state a fresh load starts from. */
+        _stopTransport() {
+            this.transportGen++;
+            this._haltAll();
+            this.playing = false;
+            this.pendingAdvance = undefined;
+            this.stopRequested = false;
+            this.nextBoundaryTime = null;
+            this.handoffScheduled = false;
+            if (this.paused && this.ctx) this.ctx.resume();  // a pause belonged to the song now gone
+            this.paused = false;
+        }
+
+        /** Undoes a Stop-now fade that's still running, back to the set volume. */
+        _restoreGain() {
+            if (!this.gain) return;
+            this.gain.gain.cancelScheduledValues(this.ctx.currentTime);
+            this._applyVolume(true);
+        }
+
         _startTicking() {
             if (this._tickHandle) return;
             this._tickHandle = setInterval(() => this._maybeScheduleHandoff(), TICK_MS);
@@ -183,8 +305,16 @@ _ENGINE_JS = """
                 src.loopEnd = end;
             }
             const startOffset = start + offsetIntoRegion;
-            src.start(atTime, startOffset);
+            if (useLoop || region.end == null) {
+                src.start(atTime, startOffset);
+            } else {
+                // A part cut out of a longer file stops where the part ends, not at the file's end.
+                src.start(atTime, startOffset, Math.max(0, end - startOffset));
+            }
 
+            // Whatever was playing hands over at exactly atTime -- a looping source would
+            // otherwise keep looping underneath the next segment forever.
+            for (const old of this.sources) { try { old.stop(atTime); } catch (e) {} }
             this.sources = [src];
             this.regionIndex = index;
             this.playing = true;
@@ -219,6 +349,16 @@ _ENGINE_JS = """
             const region = this.regions[this.regionIndex];
             const useLoop = this.manualLoop ? true : region.loops;
             const pending = this.pendingAdvance;
+            if (useLoop) {
+                // A loop wraps on its own, so its boundary has to be moved on by whole periods to the
+                // wrap still to come -- left behind, a Stop or Continue would hand over "in the past":
+                // at once, cutting the loop short, and with the next segment's end already gone by.
+                const { start, end } = this._regionBounds(region);
+                const period = (end - start) / this._effectiveRate();
+                while (period > 0 && this.nextBoundaryTime < this.ctx.currentTime + 0.02) {
+                    this.nextBoundaryTime += period;
+                }
+            }
             this.handoffScheduled = true;
 
             if (pending === undefined) {
@@ -253,48 +393,102 @@ _ENGINE_JS = """
         _scheduleStopAt(when) {
             for (const s of this.sources) { try { s.stop(when); } catch (e) {} }
             const delayMs = Math.max(0, (when - this.ctx.currentTime) * 1000) + 50;
+            const gen = this.transportGen;
             setTimeout(() => {
+                if (gen !== this.transportGen) return;  // something has played since
                 this.playing = false;
+                this.stopRequested = false;
+                this.pendingAdvance = undefined;
+                this.nextBoundaryTime = null;
                 this.sources = [];
                 if (this._tickHandle) { clearInterval(this._tickHandle); this._tickHandle = null; }
             }, delayMs);
         }
 
         // ── Public controls (see the format doc for exact semantics) ────
+        // Each returns whether it did anything: none of them act while a song is loading (there's
+        // nothing to play yet, and the old song's segments are gone).
 
         playSegment(index) {
-            if (!this.regions.length) return;
+            if (!this._ready()) return false;
             index = Math.max(0, Math.min(index, this.regions.length - 1));
+            this.transportGen++;
             this.pendingAdvance = undefined;
+            this.stopRequested = false;
             this._haltAll();
+            this._restoreGain();
+            // Playing again after a pause starts unpaused (a suspended context would stay silent).
+            if (this.paused) { this.paused = false; this.ctx.resume(); }
             this._playRegion(index, 0, this.ctx.currentTime + 0.02);
+            return true;
         }
 
         togglePause() {
-            if (!this.ctx || !this.playing) return;
+            if (!this._ready() || !this.playing) return false;
             if (this.paused) { this.ctx.resume(); this.paused = false; }
             else { this.ctx.suspend(); this.paused = true; }
+            return true;
         }
 
+        /** Stop, as the format doc has it: from the second-to-last segment, finish it and play the last
+            one as an outro; from further back, go over to the last one now; on the last one, finish it.
+            Then stop. Stop again while that's under way (or while paused) stops at once. */
         stop() {
-            if (!this.regions.length) return;
+            if (!this._ready() || !this.playing) return false;
+            if (this.paused || this.stopRequested) { this.stopNow(); return true; }
             const last = this.regions.length - 1;
-            if (this.regionIndex === last) {
-                this.pendingAdvance = { targetIndex: null, stopAfter: true };
-            } else {
-                this.pendingAdvance = { targetIndex: last, stopAfter: true };
-            }
+            this.stopRequested = true;
             this.handoffScheduled = false;
+            if (this.regionIndex >= last) {
+                this.pendingAdvance = { targetIndex: null, stopAfter: true };
+            } else if (this.regionIndex === last - 1) {
+                this.pendingAdvance = { targetIndex: last, stopAfter: true };
+            } else {
+                this._playRegion(last, 0, this.ctx.currentTime + 0.05);
+                this.pendingAdvance = { targetIndex: null, stopAfter: true };
+            }
+            return true;
+        }
+
+        /** Silence now (a short fade), whatever is pending. */
+        stopNow() {
+            if (!this.ctx) return false;
+            const wasPaused = this.paused;
+            this.transportGen++;
+            this.playing = false;
+            this.paused = false;
+            this.pendingAdvance = undefined;
+            this.stopRequested = false;
+            this.nextBoundaryTime = null;
+            this.handoffScheduled = false;
+            if (wasPaused || !this.gain || this.ctx.state !== "running") {
+                this._haltAll();
+                if (wasPaused) this.ctx.resume();
+                return true;
+            }
+            const now = this.ctx.currentTime;
+            const g = this.gain.gain;
+            g.cancelScheduledValues(now);
+            g.setValueAtTime(g.value, now);
+            g.linearRampToValueAtTime(0, now + STOP_FADE);
+            this._haltAll(now + STOP_FADE);
+            const gen = this.transportGen;
+            setTimeout(() => { if (gen === this.transportGen) this._restoreGain(); }, STOP_FADE * 1000 + 100);
+            return true;
         }
 
         continueToSegment(count) {
-            if (!count || count < 1 || !this.regions.length) return;
+            if (!count || count < 1 || !this._ready()) return false;
             const target = Math.min(this.regionIndex + count, this.regions.length - 1);
+            this.transportGen++;  // a stop already timed for this segment's end no longer applies
+            this.stopRequested = false;
             this.pendingAdvance = { targetIndex: target, stopAfter: false };
             this.handoffScheduled = false;
+            return true;
         }
 
         setLoop(start, end) {
+            if (!this._ready()) return false;
             this.manualLoop = { start, end };
             const src = this.sources[this.sources.length - 1];
             if (src) { src.loop = true; src.loopStart = start; src.loopEnd = end; }
@@ -308,6 +502,7 @@ _ENGINE_JS = """
         }
 
         stopLooping() {
+            if (!this._ready()) return false;
             this.manualLoop = null;
             const region = this.regions[this.regionIndex];
             const src = this.sources[this.sources.length - 1];
@@ -353,6 +548,7 @@ _ENGINE_JS = """
                 songTitle: this.songTitle,
                 regionIndex: this.regionIndex,
                 regionCount: this.regions.length,
+                regionNames: this.regions.map(r => r.name),
                 playing: this.playing,
                 paused: this.paused,
                 volumePercent: this.volumePercent,
@@ -360,6 +556,15 @@ _ENGINE_JS = """
                 speedPercent: this.speedPercent,
                 manualLoop: this.manualLoop,
                 contextTime: this.ctx ? this.ctx.currentTime : 0,
+                ready: this._ready(),
+                load: this.loadStatus(),
+                stopRequested: this.stopRequested,
+                // What a pending Stop does next: "outro" (go over to the last segment) or "end".
+                stopNext: !this.stopRequested || !this.pendingAdvance ? null
+                    : (this.pendingAdvance.targetIndex === null ? "end" : "outro"),
+                // Seconds until the current segment's next boundary (its end, or the loop's wrap).
+                secondsToBoundary: this.playing && this.nextBoundaryTime != null && this.ctx
+                    ? Math.max(0, this.nextBoundaryTime - this.ctx.currentTime) : null,
             };
         }
     }
@@ -385,20 +590,91 @@ def _music_url(path) -> str:
 #    script should call to fire the equivalent "event" described in the
 #    format doc; there's no separate trigger/scripting layer. ──────────────
 
-async def load_song(client: Client, song: Song) -> None:
+class SongLoadSuperseded(Exception):
+    """A newer load_song (or a page reload) replaced this one before it finished."""
+
+
+LOAD_POLL_SECONDS = 0.25
+
+
+async def load_song(
+    client: Client,
+    song: Song,
+    on_progress: Callable[[dict], Awaitable[None] | None] | None = None,
+) -> None:
+    """Load `song` into the engine, returning once every segment is fetched and decoded.
+
+    The engine starts the load and this polls it, so a long song (fetching and decoding a 28 MB
+    opus file takes a while) has no time limit, and `on_progress` (if given) is called with the
+    engine's load record each poll: {"state": "starting" | "fetching" | "decoding" | "ready" |
+    "error", "fileIndex", "fileCount", "loaded", "total" (bytes of the file being fetched; total
+    is 0 when the server didn't say), "error", "title"} -- see `load_fraction`. The playing song
+    stops as the load starts, and no control acts until it's ready. Raises RuntimeError if the
+    audio couldn't be loaded, SongLoadSuperseded if another load replaced this one.
+    """
     await _ensure_engine(client)
     urls = [_music_url(seg.path) for seg in song.segments]
     loop_flags = [seg.is_loop for seg in song.segments]
     # json.dumps, not repr() -- repr() of a Python bool list gives [True, False],
     # which isn't valid JS (it needs lowercase true/false); JSON syntax is a
     # valid JS expression for every value used here.
-    # Fetching and decoding every segment can take a while for a long song (the title theme is
-    # ~100 MB), far past run_javascript's default 1-second timeout.
-    await client.run_javascript(
-        f"window.__dndMusic.loadSong({json.dumps(song.title)}, {json.dumps(urls)}, "
+    load_id = await client.run_javascript(
+        f"window.__dndMusic.startLoad({json.dumps(song.title)}, {json.dumps(urls)}, "
         f"{json.dumps(loop_flags)}, {json.dumps(song.loop_starts)}, {json.dumps(song.loop_ends)})",
-        timeout=300,
+        timeout=10,
     )
+    while True:
+        load = await client.run_javascript(
+            "window.__dndMusic ? window.__dndMusic.loadStatus() : null", timeout=10
+        )
+        if not load or load.get("id") != load_id:
+            raise SongLoadSuperseded(song.title)
+        if on_progress is not None:
+            result = on_progress(load)
+            if inspect.isawaitable(result):
+                await result
+        if load.get("state") == "ready":
+            return
+        if load.get("state") == "error":
+            raise RuntimeError(load.get("error") or "the audio couldn't be loaded")
+        await asyncio.sleep(LOAD_POLL_SECONDS)
+
+
+def load_fraction(load: dict) -> float | None:
+    """How much of a load (load_song's progress record) is done, 0..1 -- or None while that can't be
+    told (decoding, or fetching a file whose size the server didn't send)."""
+    state = load.get("state")
+    if state == "ready":
+        return 1.0
+    count = max(1, int(load.get("fileCount") or 1))
+    index = min(int(load.get("fileIndex") or 0), count)
+    if state == "fetching" and load.get("total"):
+        part = min(1.0, (load.get("loaded") or 0) / load["total"])
+        return (index + part) / count
+    if state == "starting":
+        return 0.0
+    return None
+
+
+def load_message(load: dict) -> str:
+    """A one-line description of a load's progress, for the Music panel."""
+    state = load.get("state")
+    count = int(load.get("fileCount") or 1)
+    which = f" file {int(load.get('fileIndex') or 0) + 1} of {count}" if count > 1 else ""
+    if state == "starting":
+        return "Starting the audio engine…"
+    if state == "fetching":
+        loaded_mb = (load.get("loaded") or 0) / 1_000_000
+        if load.get("total"):
+            return f"Loading{which}: {loaded_mb:.1f} / {load['total'] / 1_000_000:.1f} MB"
+        return f"Loading{which}: {loaded_mb:.1f} MB"
+    if state == "decoding":
+        return f"Decoding{which}…"
+    if state == "ready":
+        return "Ready"
+    if state == "error":
+        return f"Couldn't load: {load.get('error')}"
+    return ""
 
 
 async def play_segment(client: Client, index: int) -> None:
@@ -412,8 +688,16 @@ async def toggle_pause(client: Client) -> None:
 
 
 async def stop(client: Client) -> None:
+    """Stop as the format doc has it (via the outro); calling it again while that's under way, or
+    while paused, stops at once -- see stop_now."""
     await _ensure_engine(client)
     await client.run_javascript("window.__dndMusic.stop()")
+
+
+async def stop_now(client: Client) -> None:
+    """Silence at once (a short fade), skipping the outro."""
+    await _ensure_engine(client)
+    await client.run_javascript("window.__dndMusic.stopNow()")
 
 
 async def continue_to_segment(client: Client, count: int) -> None:
@@ -454,3 +738,8 @@ async def set_speed(client: Client, percent: float) -> None:
 async def get_status(client: Client) -> dict:
     await _ensure_engine(client)
     return await client.run_javascript("window.__dndMusic.getStatus()")
+
+
+async def peek_status(client: Client) -> dict | None:
+    """get_status in one round trip, for polling: None if the engine isn't on the page yet."""
+    return await client.run_javascript("window.__dndMusic ? window.__dndMusic.getStatus() : null")

@@ -63,6 +63,9 @@ import mobile.screens.battle as battle_screen  # noqa: E402
 from core.store import characters  # noqa: E402
 from mobile.app import DemonsApp  # noqa: E402
 from mobile.roll_popup import open_popups  # noqa: E402
+import mobile.roll_popup  # noqa: E402
+
+mobile.roll_popup.RESULT_HOLD_SECONDS = 0  # answered at once, so a quiet spell means no more rolls
 
 battle_screen.CPU_STEP_DELAY = 0.05  # don't wait a second after everything the CPU does
 

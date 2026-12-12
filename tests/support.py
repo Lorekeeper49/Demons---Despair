@@ -61,7 +61,7 @@ class Dice:
     def __init__(self, d20=15, d100=100):
         self.d20, self.d100 = d20, d100
 
-    async def __call__(self, sides, bonus, *characters, advantage=0):
+    async def __call__(self, sides, bonus, *characters, advantage=0, **_):
         return [self.d20 if sides == 20 else self.d100 if sides == 100 else 1 for _ in characters]
 
 

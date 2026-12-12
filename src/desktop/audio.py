@@ -60,6 +60,8 @@ async def start_title_theme(client: Client) -> None:
         await music_player.load_song(client, song)
         await music_player.set_volume(client, options.get("music_volume", 0.5) * 100)
         await music_player.play_segment(client, 0)
+    except music_player.SongLoadSuperseded:
+        pass  # the DM loaded another song before the title theme had finished loading
     except Exception as exc:  # TimeoutError, a client that disconnected, ...
         _log.warning("couldn't start the title theme: %s", exc)
 
