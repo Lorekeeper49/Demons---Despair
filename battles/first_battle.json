@@ -532,7 +532,10 @@
         "LIGHT",
         "WIND"
       ],
-      "element_affinities": {},
+      "element_affinities": {
+        "FIRE": "weak",
+        "ELECTRIC": "weak"
+      },
       "actions": [
         {
           "name": "Rain of Arrows",
@@ -802,7 +805,11 @@
         "PSYCHIC",
         "WIND"
       ],
-      "element_affinities": {},
+      "element_affinities": {
+        "WIND": "weak",
+        "GROUND": "resist",
+        "DARK": "resist"
+      },
       "actions": [
         {
           "name": "Communicate Magic",
@@ -1088,7 +1095,10 @@
         "FIRE",
         "GROUND"
       ],
-      "element_affinities": {},
+      "element_affinities": {
+        "FIRE": "weak",
+        "ELECTRIC": "weak"
+      },
       "actions": [
         {
           "name": "Charging Strike",
@@ -1361,7 +1371,13 @@
         "FIRE",
         "LIGHT"
       ],
-      "element_affinities": {},
+      "element_affinities": {
+        "DARK": "weak",
+        "GROUND": "reflect",
+        "ELECTRIC": "immune",
+        "FIRE": "resist",
+        "LIGHT": "absorb"
+      },
       "actions": [
         {
           "name": "Chain Rave",
@@ -1639,7 +1655,10 @@
         "GROUND",
         "WIND"
       ],
-      "element_affinities": {},
+      "element_affinities": {
+        "FIRE": "weak",
+        "ELECTRIC": "weak"
+      },
       "actions": [
         {
           "name": "War Cry",
@@ -2121,7 +2140,11 @@
         "ELECTRIC",
         "GROUND"
       ],
-      "element_affinities": {},
+      "element_affinities": {
+        "ELECTRIC": "resist",
+        "PSYCHIC": "immune",
+        "ICE": "weak"
+      },
       "actions": [
         {
           "name": "Seismic Pulse",

@@ -14,7 +14,7 @@ Every combatant is either a **player character**, a **DM ally** (an NPC fighting
 
 ### Defense
 
-Whenever a character takes damage, subtract their **Defense** from it first (never below 0): `damage taken = damage − Defense`. This comes last — after the d100 roll, multipliers, crits, and elemental Weak/Resist — and it only ever reduces damage; it doesn't affect healing. Damage over time (Burn, Poison) is the one exception: Defense doesn't reduce it. A character's **Evasion Class** is their **Dexterity**.
+Whenever a character takes damage, subtract their **Defense** from it first: `damage taken = damage − Defense`. But a hit always does at least **5% of its damage before Defense** (rounded up, so at least 1): no amount of Defense shrugs a hit off completely. This comes last — after the d100 roll, multipliers, crits, and elemental Weak/Resist — and it only ever reduces damage; it doesn't affect healing. Damage over time (Burn, Poison) is the one exception: Defense doesn't reduce it. A character's **Evasion Class** is their **Dexterity**.
 
 ---
 
@@ -313,7 +313,7 @@ Items can:
 - Inflict ailments on enemies.
 - Buff or debuff stats for a set number of turns.
 
-> **Ailment Duration:** Counts down at the start of *each affected character's own turn*, not globally. (An Action's ailments last 3 turns; see section 14.)
+> **Ailment Duration:** Counts down at the start of *each affected character's own turn*, not globally. (An Action's ailments affect 3 of your turns; see section 14.)
 
 ---
 
@@ -377,12 +377,13 @@ Ailments are lasting effects put on a character by Actions or Items. Most hurt; 
 
 ### Getting and Losing Them
 
-- **From an Action:** when a hit lands, roll a separate d100 for its ailment (see "Ailment Rolls" in section 7). An ailment from an Action lasts **3 turns**.
+- **From an Action:** when a hit lands, roll a separate d100 for its ailment (see "Ailment Rolls" in section 7). An ailment from an Action affects **3 of its owner's turns**.
 - **From an Item:** always applies, and lasts for the number of turns the Item says.
-- **Counting down:** an ailment loses 1 turn at the start of *its owner's own turn*, and wears off at 0. So a 3-turn ailment affects its owner's next 2 turns and is gone as their third begins. The battle screen shows each ailment's turns left.
-- **Curing:** an Action that cures an ailment removes **every** copy of it from each target it lands a hit on. An Item that cures it removes **one** copy.
+- **Counting down:** an ailment counts down at the start of *its owner's own turn*. A 3-turn ailment affects its owner's next 3 turns (a Poison hurts at the end of all three) and is gone as their fourth begins. The battle screen shows how many turns each ailment has left after the current one ("last turn" on its final one).
+- **Knocked out:** a knocked-out character's turns are skipped, but their ailments still count down. Burn and Poison don't hurt them while they're down.
+- **Curing:** an Action or Item that cures an ailment removes it from each target it reaches (an Action's needs at least one of its hits to land on that target).
 - **Technical hits** also remove the ailment that made them technical (see below).
-- **Stacking:** you can have the same ailment more than once. Each copy works on its own, so two Burns burn twice.
+- **No stacking:** getting an ailment you already have doesn't add a second one; it restarts the one you have at its full turns (it's never shortened, though). So being poisoned twice still only poisons you once, for 3 more turns.
 
 ### Damage and Healing Over Time
 

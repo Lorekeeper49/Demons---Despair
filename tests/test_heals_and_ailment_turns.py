@@ -1,10 +1,13 @@
-"""A hit that heals never misses (the d20 only decides a critical), and an ailment an Action inflicts
-wears off on its own after ACTION_AILMENT_TURNS (3) of the afflicted's turns."""
+"""A hit that heals never misses (the d20 only decides a critical); an ailment an Action inflicts
+affects ACTION_AILMENT_TURNS (3) of the afflicted's turns and then wears off, even while they're knocked
+out; getting an ailment you already have restarts it rather than stacking; and Defense never cuts a
+damaging hit below MIN_DAMAGE_FRACTION (5%) of its damage."""
 import unittest
 
 from tests.support import Dice, battle_module, make, run, slash, strategy  # noqa: F401  (support first)
 from core.actions import Action
-from core.battle import ACTION_AILMENT_TURNS
+from core.battle import ACTION_AILMENT_TURNS, MIN_DAMAGE_FRACTION, Battle
+from core.describe import ailments_text
 from core.models import DemonAlly, DemonCharacter, DemonEnemy
 import core.store as store
 
@@ -77,12 +80,79 @@ class ActionAilmentsWearOff(unittest.TestCase):
         battle = strategy([self.hero], [self.orc], first=self.hero)
         run(battle.use_action(self.hero, [self.orc], self.sting, element="FIRE"))  # ends the hero's turn
         left = []
-        for _ in range(3):  # each orc turn starts by counting it down
+        for _ in range(4):  # each orc turn starts by counting it down
             left.append(self.orc.ailments[:])
             battle.pass_turn(self.orc)
             battle.pass_turn(self.hero)
-        self.assertEqual(left, [[("PRONE", 2)], [("PRONE", 1)], []])
+        self.assertEqual(left, [[("PRONE", 2)], [("PRONE", 1)], [("PRONE", 0)], []])
         self.assertEqual(ACTION_AILMENT_TURNS, 3)
+
+    def test_a_poison_hurts_at_the_end_of_three_turns(self):
+        battle = strategy([self.hero], [self.orc], first=self.hero)
+        battle._add_ailment(self.orc, "POISON", ACTION_AILMENT_TURNS)
+        battle.pass_turn(self.hero)
+        ticks = 0
+        for _ in range(5):
+            before = self.orc.health
+            battle.pass_turn(self.orc)
+            ticks += self.orc.health < before
+            battle.pass_turn(self.hero)
+        self.assertEqual(ticks, 3)
+        self.assertFalse(self.orc.has_ailment("POISON"))
+
+    def test_poisoning_again_restarts_it_instead_of_stacking(self):
+        battle = strategy([self.hero], [self.orc], first=self.hero)
+        battle._add_ailment(self.orc, "POISON", 3)
+        battle.pass_turn(self.hero)
+        battle.pass_turn(self.orc)  # down to 2 as its turn started
+        battle._add_ailment(self.orc, "POISON", 3)
+        self.assertEqual(self.orc.ailments, [("POISON", 3)])
+        before = self.orc.health
+        battle.pass_turn(self.hero)
+        battle.pass_turn(self.orc)
+        self.assertEqual(before - self.orc.health, self.orc.max_health // 10)  # one Poison's worth
+
+    def test_it_never_shortens_a_longer_one_or_ends_an_endless_one(self):
+        battle = strategy([self.hero], [self.orc], first=self.hero)
+        battle._add_ailment(self.orc, "PRONE", 5)
+        battle._add_ailment(self.orc, "PRONE", 3)
+        battle._add_ailment(self.orc, "LOCKED", None)
+        battle._add_ailment(self.orc, "LOCKED", 3)
+        self.assertEqual(self.orc.ailments, [("PRONE", 5), ("LOCKED", None)])
+
+    def test_it_counts_down_while_knocked_out(self):
+        mate = make(DemonAlly, "Mate")
+        battle = strategy([self.hero, mate], [self.orc], first=self.hero)
+        battle._add_ailment(mate, "POISON", 3)
+        battle._change_health(mate, -mate.health)
+        self.assertTrue(battle.is_knocked_out(mate))
+        for _ in range(4 * 3):
+            battle.pass_turn(battle.current.character)
+        self.assertEqual(mate.ailments, [])
+
+    def test_the_label_shows_the_last_turn(self):
+        self.assertEqual(ailments_text([("POISON", 2), ("SLEEP", 0), ("PRONE", None)]),
+                         "POISON (2), SLEEP (last turn), PRONE")
+
+
+class MinimumDamage(unittest.TestCase):
+    def test_defense_never_cuts_a_hit_below_five_percent(self):
+        self.assertEqual(MIN_DAMAGE_FRACTION, 0.05)
+        self.assertEqual(Battle.defended_damage(100, 30), 70)   # Defense cuts as usual
+        self.assertEqual(Battle.defended_damage(100, 99), 5)    # but not past 5%
+        self.assertEqual(Battle.defended_damage(100, 500), 5)
+        self.assertEqual(Battle.defended_damage(10, 50), 1)     # 0.5 rounds up
+        self.assertEqual(Battle.defended_damage(0, 50), 0)      # an immunity's 0 stays 0
+
+    def test_a_hit_on_a_heavily_armoured_foe_still_hurts(self):
+        store.characters.clear()
+        fix_dice(self, 15)
+        hero = make(DemonCharacter, "Hero", strength=40)
+        wall = make(DemonEnemy, "Wall", defense=1000, health=500)
+        battle = strategy([hero], [wall], first=hero)
+        result = run(battle.attack(hero, wall, hero.known_forms[0]))
+        self.assertTrue(result.hit)
+        self.assertEqual(wall.health, 500 - 2)  # 40 raw → 5% = 2
 
 
 if __name__ == "__main__":

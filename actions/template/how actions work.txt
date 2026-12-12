@@ -66,7 +66,7 @@ inflict_ailments      Ailments its hits can cause. Each entry is                
                       (30 = 30%).
                       which hits: "ALL", or a list of hit numbers COUNTING
                       FROM 0 ([0] = the first hit, [1] = the second). An
-                      Action's ailments last 3 turns.
+                      Action's ailments affect 3 of the target's turns.
 cure_ailments         Ailment names it removes from a target that at least one   none
                       of its hits lands on, e.g. ["BURN", "POISON"].
 

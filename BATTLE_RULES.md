@@ -58,11 +58,14 @@ Guarding still drops it to 0.
 
 ### Defense
 
-Defense reduces damage taken: `damage taken = max(0, damage − defense)`, applied last, to the
+Defense reduces damage taken: `damage taken = max(damage − defense, ⌈damage × MIN_DAMAGE_FRACTION⌉)`
+(`Battle.defended_damage`; `MIN_DAMAGE_FRACTION` = 0.05, user's decision 2026-12-12), applied last, to the
 whole-number damage that's left after the d100 roll, the form multiplier, criticals, technical
 moves, ailment amplifiers, and the target's elemental affinity (so a Weakness doubles the damage
 *before* Defense is subtracted). It uses the **battle** value, so an item buffing Defense counts.
-It never turns a hit into healing, and it doesn't touch Absorb or healing, only damage.
+It never turns a hit into healing, and it doesn't touch Absorb or healing, only damage. **Minimum
+damage:** however high the Defense, a hit still does 5% of its damage before Defense, rounded up — so
+any hit that would do damage does at least 1. A hit that does nothing anyway (an Immunity's 0) stays 0.
 
 **What counts as "damage taken":** every point of damage a character takes, not just weapon hits:
 counter-attacks, Reflect (the *attacker* takes the reflected damage minus *their own* Defense), falls,
@@ -71,8 +74,8 @@ Defense (`_apply_damage(..., ignore_defense=True)`), since high Defense used to 
 They still follow affinities.
 
 **Consequence worth knowing:** because it's a flat subtraction, a character whose Defense is at
-least as high as the largest hit they can take takes no damage at all — and a battle between two
-such sides can't end. The engine doesn't treat that as an error; the battle screen stops
+least as high as the largest hit they can take only ever takes the 5% minimum — so a battle between
+two such sides drags on a long time. The engine doesn't treat that as an error; the battle screen stops
 auto-playing CPU turns after 200 in a row and hands control back.
 
 ## Species
@@ -305,7 +308,7 @@ rather just negotiate the order by hand instead is free to — the engine only a
 
 **What a turn does, in order** (`Battle._begin_turn` / `next_turn`): at the start of your own turn,
 your movement, attacks and guard reset and your ailments' and stat modifiers' turns count down
-(a stun then skips the turn). When your turn ends — however it ends — the affinities of your
+(a stun then skips the turn; a knocked-out character's skipped turn counts its ailments down too). When your turn ends — however it ends — the affinities of your
 element or form settle, you gain half your Technique in action points (not on a skipped turn), and
 BURN/POISON/REGENERATION tick (SLEEP heals at the end of everyone's turn).
 
@@ -546,10 +549,16 @@ costs no AP at all.
 
 Twelve named ailments exist beyond the pre-existing `WEAK_RANGE` (see "Resolving an
 attack" above). Each is `(name, turns)`, inflicted by an Item (for the turns the Item says) or an
-Action (for `ACTION_AILMENT_TURNS`, 3). `turns` counts down at the start of the afflicted's own turn
-and the ailment wears off at 0 — so one with 3 turns is there for the afflicted's next 2 turns and
-gone as its third starts. `turns=None` (lasting until cured) is still understood, but nothing gives
-one any more.
+Action (for `ACTION_AILMENT_TURNS`, 3). `turns` is how many more of the afflicted's own turns it
+affects: it counts down at the start of each, and one already at 0 as a turn starts wears off instead
+— so one with 3 turns affects the afflicted's next 3 turns (a POISON ticks at the end of all three) and
+is gone as the fourth starts (`_tick_durations`; the battle screen shows 2, 1, "last turn"). A
+knocked-out character's skipped turn counts down too (`next_turn`), though BURN/POISON don't tick on
+it. `turns=None` (lasting until cured) is still understood, but nothing gives one any more.
+
+**No stacking** (user's decision, 2026-12-12): a character has at most one of each ailment.
+`_add_ailment` on one they already have restarts it at the new `turns` — never shortening it (the
+larger of the two), and an endless one stays endless.
 
 **Overtime** ailments trigger automatically once per matching turn-end, dealing damage or
 healing equal to **10% of the afflicted's max health**, rounded down. **Assumption:** no
@@ -618,8 +627,9 @@ An item can cure ailments, inflict ailments, or buff/debuff a stat for a set num
 turns.
 
 An ailment's or stat modifier's remaining turns tick down by one at the start of each of
-*that character's own* turns (removed once it hits 0), not on every turn that passes for
-anyone. The same countdown runs the 3 turns of an Action's ailments (see "Ailments").
+*that character's own* turns, not on every turn that passes for anyone. A stat modifier is removed
+once it hits 0; an ailment affects that turn too and is removed as the next one starts (see
+"Ailments", which also covers the 3 turns of an Action's ailments).
 
 ## Actions
 
@@ -637,7 +647,7 @@ Actions are the special moves beyond a plain weapon attack:
 | `bonus` | Added to each hit's d20 to-hit roll; its only to-hit bonus. Optional, default 0, can be negative. |
 | `available_elements` | The elements its hits can have: at least one, never `BASIC` (`core.actions.check_action_elements`; constructing one that breaks this is a `ValueError`, while an old save keeps loading with BASIC dropped, and an Action left with none is refused in battle as `no_element`). |
 | `inflict_ailments` | Optional list of `(ailment, chance, hits)` — `hits` is either a list of which of the action's hits can apply the ailment (counting from 0), or `ALL`. `chance` is out of 100, on the ailment's own d100 (see below). |
-| `cure_ailments` | Optional list of ailment names the action cures: every copy of them comes off a target if at least one of the action's hits lands on that target, whichever side it's on. A complete miss cures nothing — but a hit on a teammate is a heal, which never misses, so a cure aimed at a teammate always works. |
+| `cure_ailments` | Optional list of ailment names the action cures: they come off a target if at least one of the action's hits lands on that target, whichever side it's on. A complete miss cures nothing — but a hit on a teammate is a heal, which never misses, so a cure aimed at a teammate always works. |
 | `self_move` | Optional `(distance, direction)` forcing the user to move as part of using the action. |
 | `target_move` | Optional `(distance, direction)` forcing each hit target to move. |
 | `can_equip` | Optional list of species that can equip the action; empty means every species can. The ready-made pool (`actions/*.json`, at least 25 per species, each for one species) is learned with `DemonCharacter.learn_action`. |
@@ -754,8 +764,9 @@ attacks. An action's own `cost` is its full action-point price already — choos
 its `available_elements` doesn't add another 3 on top.
 
 **Action-ailment duration:** an action's `inflict_ailments` entries (`(ailment, chance, hits)`)
-have no duration field; every ailment an Action inflicts lasts `ACTION_AILMENT_TURNS` (3) turns,
-counted down like an Item's (user's decision, 2026-12-11 — it used to last until cured).
+have no duration field; every ailment an Action inflicts affects `ACTION_AILMENT_TURNS` (3) of the
+afflicted's turns, counted down like an Item's (user's decision, 2026-12-11 — it used to last until
+cured; made three affected turns, not two, on 2026-12-12).
 
 Using an action always ends your turn immediately, even if you had attacks left — same as
 running out of attacks does. You're free to use an action after attacking, as long as you

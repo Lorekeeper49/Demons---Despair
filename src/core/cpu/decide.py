@@ -368,7 +368,7 @@ class Mind:
         damage *= factor
         defense = self.view.stat(target, "defense")
         if defense is not None and damage > 0:
-            damage = max(0.0, damage - defense)
+            damage = self.battle.defended_damage(damage, defense)
         return damage
 
     def _odds_to_hit(self, target, form_bonus: int = 0) -> float:

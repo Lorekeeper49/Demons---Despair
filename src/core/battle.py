@@ -51,9 +51,14 @@ EVASION_SPEED_EXP = 1
 ACTION_METER_MULTIPLIER = 5
 TURN_END_AP_FRACTION = 0.5
 
-# An ailment an Action inflicts lasts this many turns (counted down at the start of the afflicted's own
-# turns, like an Item's, so it wears off as its third turn starts) — see BATTLE_RULES.md's "Ailments".
+# An ailment an Action inflicts affects this many of the afflicted's own turns (an Item's carry their own
+# number): it counts down as each of those turns starts and wears off as the one after the last starts,
+# so a Poison deals its damage at the end of three turns — see BATTLE_RULES.md's "Ailments".
 ACTION_AILMENT_TURNS = 3
+
+# However much Defense a target has, a damaging hit always does at least this fraction of its damage
+# before Defense (rounded up, so any hit that would do damage does at least 1) — BATTLE_RULES.md's "Defense".
+MIN_DAMAGE_FRACTION = 0.05
 
 
 class BattleType(Enum):
@@ -357,6 +362,9 @@ class Battle:
             combatant = self.turn_order[self.turn_index]
             character = combatant.character
             if character.health <= 0:
+                if self.is_knocked_out(character):
+                    # A knocked-out character's turn is skipped, but its ailments still count down.
+                    self._tick_durations(character)
                 if self.turn_index == start_index:
                     break  # nobody else is alive; is_over() will be True
                 continue
@@ -428,18 +436,19 @@ class Battle:
 
     def _tick_durations(self, character: DemonCharacter) -> None:
         """
-        Ailments and stat modifiers count down at the start of their owner's own turn.
-        An ailment with turns=None never ticks down; it lasts until something cures it (nothing
-        gives one now — an Action's last ACTION_AILMENT_TURNS — but a battle could hold one).
+        Ailments and stat modifiers count down at the start of their owner's own turn (and on a
+        knocked-out character's skipped one). An ailment's turns are how many more of its owner's
+        turns it affects: it counts down as each starts, and one at 0 as a turn starts wears off
+        instead — so turns=3 affects three turns (shown as 2, 1, "last turn" during them). An
+        ailment with turns=None never ticks down; it lasts until something cures it (nothing gives
+        one now — an Action's last ACTION_AILMENT_TURNS — but a battle could hold one).
         """
         remaining = []
         for name, turns in character.ailments:
             if turns is None:
                 remaining.append((name, turns))
-                continue
-            turns -= 1
-            if turns > 0:
-                remaining.append((name, turns))
+            elif turns > 0:
+                remaining.append((name, turns - 1))
             else:
                 self._on_ailment_removed(character, name)
         object.__setattr__(character, "ailments", remaining)
@@ -820,7 +829,16 @@ class Battle:
         return AILMENT_RULES.get(name, _NO_RULE)
 
     def _add_ailment(self, character: DemonCharacter, name: str, turns: int | None, *, source: DemonCharacter | None = None) -> None:
-        object.__setattr__(character, "ailments", [*character.ailments, (name, turns)])
+        """Ailments don't stack: getting one you already have restarts it at `turns` instead (never
+        shortening it, and one with no end stays endless) — BATTLE_RULES.md's "Ailments"."""
+        existing = [t for n, t in character.ailments if n == name]
+        if existing:
+            old = existing[0]
+            turns = None if old is None or turns is None else max(old, turns)
+            object.__setattr__(character, "ailments",
+                               [(n, turns if n == name else t) for n, t in character.ailments])
+        else:
+            object.__setattr__(character, "ailments", [*character.ailments, (name, turns)])
         if name == "TAUNTED" and source is not None:
             object.__setattr__(character, "taunted_by", source)
 
@@ -1717,9 +1735,16 @@ class Battle:
     @staticmethod
     def _after_defense(victim: DemonCharacter, raw: float) -> int:
         """The damage `victim` actually takes from `raw` (already through affinities, criticals,
-        technical and so on): whole points, minus their defense, never below 0. See
-        BATTLE_RULES.md's "Defense" section."""
-        return max(0, int(raw) - victim.battle_stat("defense"))
+        technical and so on). See BATTLE_RULES.md's "Defense" section."""
+        return Battle.defended_damage(raw, victim.battle_stat("defense"))
+
+    @staticmethod
+    def defended_damage(raw: float, defense: int) -> int:
+        """Whole points of `raw` damage minus `defense`, but never under MIN_DAMAGE_FRACTION of `raw`
+        (rounded up) — so Defense never shrugs a hit off entirely. 0 when `raw` is 0 or less."""
+        if raw <= 0:
+            return 0
+        return max(int(raw) - defense, math.ceil(raw * MIN_DAMAGE_FRACTION))
 
     def _note_kill(self, killer: DemonCharacter, victim: DemonCharacter) -> None:
         """A Skinwalker that kills something can take its shape: it gains the victim's species'

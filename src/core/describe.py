@@ -116,8 +116,10 @@ def affinity_note(character) -> str | None:
 
 
 def ailments_text(ailments) -> str:
-    """A character's ailments in battle, each with the turns it has left ("POISON (2), PRONE")."""
-    return ", ".join(name if turns is None else f"{name} ({turns})" for name, turns in ailments)
+    """A character's ailments in battle, each with the turns it has left after the current one
+    ("POISON (2), SLEEP (last turn), PRONE")."""
+    return ", ".join(name if turns is None else f"{name} (last turn)" if turns == 0 else f"{name} ({turns})"
+                     for name, turns in ailments)
 
 
 def area_text(a: Action) -> str:
