@@ -45,6 +45,16 @@ Position = tuple[int, int]
 EVASION_ROLL_OVER = 10
 EVASION_SPEED_EXP = 1
 
+# Action points (see BATTLE_RULES.md's "Action meter → action points"): a plain attack's or counter's
+# meter gain is multiplied by this, and every turn a character takes ends with it gaining
+# technique × TURN_END_AP_FRACTION action points (rounded down).
+ACTION_METER_MULTIPLIER = 5
+TURN_END_AP_FRACTION = 0.5
+
+# An ailment an Action inflicts lasts this many turns (counted down at the start of the afflicted's own
+# turns, like an Item's, so it wears off as its third turn starts) — see BATTLE_RULES.md's "Ailments".
+ACTION_AILMENT_TURNS = 3
+
 
 class BattleType(Enum):
     TACTICS = auto()
@@ -333,6 +343,7 @@ class Battle:
         # next_turn() — not repeated for every stunned combatant skipped below, since a
         # stunned skip doesn't really "take" a turn to end in the first place.
         self._settle_affinities(self.current.character)
+        self._gain_turn_end_ap(self.current.character)
         self._apply_overtime(self.current.character)
         self._apply_anyone_overtime()
         self._release_control(self.current.character)  # a taken-over turn is over once it ends
@@ -418,8 +429,8 @@ class Battle:
     def _tick_durations(self, character: DemonCharacter) -> None:
         """
         Ailments and stat modifiers count down at the start of their owner's own turn.
-        An ailment with turns=None (action-inflicted — see BATTLE_RULES.md) never ticks
-        down; it lasts until something cures it.
+        An ailment with turns=None never ticks down; it lasts until something cures it (nothing
+        gives one now — an Action's last ACTION_AILMENT_TURNS — but a battle could hold one).
         """
         remaining = []
         for name, turns in character.ailments:
@@ -911,7 +922,8 @@ class Battle:
             if healed:
                 self.log.append(f"{self._name(character)} recovers {healed} HP from {name}.")
         elif rule.overtime_kind == "damage":
-            delta, _reflected = self._apply_damage(character, 1.0, amount, 100, rule.overtime_element)
+            delta, _reflected = self._apply_damage(character, 1.0, amount, 100, rule.overtime_element,
+                                                   ignore_defense=True)
             self.log.append(f"{self._name(character)} takes {-delta:.0f} {rule.overtime_element} damage from {name}.")
 
     # ── Targeting & movement ─────────────────────────────────────────────────────
@@ -1281,8 +1293,8 @@ class Battle:
             self._combatant_for(user).element_used = element
         element = element or "BASIC"
 
-        str_bonus = user.get_stat_bonus("strength")
-        [d20] = await prompt_roll(20, str_bonus + form.bonus, self._roller(user))
+        # The to-hit bonus is the form's alone (not Strength): see BATTLE_RULES.md's "Resolving an attack".
+        [d20] = await prompt_roll(20, form.bonus, self._roller(user))
         d100 = await self._roll_d100(user)
 
         had_paralysis = target.has_ailment("PARALYSIS")
@@ -1498,8 +1510,7 @@ class Battle:
                 # A user that goes down (a Reflect, an explosion) stops; a target that's gone takes no more.
                 if not self.is_up(user) or not self.in_fight(target):
                     break
-                str_bonus = user.get_stat_bonus("strength")
-                [d20] = await prompt_roll(20, str_bonus, self._roller(user))
+                [d20] = await prompt_roll(20, action.bonus, self._roller(user))  # the Action's bonus alone
                 d100 = await self._roll_d100(user)
                 mark = len(self.log)
                 result = await self._resolve_hit(
@@ -1550,12 +1561,22 @@ class Battle:
         damage_mult: float, heal_mult: float, d20: int, d100: int, element: str,
         *, allow_counter: bool = True, forced_movement: bool = False, grant_meter: bool = True,
     ) -> HitResult:
+        # A teammate gets the support (heal_mult × Support), anyone else the damage (damage_mult ×
+        # Strength) — and a negative multiplier turns it around: negative support hurts the teammate
+        # (as damage, through affinities and Defense), negative damage heals the enemy (as a heal).
+        # See BATTLE_RULES.md's "Negative multipliers".
+        friendly = self._is_friendly(user, target)
+        multiplier, stat = (heal_mult, "support") if friendly else (damage_mult, "strength")
+        heals = multiplier >= 0 if friendly else multiplier < 0
+
         critical = d20 == 50 or self._always_crit(target)  # GROWING_WEAKNESS — see BATTLE_RULES.md
         natural_one = d20 == -20  # guaranteed miss, overriding evasion entirely — see BATTLE_RULES.md
         effective_evasion = 0 if target.guarding else target.evasion_class
         unmissable = self._unmissable(target)  # PARALYSIS — see BATTLE_RULES.md
-        hit = not natural_one and (critical or unmissable or d20 > effective_evasion)
-        self.knowledge.saw_roll(target)
+        # A heal never misses (not even on a natural 1): the d20 only decides whether it's a critical.
+        hit = heals or (not natural_one and (critical or unmissable or d20 > effective_evasion))
+        if not heals:
+            self.knowledge.saw_roll(target)
 
         if not hit:
             self._note_evasion(target, user, d20)
@@ -1568,13 +1589,6 @@ class Battle:
 
         used_d100 = d100 * 2 if critical else d100
 
-        # A teammate gets the support (heal_mult × Support), anyone else the damage (damage_mult ×
-        # Strength) — and a negative multiplier turns it around: negative support hurts the teammate
-        # (as damage, through affinities and Defense), negative damage heals the enemy (as a heal).
-        # See BATTLE_RULES.md's "Negative multipliers".
-        friendly = self._is_friendly(user, target)
-        multiplier, stat = (heal_mult, "support") if friendly else (damage_mult, "strength")
-        heals = multiplier >= 0 if friendly else multiplier < 0
         technical_ailment = None
         if not friendly and not heals:
             technical_ailment = self._check_technical(target, element, d20, forced_movement=forced_movement)
@@ -1618,8 +1632,7 @@ class Battle:
     ) -> HitResult | None:
         if defender.health <= 0:
             return None
-        str_bonus = defender.get_stat_bonus("strength")
-        [d20] = await prompt_roll(20, str_bonus, defender, advantage=advantage)
+        [d20] = await prompt_roll(20, 0, defender, advantage=advantage)  # no form, so no bonus
         critical = d20 == 50 or self._always_crit(attacker)
         natural_one = d20 == -20
         effective_evasion = 0 if attacker.guarding else attacker.evasion_class
@@ -1662,10 +1675,11 @@ class Battle:
 
     def _apply_damage(
         self, target: DemonCharacter, multiplier: float, strength: float, used_d100: int, element: str,
-        *, technical: bool = False, reflect_to: DemonCharacter | None = None,
+        *, technical: bool = False, reflect_to: DemonCharacter | None = None, ignore_defense: bool = False,
     ) -> tuple[float, float]:
         """Returns (target's own health delta, the REFLECT-redirected attacker's health
-        delta — 0.0 unless target has REFLECT for this element and reflect_to is given)."""
+        delta — 0.0 unless target has REFLECT for this element and reflect_to is given).
+        `ignore_defense`: Defense isn't subtracted (damage over time — see BATTLE_RULES.md's "Defense")."""
         raw = multiplier * (strength * (used_d100 / 100.0))
         if technical:
             raw *= 1.5  # see BATTLE_RULES.md's "Technical moves" section
@@ -1697,7 +1711,7 @@ class Battle:
             self._change_health(reflect_to, -damage, d100=used_d100)
             return 0.0, -damage
 
-        damage = self._after_defense(target, raw)
+        damage = max(0, int(raw)) if ignore_defense else self._after_defense(target, raw)
         return self._change_health(target, -damage, d100=used_d100), 0.0
 
     @staticmethod
@@ -1730,6 +1744,16 @@ class Battle:
         raw = multiplier * (user.battle_stat(stat) * (used_d100 / 100.0))
         return self._change_health(target, int(raw))  # health caps itself at max_health
 
+    def _gain_turn_end_ap(self, character: DemonCharacter) -> None:
+        """Every turn a character takes ends with it gaining half its technique (rounded down) in
+        action points — a turn skipped for a stun, or for being down, gives none."""
+        if not self.is_up(character):
+            return
+        gain = int(character.technique * TURN_END_AP_FRACTION)
+        if gain > 0:
+            character.action_points += gain
+            self.log.append(f"{self._name(character)} gains {gain} action point{'s' if gain != 1 else ''}.")
+
     def _gain_action_meter(self, character: DemonCharacter, gain: float) -> None:
         character.action_meter += gain
         while character.action_meter >= 100:
@@ -1740,7 +1764,7 @@ class Battle:
         """Only ever called for a plain attack or a counter — Actions never grant action
         meter at all. A technical hit doubles the meter gained and grants a point of
         technique exp. See BATTLE_RULES.md."""
-        gain = (character.technique * used_d100) / 100.0
+        gain = ACTION_METER_MULTIPLIER * (character.technique * used_d100) / 100.0
         if technical:
             gain *= 2
         self._gain_action_meter(character, gain)
@@ -1762,9 +1786,8 @@ class Battle:
         [roll] = await prompt_roll(100, 0, self._roller(user))
         for ailment, chance in entries:
             if roll <= chance:
-                # No duration is specified for action-inflicted ailments (unlike items,
-                # which always give one) — treated as lasting until cured. See BATTLE_RULES.md.
-                self._add_ailment(target, ailment, None, source=user)
+                # An Action's ailments wear off on their own (an Item's carry their own duration).
+                self._add_ailment(target, ailment, ACTION_AILMENT_TURNS, source=user)
                 self.knowledge.saw_inflict(user, target, ailment, self.round)
                 return ailment
         return None

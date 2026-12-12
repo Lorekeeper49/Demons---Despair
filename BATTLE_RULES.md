@@ -64,11 +64,11 @@ moves, ailment amplifiers, and the target's elemental affinity (so a Weakness do
 *before* Defense is subtracted). It uses the **battle** value, so an item buffing Defense counts.
 It never turns a hit into healing, and it doesn't touch Absorb or healing, only damage.
 
-**Assumption — what counts as "damage taken":** it is applied to *every* point of damage a
-character takes, not just weapon hits: counter-attacks, Reflect (the *attacker* takes the
-reflected damage minus *their own* Defense), and the overtime ticks of BURN and POISON (so a
-character whose Defense is at least 10% of their max health is simply immune to those ticks).
-If ticks should ignore Defense, that's a one-line change in `Battle._apply_damage`.
+**What counts as "damage taken":** every point of damage a character takes, not just weapon hits:
+counter-attacks, Reflect (the *attacker* takes the reflected damage minus *their own* Defense), falls,
+Dangerous ground and explosions. **Except damage over time:** the ticks of BURN and POISON ignore
+Defense (`_apply_damage(..., ignore_defense=True)`), since high Defense used to cancel them entirely.
+They still follow affinities.
 
 **Consequence worth knowing:** because it's a flat subtraction, a character whose Defense is at
 least as high as the largest hit they can take takes no damage at all — and a battle between two
@@ -479,7 +479,8 @@ for elements you haven't hit them with yet this battle, which show as "?" instea
 
 ### Resolving an attack
 
-Releasing an attack prompts two rolls: `prompt_roll(20, str_bonus + form_bonus, user)` and
+Releasing an attack prompts two rolls: `prompt_roll(20, form_bonus, user)` (the form's bonus is the
+only to-hit bonus: Strength doesn't add to it) and
 `prompt_roll(100, 0, user)`. Unless the attacker has the `WEAK_RANGE` ailment, a d100 result
 under 50 is bumped up by 50.
 
@@ -487,7 +488,7 @@ under 50 is bumped up by 50.
   `int(form_damage_multiplier * (battle_strength * (d100_result / 100.0)))`, then adjusted
   by the target's element affinity. The attacker gains action meter (see below).
 - **d20 result < target's evasion class → miss**, and the target gets a chance to counter:
-  a fresh `prompt_roll(20, str_bonus, target)` against the original attacker's evasion
+  a fresh `prompt_roll(20, 0, target)` (no form, so no bonus) against the original attacker's evasion
   class, using no form bonus and a flat `1.0` multiplier. If it lands, it reuses the
   *original* d100 result for its damage and action-meter gain, rather than rolling a fresh
   one. Counter-attacks cannot themselves be countered.
@@ -501,16 +502,27 @@ under 50 is bumped up by 50.
 If the target is an ally rather than an enemy, the same roll instead heals them:
 `int(form_heal_multiplier * (battle_support * (d100_result / 100.0)))`.
 
+**A heal never misses** (`Battle._resolve_hit`): any hit that would heal — support on a teammate,
+or a negative `damage_multiplier` on anyone else (see "Negative multipliers") — lands whatever the
+d20 says, even a natural 1, so it's never countered and nobody gains speed exp from it. The d20 is
+still rolled: a natural 20 is still a critical (double d100). A *negative* support hit on a teammate
+is damage, so it still rolls to hit as usual.
+
 ### Action meter → action points
 
 You start every battle with action points equal to your `technique` stat, and an empty
 (0) action meter.
 
-On a hit **with a plain weapon attack, or a counter-attack**, action meter gained is
-`(technique_stat * d100_result) / 100.0`. Action meter is a 0–100 percentage; once a gain
-pushes it to 100 or past, 100 is subtracted and the combatant gains one action point.
-(Leftover overflow carries over rather than being discarded.) **Actions never grant action
-meter at all** — only plain attacks and counters do.
+There's no cap on action points. They come back two ways:
+
+- **At the end of every turn you take** you gain `technique // 2` action points (half your
+  Technique, rounded down; `TURN_END_AP_FRACTION` in `core/battle.py`, `Battle._gain_turn_end_ap`).
+  A turn skipped for a stun, or while knocked out, gives none.
+- On a hit **with a plain weapon attack, or a counter-attack**, action meter gained is
+  `ACTION_METER_MULTIPLIER * (technique_stat * d100_result) / 100.0` (the multiplier is 5).
+  Action meter is a 0–100 percentage; once a gain pushes it to 100 or past, 100 is subtracted
+  and the combatant gains one action point. (Leftover overflow carries over rather than being
+  discarded.) **Actions never grant action meter at all** — only plain attacks and counters do.
 
 ### Costs can't be free
 
@@ -527,8 +539,11 @@ costs no AP at all.
 ## Ailments
 
 Twelve named ailments exist beyond the pre-existing `WEAK_RANGE` (see "Resolving an
-attack" above). Each is `(name, turns)` — `turns=None` means it lasts until cured rather
-than expiring — inflicted by an Item or an Action, same as before.
+attack" above). Each is `(name, turns)`, inflicted by an Item (for the turns the Item says) or an
+Action (for `ACTION_AILMENT_TURNS`, 3). `turns` counts down at the start of the afflicted's own turn
+and the ailment wears off at 0 — so one with 3 turns is there for the afflicted's next 2 turns and
+gone as its third starts. `turns=None` (lasting until cured) is still understood, but nothing gives
+one any more.
 
 **Overtime** ailments trigger automatically once per matching turn-end, dealing damage or
 healing equal to **10% of the afflicted's max health**, rounded down. **Assumption:** no
@@ -613,6 +628,7 @@ Actions are the special moves beyond a plain weapon attack:
 | `attacks` | Attacks-for-the-turn required to use it. At least 1. |
 | `targets` | Number of targets you may choose. |
 | `range` | Tiles the action can reach, checked the same way an `AttackForm`'s is. |
+| `bonus` | Added to each hit's d20 to-hit roll; its only to-hit bonus. Optional, default 0, can be negative. |
 | `available_elements` | The elements its hits can have: at least one, never `BASIC` (`core.actions.check_action_elements`; constructing one that breaks this is a `ValueError`, while an old save keeps loading with BASIC dropped, and an Action left with none is refused in battle as `no_element`). |
 | `inflict_ailments` | Optional list of `(ailment, chance, hits)` — `hits` is either a list of which of the action's hits can apply the ailment (counting from 0), or `ALL`. `chance` is out of 100, on the ailment's own d100 (see below). |
 | `cure_ailments` | Optional list of ailment names the action cures: every copy of them comes off a target if at least one of the action's hits lands on that target, whichever side it's on. A complete miss cures nothing. |
@@ -642,7 +658,8 @@ user in it: an Origin's traversal form (it may fall), a Skinwalker's shapeshift 
 `element_used`. It doesn't count as the turn's free switch; the turn ends anyway. So a switch then
 an Action is two form changes in one turn. `_settle_affinities` then takes the affinities from it.
 
-Every hit of a multi-hit action is resolved exactly like its own attack — its own d20 roll,
+Every hit of a multi-hit action is resolved exactly like its own attack — its own d20 roll (plus the
+Action's `bonus`, its only to-hit bonus),
 its own d100 roll, same hit/miss/crit rules — with one exception: a missed action-hit does
 not give the target a counter attempt. Only a missed plain weapon attack can be countered.
 **Ailment roll.** When a hit lands and at least one of the Action's `inflict_ailments` can come from
@@ -729,11 +746,9 @@ The 3-action-point element imbue cost described under Attacks is specific to pla
 attacks. An action's own `cost` is its full action-point price already — choosing one of
 its `available_elements` doesn't add another 3 on top.
 
-**Assumption — action-ailment duration:** an item's `inflicts` entries carry an explicit
-turn count, but an action's `inflict_ailments` entries don't (`(ailment, chance, hits)` has no
-duration field). Read literally, that means an ailment an action inflicts lasts until
-something cures it rather than expiring on its own — as opposed to an item-inflicted one,
-which always has a set duration.
+**Action-ailment duration:** an action's `inflict_ailments` entries (`(ailment, chance, hits)`)
+have no duration field; every ailment an Action inflicts lasts `ACTION_AILMENT_TURNS` (3) turns,
+counted down like an Item's (user's decision, 2026-12-11 — it used to last until cured).
 
 Using an action always ends your turn immediately, even if you had attacks left — same as
 running out of attacks does. You're free to use an action after attacking, as long as you

@@ -159,7 +159,8 @@ class Dragonborn(unittest.TestCase):
         battle = strategy([dragon], [orc], first=dragon)
         ap = dragon.action_points
         result = run(battle.attack(dragon, orc, _form(dragon, "FIRE")))
-        self.assertEqual((dragon.action_points, result.element), (ap, "FIRE"))
+        turn_end = dragon.technique // 2  # the attack ends its turn, which gives half its Technique
+        self.assertEqual((dragon.action_points, result.element), (ap + turn_end, "FIRE"))
         self.assertIn("FIRE", orc.discovered_elements)
 
     def test_it_cannot_be_imbued_with_another_element(self):
@@ -250,7 +251,7 @@ class OriginAffinities(unittest.TestCase):
         blast = next(f for f in origin.attack_forms if f.name == "MAGIC BLASTER")
         ap = origin.action_points
         self.assertTrue(run(battle.attack(origin, orc, blast, element="FIRE")).success)
-        self.assertEqual(origin.action_points, ap - 3)
+        self.assertEqual(origin.action_points, ap - 3 + origin.technique // 2)  # + the turn's end
 
 
 class OriginMovement(unittest.TestCase):

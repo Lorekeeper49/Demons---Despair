@@ -14,7 +14,7 @@ _NO_AREA = "none"
 
 
 def _blank() -> dict:
-    return {"name": "", "description": "", "cost": 1, "attacks": 1, "hits": 1, "targets": 1, "range": 1,
+    return {"name": "", "description": "", "cost": 1, "attacks": 1, "hits": 1, "targets": 1, "range": 1, "bonus": 0,
             "damage_multiplier": 1.0, "heal_multiplier": 1.0, "available_elements": [],
             "inflict_ailments": [], "cure_ailments": [], "self_move": None, "target_move": None,
             "requires_form": None, "end_form": None, "area": None, "radius": None}
@@ -82,6 +82,7 @@ def open_action_creator(character, on_saved, existing: Action = None) -> None:
             number("Hits", "hits", minimum=1, tip="Hits on each target, each rolled on its own")
             number("Targets", "targets", minimum=1, tip="How many targets you pick (ignored by an area)")
             number("Range", "range", minimum=1, tip="Tiles it reaches (1 = next to you)")
+            number("To-hit bonus", "bonus", tip="Added to each hit's d20 roll (the only bonus it gets; can be negative)")
         with ui.row().style("gap: 8px; flex-wrap: wrap;"):
             number("Damage ×", "damage_multiplier", step=0.1, cast=float, width=110,
                    tip="× Strength × d100/100 per hit to an enemy; negative heals the enemy, 0 = none")

@@ -44,7 +44,7 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
-from core.actions import ACTION_POOL, Action
+from core.actions import ACTION_POOL, Action, check_action_details
 from core.actions import _ACTIONS_DIR as ACTIONS_DIR
 from core.attack_forms import AttackForm
 from core.constants import ABILITY_SCORES, ALL_ELEMENTS, ALL_SKILLS, BATTLE_STATS, ELEMENT_AFFINITIES
@@ -151,6 +151,9 @@ def _pointed_action(entry: str) -> Action:
 def _own_action(data: dict) -> Action:
     """An Action written inside the type's file."""
     action = Action(**{"can_equip": [DEMON_SPECIES], **data})
+    # No test watches an Action written in a type's file (unlike actions/), so check it here: a bad
+    # ailment entry would otherwise just never work in battle.
+    check_action_details(action, f"{action.name!r}")
     if not _names_demon(action):
         raise ValueError(f"{action.name!r}: an Action written in a demon type has to be a Demon one")
     if action.name in ACTION_POOL:

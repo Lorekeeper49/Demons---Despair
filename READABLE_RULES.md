@@ -14,7 +14,7 @@ Every combatant is either a **player character**, a **DM ally** (an NPC fighting
 
 ### Defense
 
-Whenever a character takes damage, subtract their **Defense** from it first (never below 0): `damage taken = damage − Defense`. This comes last — after the d100 roll, multipliers, crits, and elemental Weak/Resist — and it only ever reduces damage; it doesn't affect healing. A character's **Evasion Class** is their **Dexterity**.
+Whenever a character takes damage, subtract their **Defense** from it first (never below 0): `damage taken = damage − Defense`. This comes last — after the d100 roll, multipliers, crits, and elemental Weak/Resist — and it only ever reduces damage; it doesn't affect healing. Damage over time (Burn, Poison) is the one exception: Defense doesn't reduce it. A character's **Evasion Class** is their **Dexterity**.
 
 ---
 
@@ -138,7 +138,7 @@ Every character has an affinity toward each element, which determines how they r
 
 When you attack, you roll **two dice** at once:
 
-1. A **d20** (plus your Strength bonus and the form's bonus) to see if you hit.
+1. A **d20** (plus the form's bonus, and nothing else) to see if you hit.
 2. A **d100** to determine how much damage you deal.
 
 ### Step-by-Step:
@@ -157,21 +157,24 @@ When you attack, you roll **two dice** at once:
    Then apply the target's elemental affinity (Weak = ×2, Resist = ÷2, etc.).
 3. **Gain Action Meter** equal to:
 
-   > `Technique Stat × (d100 Result / 100)`
+   > `5 × Technique Stat × (d100 Result / 100)`
    >
 
    This fills a 0–100 meter. When it hits 100, you gain **1 Action Point**, and the meter resets (overflow carries over).
+
+   You also gain **half your Technique (rounded down) in Action Points at the end of every turn you take** (not a turn you lose to a stun or to being knocked out). There's no limit to how many Action Points you can hold.
 
 ### Critical Hits & Fumbles
 
 - **Natural 20 on the d20:** Guaranteed hit. Double your d100 result before applying damage.
 - **Natural 1 on the d20:** Guaranteed miss. Target gets advantage on counter-attacks.
+- **Heals never miss.** A hit that heals someone (a teammate, or an enemy hit by a negative-damage move) always lands, even on a natural 1, so there's no counter. You still roll the d20: a natural 20 is still a critical heal.
 
 ### Counter-Attacks (On a Miss)
 
 If you miss with a **basic weapon attack** (not an Action—see below), the target may immediately counter:
 
-- They roll a d20 + Strength bonus against your Evasion.
+- They roll a plain d20 (no bonus) against your Evasion.
 - If they hit, they deal flat damage using a **1.0 multiplier** and the **original d100 result** from your missed attack.
 - They do **not** roll a new d100 for the counter.
 
@@ -193,7 +196,9 @@ You start every battle with **exactly** as many Action Points as your **Techniqu
 
 Your **Action Meter** starts at 0. Each time you land a hit, you gain meter as described above. Once the meter hits 100, it converts into **1 Action Point** and resets.
 
-> **Example:** Your Technique is 8. You roll a d100 of 65. You gain 8 × 0.65 = 5.2 meter. If you already had 96 meter, you'd hit 101.2—gain 1 Action Point, and carry over the 1.2 leftover.
+> **Example:** Your Technique is 8. You roll a d100 of 65. You gain 5 × 8 × 0.65 = 26 meter. If you already had 80 meter, you'd hit 106—gain 1 Action Point, and carry over the 6 leftover.
+
+At the end of every turn you take, you also gain **half your Technique (rounded down)** in Action Points — 4 for a Technique of 8. There's no limit to how many you can hold.
 
 Action Points are spent on **Actions** (special moves) and on **imbuing basic attacks with elements** (cost: 3 AP).
 
@@ -242,7 +247,7 @@ Some species are always *in* a form: an Origin in a traversal form, a Dragonborn
 
 Each hit of a multi-hit Action is resolved separately:
 
-- Roll d20 and d100 **for each hit**.
+- Roll d20 (plus the Action's own to-hit bonus, if it has one) and d100 **for each hit**.
 - Each hit can miss or crit independently.
 - **Exception:** If a hit misses, the target **does not** get a counter-attack. Only basic attacks provoke counters.
 
@@ -371,9 +376,9 @@ Ailments are lasting effects put on a character by Actions or Items. Most hurt; 
 
 ### Getting and Losing Them
 
-- **From an Action:** when a hit lands, roll a separate d100 for its ailment (see "Ailment Rolls" in section 7). An ailment from an Action **lasts until cured**.
+- **From an Action:** when a hit lands, roll a separate d100 for its ailment (see "Ailment Rolls" in section 7). An ailment from an Action lasts **3 turns**.
 - **From an Item:** always applies, and lasts for the number of turns the Item says.
-- **Counting down:** an ailment with a duration loses 1 turn at the start of *its owner's own turn*, and wears off at 0.
+- **Counting down:** an ailment loses 1 turn at the start of *its owner's own turn*, and wears off at 0. So a 3-turn ailment affects its owner's next 2 turns and is gone as their third begins. The battle screen shows each ailment's turns left.
 - **Curing:** an Action that cures an ailment removes **every** copy of it from each target it lands a hit on. An Item that cures it removes **one** copy.
 - **Technical hits** also remove the ailment that made them technical (see below).
 - **Stacking:** you can have the same ailment more than once. Each copy works on its own, so two Burns burn twice.
@@ -385,7 +390,7 @@ Burn, Poison, Regeneration and Sleep work **over time**: each time they trigger,
 - **Burn** and **Poison** trigger at the end of the afflicted character's own turn, even a skipped one.
 - **Regeneration** heals at the end of the character's own turn.
 - **Sleep** heals at the end of **everyone's** turn.
-- Damage over time is reduced by **Defense** and follows the character's **affinity** to its element (Fire for Burn, Basic for Poison): resisting Fire halves a Burn, being immune to it stops it, and so on. A Reflect affinity acts as Immune, since there's nobody to reflect it onto.
+- Damage over time **ignores Defense**, but follows the character's **affinity** to its element (Fire for Burn, Basic for Poison): resisting Fire halves a Burn, being immune to it stops it, and so on. A Reflect affinity acts as Immune, since there's nobody to reflect it onto.
 
 ### The Ailments
 

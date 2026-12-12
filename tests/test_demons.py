@@ -154,6 +154,10 @@ class TypeActions(unittest.TestCase):
             ([own_action("Trick", cost=0)], "action 1"),
             ([{"name": "Trick"}], "action 1"),  # missing description/cost
             ([own_action("Trick", teeth=3)], "action 1"),
+            # written-out Actions get the same checks as actions/ files (no test watches them)
+            ([own_action("Trick", cure_ailments=[["POISON", 90, "ALL"]])], "list of ailment names"),
+            ([own_action("Trick", cure_ailments=["ITCHY"])], "isn't an ailment"),
+            ([own_action("Trick", inflict_ailments=[["POISON", 150, "ALL"]])], "chance"),
         ):
             with self.subTest(actions), self.assertRaisesRegex(ValueError, message):
                 demon_type_from_dict({"name": "X", "light": {}, "strong": {}, "actions": actions})

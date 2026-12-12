@@ -202,9 +202,16 @@ class Curing(unittest.TestCase):
         self.assertTrue(self.patient.has_ailment("FROZEN"))
 
     def test_a_miss_cures_nothing(self):
+        # A cure on a teammate is a heal, which never misses, so this is a cure aimed at an enemy.
+        battle = self.scene(d20=-20)
+        battle._add_ailment(self.other, "BURN", 3)
+        run(battle.use_action(self.healer, [self.other], self.cleanse))
+        self.assertTrue(self.other.has_ailment("BURN"))
+
+    def test_a_cure_on_a_teammate_lands_even_on_a_natural_1(self):
         battle = self.scene(d20=-20)
         run(battle.use_action(self.healer, [self.patient], self.cleanse))
-        self.assertTrue(self.patient.has_ailment("BURN"))
+        self.assertFalse(self.patient.has_ailment("BURN"))
 
     def test_every_stacked_copy_comes_off(self):
         battle = self.scene(d20=15)
@@ -346,6 +353,35 @@ class StartingActionPoints(unittest.TestCase):
         object.__setattr__(a, "action_meter", 90.0)
         strategy([a], [b], first=a)
         self.assertEqual((a.action_points, a.action_meter), (7, 0.0))
+
+
+class GainingActionPoints(unittest.TestCase):
+    """Every turn taken ends with half the character's Technique (rounded down) in AP, and a plain
+    attack's or counter's meter gain is ×5 (Technique × d100/100 × 5; 100 meter = 1 AP)."""
+
+    def test_a_turn_ends_with_half_technique(self):
+        a, b = foe("A", technique=7), make(DemonEnemy, "B", technique=13)
+        battle = strategy([a], [b], first=a)
+        battle.pass_turn(a)
+        self.assertEqual(a.action_points, 7 + 3)
+        battle.pass_turn(b)
+        self.assertEqual((a.action_points, b.action_points), (10, 13 + 6))
+
+    def test_a_turn_skipped_while_down_gives_nothing(self):
+        a, b = foe("A", technique=8), make(DemonEnemy, "B")
+        battle = strategy([a], [b], first=b)
+        battle._combatant_for(a).standing = "knocked_out"
+        battle._gain_turn_end_ap(a)
+        self.assertEqual(a.action_points, 8)
+
+    def test_a_hit_fills_five_times_the_meter(self):
+        use_dice(self, d20=15, d100=100)
+        a, b = foe("A", technique=10, attack_limit=2), make(DemonEnemy, "B", health=500)
+        battle = strategy([a], [b], first=a)
+        run(battle.attack(a, b, a.known_forms[0]))
+        self.assertEqual((a.action_points, a.action_meter), (10, 50.0))
+        run(battle.attack(a, b, a.known_forms[0]))   # 100 meter: +1 AP, then the turn ends: +5
+        self.assertEqual((a.action_points, a.action_meter), (10 + 1 + 5, 0.0))
 
 
 class Refusals(unittest.TestCase):

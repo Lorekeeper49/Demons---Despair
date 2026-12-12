@@ -70,7 +70,7 @@ class PartyBonus(unittest.TestCase):
         self.assertEqual(run(prompt_roll(20, 0, make(DemonCharacter, "Hero"))), [6])
 
     def test_it_reaches_every_d20_in_battle(self):
-        hero = make(DemonCharacter, "Hero", known_forms=[slash(bonus=1)])  # Strength 14: no stat bonus
+        hero = make(DemonCharacter, "Hero", known_forms=[slash(bonus=1)], strength=60)  # Strength adds nothing
         orc = make(DemonEnemy, "Orc", health=500)
         battle = Battle(battle_module.BattleType.STRATEGY, [hero], [orc])
         run(battle.start())  # initiative: both roll a d20
@@ -80,7 +80,7 @@ class PartyBonus(unittest.TestCase):
         battle._begin_turn(battle.current)
         self.asked.calls.clear()
         run(battle.attack(hero, orc, hero.known_forms[0]))
-        self.assertEqual(self.asked.calls[0][:2], (20, hero.get_stat_bonus("strength") + 1 + 3))
+        self.assertEqual(self.asked.calls[0][:2], (20, 1 + 3))  # the form's bonus + the party's
 
     def test_it_is_saved_and_checked(self):
         party.set_party_d20_bonus(5)

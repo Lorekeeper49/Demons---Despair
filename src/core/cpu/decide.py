@@ -384,7 +384,7 @@ class Mind:
     def _raw_odds(self, target, form_bonus: int = 0) -> float:
         """How likely a hit on `target` is to connect, as far as this CPU can tell."""
         evasion = self.view.stat(target, "dexterity")
-        bonus = self.me.get_stat_bonus("strength") + form_bonus + d20_bonus_for(self.battle._roller(self.me))
+        bonus = form_bonus + d20_bonus_for(self.battle._roller(self.me))  # the form's or Action's bonus alone
         return hit_odds(bonus, 0 if target.guarding else evasion)
 
     def _element_bonus(self, target, element: str | None, *, explore: float = _EXPLORE_WEIGHT) -> float:
@@ -513,16 +513,14 @@ class Mind:
                    for name in self.view.inflicts(target) if name in AILMENT_RULES)
 
     def _heal_value(self, target, multiplier: float) -> float:
-        """Healing a teammate, from level 4. Worth more the more hurt they are."""
+        """Healing a teammate, from level 4. Worth more the more hurt they are. A heal never misses."""
         if not self.knows("teamwork"):
             return 0.0
         missing = target.max_health - target.health
         amount = min(multiplier * self.me.battle_stat("support") * _AVERAGE_D100, missing)
         hurt = missing / max(target.max_health, 1)
         # Once it thinks in terms of who's about to drop, saving someone counts for more.
-        value = amount / self.hit * (1 + (2 if self.knows("health") else 1) * hurt)
-        # A heal has to beat their evasion too, which it knows from level 7 like it knows the rest.
-        return value * self._odds_to_hit(target) if self.knows("stats") else value
+        return amount / self.hit * (1 + (2 if self.knows("health") else 1) * hurt)
 
     # ── Actions ──────────────────────────────────────────────────────────────────
 
@@ -535,7 +533,7 @@ class Mind:
                 score += self._cure_value(target, action.cure_ailments)
                 continue
             damage = self.expected_damage(target, action.damage_multiplier, element) * action.hits
-            value = damage * self._odds_to_hit(target) / self.hit
+            value = damage * self._odds_to_hit(target, action.bonus) / self.hit
             if value > 0:
                 value = value * self.target_weight(target) + self._kill_bonus(target, damage)
             score += value + self._element_bonus(target, element, explore=_ACTION_EXPLORE_WEIGHT)

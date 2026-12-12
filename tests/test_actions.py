@@ -152,12 +152,12 @@ class UsingElements(unittest.TestCase):
 
     def test_the_first_element_is_free_and_each_other_one_costs_1(self):
         self.use(elements=["FIRE", "ICE", "WIND"])
-        self.assertEqual(self.hero.action_points, 10 - 2 - 2)
+        self.assertEqual(self.hero.action_points, 10 - 2 - 2 + 5)  # + the turn's end: half of 10 Technique
 
     def test_one_element_for_every_hit_costs_nothing_extra(self):
         outcome = self.use(element="WIND")
         self.assertEqual([r.element for r in outcome.results[self.orc]], ["WIND"] * 3)
-        self.assertEqual(self.hero.action_points, 10 - 2)
+        self.assertEqual(self.hero.action_points, 10 - 2 + 5)  # + the turn's end: half of 10 Technique
 
     def test_given_none_it_uses_the_first_one_never_basic(self):
         outcome = self.use()

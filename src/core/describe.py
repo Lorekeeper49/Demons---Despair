@@ -74,6 +74,11 @@ def shapeshift_summary(shape) -> str:
     return "; ".join(bits)
 
 
+def ailments_text(ailments) -> str:
+    """A character's ailments in battle, each with the turns it has left ("POISON (2), PRONE")."""
+    return ", ".join(name if turns is None else f"{name} ({turns})" for name, turns in ailments)
+
+
 def area_text(a: Action) -> str:
     """ "area: 3m around the user" — what an area Action covers (and, with no map, how many it picks)."""
     if a.area == "path":
@@ -87,7 +92,8 @@ def area_text(a: Action) -> str:
 def action_badges(a: Action) -> list[str]:
     return [
         f"{a.hits} hit(s)", f"dmg ×{a.damage_multiplier}", f"heal ×{a.heal_multiplier}",
-        f"{a.cost} AP", f"{a.attacks} attack(s)", *([area_text(a)] if a.area else [f"{a.targets} target(s)"]),
+        f"{a.cost} AP", f"{a.attacks} attack(s)", *([f"{a.bonus:+d} to hit"] if a.bonus else []),
+        *([area_text(a)] if a.area else [f"{a.targets} target(s)"]),
         *([] if a.area in ("user", "path") else [f"range {a.range}"]),
         *([f"elements: {', '.join(a.available_elements)}"] if a.available_elements else ["no element — can't be used"]),
         *([f"needs {a.requires_form}"] if a.requires_form else []),

@@ -41,6 +41,8 @@ targets               How many targets you pick. Every target gets all the      
                       area Action.
 range                 How far it reaches, in tiles (1 = next to you). For an     1
                       area Action around a spot, how far away you can aim.
+bonus                 Added to each hit's d20 to-hit roll. The Action's only       0
+                      to-hit bonus (Strength adds nothing). Can be negative.
 
 damage_multiplier     Damage per hit to an enemy: multiplier x Strength x        1.0
                       d100/100. Negative heals the enemy instead. 0 = none.
@@ -64,7 +66,7 @@ inflict_ailments      Ailments its hits can cause. Each entry is                
                       (30 = 30%).
                       which hits: "ALL", or a list of hit numbers COUNTING
                       FROM 0 ([0] = the first hit, [1] = the second). An
-                      Action's ailments last until cured.
+                      Action's ailments last 3 turns.
 cure_ailments         Ailment names it removes from a target that at least one   none
                       of its hits lands on, e.g. ["BURN", "POISON"].
 

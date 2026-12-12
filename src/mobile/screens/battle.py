@@ -22,7 +22,7 @@ from core.battle_setup import (
     first_elements, hit_messages, refusal_message,
 )
 from core.cpu.levels import level_for
-from core.describe import area_text, shapeshift_summary, traversal_effects
+from core.describe import ailments_text, area_text, shapeshift_summary, traversal_effects
 from core.grid import MAX_ALTITUDE, SPRINT_AP_COST, TAKEOFF_SPEED
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
 from mobile import theme
@@ -267,7 +267,7 @@ class BattleScreen(Page):
         if battle.battle_type is BattleType.TACTICS and battle.altitude_of(c):
             entry.add_widget(Text(f"{battle.altitude_of(c)} m up", color=theme.SKY, size=theme.SMALL))
         if c.ailments:
-            entry.add_widget(Text(", ".join(a[0] for a in c.ailments), color=theme.AMBER, size=theme.SMALL))
+            entry.add_widget(Text(ailments_text(c.ailments), color=theme.AMBER, size=theme.SMALL))
         return entry
 
     # ── Map & movement ───────────────────────────────────────────────────────────

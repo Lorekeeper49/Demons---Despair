@@ -7,16 +7,16 @@
         "z": 5
     },
     "stats": {
-        "health": 2000,
-        "strength": 150,
+        "health": 3000,
+        "strength": 200,
         "defense": 65,
         "speed": 17,
-        "technique": 15,
+        "technique": 18,
         "support": 90
     },
     "ability_scores": {
         "vigor": 10,
-        "dexterity": 10,
+        "dexterity": 12,
         "constitution": 10,
         "intelligence": 10,
         "wisdom": 10,
@@ -76,7 +76,7 @@
         "name": "Tail Strike",
         "description": "Attacks with its long ass tail",
         "range": 5,
-        "bonus": 2,
+        "bonus": 4,
         "damage_multiplier": 2.5,
         "heal_multiplier": 0.5,
         "cost": 2,
@@ -90,6 +90,7 @@
             "cost": 5,
             "attacks": 1,
             "hits": 1,
+            "bonus": 4,
             "targets": 1,
             "range": 7,
             "damage_multiplier": 1.2,
@@ -119,6 +120,7 @@
             "cost": 5,
             "attacks": 1,
             "hits": 1,
+            "bonus": 4,
             "targets": 1,
             "range": 7,
             "damage_multiplier": -0.5,
@@ -129,11 +131,7 @@
             ],
             "inflict_ailments": [],
             "cure_ailments": [
-                [
-                    "POISON",
-                    90,
-                    "ALL"
-                ]
+                "POISON"
             ],
             "self_move": null,
             "target_move": [],
@@ -148,6 +146,7 @@
             "cost": 8,
             "attacks": 3,
             "hits": 1,
+            "bonus": 4,
             "targets": 2,
             "range": 1,
             "damage_multiplier": -1.0,

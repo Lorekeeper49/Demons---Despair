@@ -71,6 +71,7 @@ class Action:
         attacks: int = 1,
         targets: int = 1,
         range: int = 1,
+        bonus: int = 0,             # added to each hit's d20 to-hit roll (the only bonus it gets)
         available_elements: list[str] = None,
         inflict_ailments: list[tuple] = None,
         cure_ailments: list[str] = None,
@@ -91,6 +92,7 @@ class Action:
         self.attacks = attacks  # attacks used; at least 1 (see the property)
         self.targets = targets
         self.range = range
+        self.bonus = bonus
         # The elements its hits can have (one per hit, chosen when it's used; the first is free and
         # every other different one adds 1 AP — see extra_cost). Never empty, never BASIC.
         self.available_elements = check_action_elements(available_elements, f"action {name!r}")
@@ -175,6 +177,7 @@ class Action:
         state.setdefault("end_form", None)
         state.setdefault("area", None)
         state.setdefault("radius", None)
+        state.setdefault("bonus", 0)  # saves from before Actions had a to-hit bonus
         self.__dict__.update(state)
 
     def __iter__(self):
@@ -209,6 +212,9 @@ def check_action_details(action: Action, what: str = None) -> None:
             raise ValueError(f'{what}: {name}\'s hits must be "ALL" or hit numbers from 0 to {action.hits - 1}, '
                              f"not {hits!r}")
     for name in action.cure_ailments:
+        if not isinstance(name, str):
+            raise ValueError(f'{what}: cure_ailments is a list of ailment names, like ["POISON"], '
+                             f"not {name!r} (a cure always works when a hit lands: there's no chance)")
         if name not in AILMENT_RULES:
             raise ValueError(f"{what}: {name!r} isn't an ailment it could cure")
     for label, move in (("self_move", action.self_move), ("target_move", action.target_move)):
@@ -222,6 +228,8 @@ def check_action_details(action: Action, what: str = None) -> None:
         value = getattr(action, label)
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise ValueError(f"{what}: {label} must be a whole number of 1 or more, not {value!r}")
+    if isinstance(action.bonus, bool) or not isinstance(action.bonus, int):
+        raise ValueError(f"{what}: bonus (to hit) must be a whole number, not {action.bonus!r}")
     for label in ("damage_multiplier", "heal_multiplier"):
         value = getattr(action, label)
         if isinstance(value, bool) or not isinstance(value, (int, float)):

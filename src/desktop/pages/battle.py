@@ -40,7 +40,7 @@ from core.battle_setup import (
     action_messages, display_name, first_elements, hit_messages, new_battle, painted_grid, placement_message,
     places_themselves, refusal_message, starting_spots,
 )
-from core.describe import area_text
+from core.describe import ailments_text, area_text
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
 from desktop.species_ui import shapeshift_summary, traversal_effects
 from core.store import characters, load_characters
@@ -709,7 +709,7 @@ def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
         if battle.battle_type is BattleType.TACTICS and battle.altitude_of(c):
             ui.label(f"{battle.altitude_of(c)} m up").style("color: #66aadd; font-size: 10px;")
         if c.ailments:
-            ui.label(", ".join(a[0] for a in c.ailments)).style("color: #cc8844; font-size: 10px;")
+            ui.label(ailments_text(c.ailments)).style("color: #cc8844; font-size: 10px;")
 
 
 def _grid_panel(battle: Battle, refresh_screen, *, can_move: bool) -> None:
