@@ -150,7 +150,14 @@ def placement_message(reason: str) -> str:
 # ── Messages ─────────────────────────────────────────────────────────────────────
 # Each is (text, kind): kind is "negative", "positive", "info" or "warning", for the toast's colour.
 
+_REFUSAL_TEXT = {
+    "fell": "The ground on the way there finished them off.",
+}
+
+
 def refusal_message(reason: str) -> tuple[str, str]:
+    if reason in _REFUSAL_TEXT:
+        return _REFUSAL_TEXT[reason], "negative"
     return f"Can't do that ({reason.replace('_', ' ')}).", "negative"
 
 

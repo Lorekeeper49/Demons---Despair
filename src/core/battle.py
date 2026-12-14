@@ -103,6 +103,9 @@ class Combatant:
     # map, can't be targeted); "dead" (off the map for good). See Battle._fall / BATTLE_RULES.md.
     standing: str = "up"
     death_gauge: float | None = None  # a knocked-out party member's other health; set at its first knockout
+    # Free repositioning (Battle.reposition): (position, facing) where this turn's uncommitted move
+    # started, or None. Nothing's spent until it's committed (_commit_move) by acting or the turn ending.
+    move_anchor: tuple | None = None
 
 
 @dataclass
@@ -205,6 +208,11 @@ class Battle:
         self.turn_index: int = 0
         self.round: int = 0
         self.log: list[str] = []
+        # What just happened to whom, for a screen to show over the map: dicts with "who" (the
+        # character), "kind" ("damage"/"heal"/"ailment"/"miss") and "amount"/"label". A screen takes
+        # them as it draws (clearing the list); only the last MAX_EVENTS are kept.
+        self.events: list[dict] = []
+        self._event_label: str | None = None
         self.knowledge = BattleKnowledge()  # what the CPUs have seen so far — see core/cpu/knowledge.py
         self.turns_taken: int = 0           # goes up every time a turn ends
         self._started = False
@@ -348,6 +356,7 @@ class Battle:
         # cadence is checked against every living combatant right here, once per call to
         # next_turn() — not repeated for every stunned combatant skipped below, since a
         # stunned skip doesn't really "take" a turn to end in the first place.
+        self._commit_move(self.current.character, advance_on_death=False)  # where they stand now counts
         self._settle_affinities(self.current.character)
         self._gain_turn_end_ap(self.current.character)
         self._apply_overtime(self.current.character)
@@ -402,6 +411,7 @@ class Battle:
         object.__setattr__(character, "attacks_remaining", character.attack_limit)
         object.__setattr__(character, "guarding", False)
         combatant.movement_used = 0
+        combatant.move_anchor = None
         combatant.cpu_steps = 0
         combatant.cpu_moves = 0
         combatant.used_item_this_turn = False
@@ -585,6 +595,8 @@ class Battle:
             return ActionOutcome(False, reason="unknown_form")
         if name == user.traversal_form:
             return ActionOutcome(False, reason="already_in_that_form")
+        if not self._commit_move(user):
+            return ActionOutcome(False, reason="fell")
         form = next((f for f in user.traversal_forms if f.name == name), None)
         if self._would_fall(user, form.movement if form else WALK) and self._landing_spot(user) is None:
             return ActionOutcome(False, reason="no_room")  # it would fall with nowhere to land
@@ -703,6 +715,8 @@ class Battle:
         refusal = self.shapeshift_refusal(user, name)
         if refusal:
             return ActionOutcome(False, reason=refusal)
+        if not self._commit_move(user):
+            return ActionOutcome(False, reason="fell")
         combatant = self._combatant_for(user)
         key = canonical_shapeshift(name) if name is not None else None
         if self.battle_type is BattleType.TACTICS:
@@ -786,6 +800,8 @@ class Battle:
         refusal = self.altitude_refusal(character, altitude)
         if refusal:
             return ActionOutcome(False, reason=refusal)
+        if not self._commit_move(character):
+            return ActionOutcome(False, reason="fell")
         combatant = self._combatant_for(character)
         was = combatant.altitude
         combatant.movement_used += abs(altitude - was)
@@ -831,9 +847,18 @@ class Battle:
     def _ailment_rule(name: str) -> AilmentRule:
         return AILMENT_RULES.get(name, _NO_RULE)
 
+    MAX_EVENTS = 100
+
+    def _note_event(self, character: DemonCharacter, kind: str, *, amount: float | None = None,
+                    label: str | None = None) -> None:
+        """Record something for the screen to show over `character` (see self.events)."""
+        self.events.append({"who": character, "kind": kind, "amount": amount, "label": label})
+        del self.events[:-self.MAX_EVENTS]
+
     def _add_ailment(self, character: DemonCharacter, name: str, turns: int | None, *, source: DemonCharacter | None = None) -> None:
         """Ailments don't stack: getting one you already have restarts it at `turns` instead (never
         shortening it, and one with no end stays endless) — BATTLE_RULES.md's "Ailments"."""
+        self._note_event(character, "ailment", label=name)
         existing = [t for n, t in character.ailments if n == name]
         if existing:
             old = existing[0]
@@ -1164,6 +1189,8 @@ class Battle:
         return None
 
     def move(self, character: DemonCharacter, position: Position) -> ActionOutcome:
+        if not self._commit_move(character):  # (a person's free repositioning, before a real move)
+            return ActionOutcome(False, reason="fell")
         refusal = self.move_refusal(character, position)
         if refusal:
             return ActionOutcome(False, reason=refusal)
@@ -1190,6 +1217,97 @@ class Battle:
         if character.health <= 0:
             self.next_turn()  # the ground finished them off
         return ActionOutcome(True)
+
+    # ── Free repositioning (the desktop's movement ring) ────────────────────────────
+    # A person can move anywhere their movement reaches from where this turn's move started, as often
+    # as they like: nothing's spent and the ground does nothing until the move counts — when they
+    # attack, use an Action, change altitude or form, or the turn ends (_commit_move). Then the path
+    # from the start to where they stand is walked for real (its cost spent, Dangerous tiles hurting)
+    # and the next ring starts from there. move() is the one-step version the CPU uses.
+
+    def move_start(self, character: DemonCharacter) -> Position | None:
+        """Where `character`'s uncommitted move started (None if nothing's pending)."""
+        anchor = self._combatant_for(character).move_anchor
+        return anchor[0] if anchor else None
+
+    def reposition_routes(self, character: DemonCharacter) -> dict[Position, Route]:
+        """Every spot reposition() could take `character` to right now: routes from where its move
+        started, within what it has left to spend (the start itself isn't in it)."""
+        combatant = self._combatant_for(character)
+        if combatant.position is None or self.battle_type is not BattleType.TACTICS:
+            return {}
+        start, start_facing = combatant.move_anchor or (combatant.position, combatant.facing)
+        now = combatant.position, combatant.facing
+        combatant.position, combatant.facing = start, start_facing  # routes measure the body from there
+        try:
+            routes = self.routes(start, character)
+        finally:
+            combatant.position, combatant.facing = now
+        remaining = self.movement_remaining(character)
+        return {tile: route for tile, route in routes.items() if route.cost <= remaining}
+
+    def reposition_refusal(self, character: DemonCharacter, position: Position) -> str | None:
+        """Why reposition() would refuse this right now (None = it wouldn't)."""
+        if self.battle_type is not BattleType.TACTICS:
+            return "not_a_tactics_battle"
+        if character is not self.current.character:
+            return "not_your_turn"
+        if self._blocks(character, "move"):
+            return "locked"
+        if position == self.move_start(character):
+            return None  # back where the move started
+        if position not in self.reposition_routes(character):
+            refusal = self._body_refusal(character, position)
+            return refusal or "too_far"
+        return None
+
+    def reposition(self, character: DemonCharacter, position: Position) -> ActionOutcome:
+        """Put `character` on `position` without spending anything yet (see the section comment);
+        it turns to face the way it went, if its body fits that way. Back on the start = no move."""
+        refusal = self.reposition_refusal(character, position)
+        if refusal:
+            return ActionOutcome(False, reason=refusal)
+        combatant = self._combatant_for(character)
+        start, start_facing = combatant.move_anchor or (combatant.position, combatant.facing)
+        if position == start:
+            combatant.position, combatant.facing, combatant.move_anchor = start, start_facing, None
+            return ActionOutcome(True)
+        combatant.move_anchor = (start, start_facing)
+        combatant.position = position
+        facing = self._facing_from_delta(start, position)
+        fits = self._body_refusal(character, position, facing=facing) is None
+        combatant.facing = facing if fits else start_facing
+        return ActionOutcome(True)
+
+    def _commit_move(self, character: DemonCharacter, *, advance_on_death: bool = True) -> bool:
+        """Make `character`'s pending move count: spend the path's cost from where it started and walk
+        it for real (Dangerous tiles hurt). Returns whether it's still up afterwards; one the ground
+        finished off ends its turn (unless `advance_on_death` is False — next_turn is already doing it)."""
+        combatant = self._combatant_for(character)
+        if combatant.move_anchor is None:
+            return True
+        end, end_facing = combatant.position, combatant.facing
+        start, start_facing = combatant.move_anchor
+        combatant.move_anchor = None
+        combatant.position, combatant.facing = start, start_facing
+        route = self.routes(start, character).get(end)
+        if route is None:  # (nothing on its own turn should make that happen: stay put, free)
+            combatant.position, combatant.facing = end, end_facing
+            return True
+        combatant.movement_used += route.cost
+        self.log.append(f"{self._name(character)} moves to {end}.")
+        for tile in route.path:
+            previous, combatant.position = combatant.position, tile
+            self._enter_tile(character, previous)
+            if character.health <= 0:
+                break
+        if combatant.position is not None:
+            combatant.facing = end_facing
+        if character.health <= 0:
+            if advance_on_death and character is self.current.character:
+                self.next_turn()
+            return False
+        return True
 
     def movement_remaining(self, character: DemonCharacter) -> float:
         """How much further this character could move right now this turn: its speed (traversal
@@ -1304,6 +1422,8 @@ class Battle:
         refusal = self.attack_refusal(user, target, form, element)
         if refusal:
             return HitResult(False, reason=refusal)
+        if not self._commit_move(user):
+            return HitResult(False, reason="fell")  # the ground on the way finished them off
 
         self.knowledge.saw_form(user, form)
         object.__setattr__(user, "attacks_remaining", user.attacks_remaining - form.cost)
@@ -1503,6 +1623,8 @@ class Battle:
         refusal = self.action_refusal(user, targets, action, element, elements=elements, center=center)
         if refusal:
             return MultiHitOutcome(False, reason=refusal)
+        if not self._commit_move(user):
+            return MultiHitOutcome(False, reason="fell")
         if action.area and self.battle_type is BattleType.TACTICS:
             targets = self.area_targets(user, action, center)
             where = ("around them" if action.area == "user" else "as they rush" if action.area == "path"
@@ -1623,6 +1745,7 @@ class Battle:
             self.knowledge.saw_roll(target)
 
         if not hit:
+            self._note_event(target, "miss")
             self._note_evasion(target, user, d20)
             counter = None
             if allow_counter and self.is_up(target):  # someone knocked out can't hit back
@@ -1683,6 +1806,7 @@ class Battle:
         unmissable = self._unmissable(attacker)
         hit = not natural_one and (critical or unmissable or d20 > effective_evasion)
         if not hit:
+            self._note_event(attacker, "miss")
             self._note_evasion(attacker, defender, d20)
             return HitResult(True, hit=False, element="BASIC")
 
@@ -1717,7 +1841,16 @@ class Battle:
             technical_ailment=technical_ailment, health_delta=delta, reflected_delta=reflected, element="BASIC",
         )
 
-    def _apply_damage(
+    def _apply_damage(self, target: DemonCharacter, *args, **kwargs) -> tuple[float, float]:
+        """_apply_damage_now, with what it does to health labelled with its element on the screen."""
+        element = args[3] if len(args) > 3 else kwargs.get("element")
+        was, self._event_label = self._event_label, element
+        try:
+            return self._apply_damage_now(target, *args, **kwargs)
+        finally:
+            self._event_label = was
+
+    def _apply_damage_now(
         self, target: DemonCharacter, multiplier: float, strength: float, used_d100: int, element: str,
         *, technical: bool = False, reflect_to: DemonCharacter | None = None, ignore_defense: bool = False,
     ) -> tuple[float, float]:
@@ -1968,6 +2101,17 @@ class Battle:
         return self._combatant_for(character).death_gauge
 
     def _change_health(self, character: DemonCharacter, delta: float, *, d100: int = 100) -> float:
+        """_change_health_now, noting what it did for the screen (self.events): the health (or, for
+        someone knocked out, the death gauge) it took or gave, labelled with the element doing it."""
+        combatant = self._combatant_for(character)
+        health, gauge = character.health, combatant.death_gauge
+        result = self._change_health_now(character, delta, d100=d100)
+        change = (character.health - health) + ((combatant.death_gauge or 0) - (gauge or 0) if gauge is not None else 0)
+        if delta and (change or delta < 0):
+            self._note_event(character, "heal" if change > 0 else "damage", amount=change, label=self._event_label)
+        return result
+
+    def _change_health_now(self, character: DemonCharacter, delta: float, *, d100: int = 100) -> float:
         """The one way a hit, a heal or anything else changes health in battle; returns what it did.
         Up: health changes, and dropping to 0 is a fall (_fall). Knocked out: any healing gets it
         back up from 0, and damage comes off its death gauge instead, which never refills this battle;

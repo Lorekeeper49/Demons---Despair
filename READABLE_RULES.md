@@ -72,6 +72,8 @@ On your turn, you can move up to your speed in any direction. You can split this
 
 Your speed resets completely at the start of your next turn.
 
+> **Moving doesn't count until you act.** Every spot your movement can reach is lit on the map, and you can move around inside that area as often as you like, even back to where you started. Nothing is spent until you **attack or use an Action** (or change altitude, switch forms, or end your turn). Then the path from where you started to where you're standing counts: its movement is spent, any Dangerous tiles on it hurt once, and a new area is lit from your new spot with what's left.
+
 ### Terrain
 
 The map can have different kinds of tile, painted when the battle is set up:

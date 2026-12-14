@@ -374,6 +374,16 @@ costs whatever the tile being entered costs, and routes go around void and occup
 routes cost the same, the one over fewer Dangerous tiles wins. A move is refused as `too_far` if the
 route costs more than you have left, and as `no_path` if there's no route at all.
 
+**Free repositioning (how a person moves).** The desktop battle screen moves a person's character
+with `Battle.reposition`, not `move`: it can go anywhere `reposition_routes` reaches — routes from
+where this turn's move started (`Combatant.move_anchor`, `Battle.move_start`) within the movement
+left — as often as it likes, back to the start included, and nothing is spent or entered yet. The
+move counts (`_commit_move`) when it attacks, uses an Action, changes altitude, switches traversal
+form or shapeshift, makes a `move`, or the turn ends: the route from the start to where it stands is
+spent and walked for real (Dangerous tiles hurt then, once), and the next area starts from there. A
+commit the ground kills refuses the attack/Action as `fell` and ends the turn. Range is measured from
+where it stands, committed or not. The CPU and the phone still use `move`, which spends at once.
+
 ### Terrain
 
 Tiles are painted on the setup screen. The numbers are placeholders, in one spot in `core/grid.py`:

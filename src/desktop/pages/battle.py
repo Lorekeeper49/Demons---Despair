@@ -6,9 +6,11 @@ Setup screen (no battle in progress): pick battle type, allies, enemies, grid si
 its terrain (TACTICS only), then Start. Attacks-per-turn is no longer a battle-wide setting — it's
 each character's own `attack_limit` (see BATTLE_RULES.md), edited on their character sheet.
 
-In-battle screen: turn/round header, HP + status strip, grid (TACTICS only — click a tile
-to move within the active combatant's remaining speed), Attack / Action / Item / Guard
-panels, battle log. Both modes share this exact UI; only core.battle.Battle's range checks
+In-battle screen: turn/round header, turn order, HP + status strip, map (TACTICS only — the lit
+tiles are where the person whose turn it is can move, for free until they act: see
+Battle.reposition; clicking someone picks them as a target; hovering anyone shows their
+affinities), then Attack / Action / Item / Take control / Guard buttons, each opening its own
+panel, and the battle log. Damage, heals, ailments and misses float over whoever they happen to. Both modes share this exact UI; only core.battle.Battle's range checks
 differ between them. Dice rolls pop a prompt_roll() dialog (see core/models.py) on top of
 whichever of these panels triggered them — except for a CPU-controlled combatant's own rolls
 (CPUEnemy/CPUAlly), which prompt_roll resolves straight off the RNG instead. Whenever the
@@ -24,12 +26,14 @@ character put on the other side than its own fights there as that side's equival
 core/characters/battle_copy.py), and the same character may be on both teams.
 """
 import asyncio
+import json
 from pathlib import Path
 
 from nicegui import context, ui
 
 import desktop.state as state
 from core.battle import Battle, BattleType
+from core.constants import ALL_ELEMENTS
 from core.cpu.levels import level_for
 from core.attack_forms import FLY
 from core.grid import (
@@ -40,7 +44,7 @@ from core.battle_setup import (
     action_messages, display_name, first_elements, hit_messages, new_battle, painted_grid, placement_message,
     places_themselves, refusal_message, starting_spots,
 )
-from core.describe import ailments_text, area_text
+from core.describe import action_hit_badges, ailments_text, area_text, attacks_text, form_hit_badges
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
 from desktop.species_ui import shapeshift_summary, traversal_effects
 from core.store import characters, load_characters
@@ -53,6 +57,7 @@ _TERRAIN_COLORS, _TERRAIN_LABELS = TERRAIN_COLORS, TERRAIN_LABELS
 _MIN_GRID_SIZE, _MAX_GRID_SIZE = MIN_GRID_SIZE, MAX_GRID_SIZE
 _SELECT_STYLE = "background: #1e1e1e; color: white; min-width: 130px;"
 _NO_ELEMENT = "— BASIC —"
+_CHOSEN = " box-shadow: 0 0 0 2px #111, 0 0 0 4px #ffd54a;"  # the picked mode/form button
 
 _FACING_ARROWS = FACING_ARROWS
 _FACING_OFFSET = {
@@ -600,6 +605,7 @@ def _battle_screen(refresh_screen) -> None:
             "End Battle", on_click=lambda: _end_battle(refresh_screen)
         ).classes("dnd-btn").style("padding: 8px 24px; margin-top: 4px;")
         _log_panel(battle)
+        _show_events(battle)
         return
 
     current = battle.current.character
@@ -651,23 +657,16 @@ def _battle_screen(refresh_screen) -> None:
             _combatant_chip(battle, combatant, is_current=combatant.character is current)
 
     if battle.battle_type is BattleType.TACTICS:
-        _grid_panel(battle, refresh_screen, can_move=not cpu_acting)
+        _grid_panel(battle, refresh_screen, interactive=not cpu_acting)
 
     if cpu_acting:
         _log_panel(battle)  # the player's controls come back when it's a person's turn
+        _show_events(battle)
         return
 
     # Anyone still in the fight, knocked-out party members included (to heal them up, or finish them).
     others = [c.character for c in battle.combatants if c.character is not current and battle.in_fight(c.character)]
-    if not others:
-        ui.label("No valid targets remain.").style("color: #555; font-style: italic; font-size: 12px;")
-    else:
-        if current.attack_forms:
-            _attack_panel(battle, current, others, refresh_screen)
-        if current.actions:
-            _action_panel(battle, current, others, refresh_screen)
-        if current.locker:
-            _item_panel(battle, current, others, refresh_screen)
+    _turn_controls(battle, current, others, refresh_screen)
     if current.traversal_forms:
         _traversal_panel(battle, current, refresh_screen)
     if current.species_data and current.species_data.collects_shapeshifts and current.shapeshift_forms:
@@ -676,9 +675,9 @@ def _battle_screen(refresh_screen) -> None:
         _control_panel(battle, current, refresh_screen)
     if battle.battle_type is BattleType.TACTICS:
         _movement_panel(battle, current, refresh_screen)
-    _guard_button(battle, current, refresh_screen)
 
     _log_panel(battle)
+    _show_events(battle)
 
 
 def _turn_order_row(battle: Battle) -> None:
@@ -714,7 +713,7 @@ def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
     standing = battle.standing_of(c)
     status = {"knocked_out": "  (knocked out)", "out": "  (out)", "dead": "  (dead)"}.get(standing, "")
     border = "#cc2222" if is_current else "#333"
-    with ui.element("div").classes("dnd-card").style(
+    with ui.element("div").classes("dnd-card").props(f'data-cid="{id(c)}"').style(
         f"padding: 6px 10px; border-color: {border}; opacity: {1.0 if alive else 0.6 if standing == 'knocked_out' else 0.35};"
         " min-width: 140px;"
     ):
@@ -751,113 +750,135 @@ def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
             ui.label(ailments_text(c.ailments)).style("color: #cc8844; font-size: 10px;")
 
 
-def _grid_panel(battle: Battle, refresh_screen, *, can_move: bool) -> None:
+def _grid_panel(battle: Battle, refresh_screen, *, interactive: bool) -> None:
+    """The map. On a person's turn it's also how they move and pick targets: the lit tiles are where
+    their movement reaches (from where this turn's move started — nothing's spent until they act),
+    clicking someone picks them as the target of the Attack/Action being set up, and an area Action
+    being aimed takes its centre from the next click. Hovering anyone shows their affinities."""
     grid = battle.grid
-    mode = {"moving": False}
+    current = battle.current.character
+    pick = _turn_pick(current) if interactive else None
+    aiming = pick is not None and pick["aiming"] and pick["action"] is not None
+    ring = set(battle.reposition_routes(current)) if interactive and not aiming else set()
+    start = battle.move_start(current) if interactive else None
+    targets = set(map(id, _picked_targets(battle, pick))) if pick else set()
 
-    @ui.refreshable
-    def grid_ui() -> None:
-        current = battle.current.character
-        with ui.row().classes("items-center").style("gap: 8px; margin: 4px 0 6px;"):
-            ui.label("GRID").style("color: #555; font-size: 10px; font-weight: bold;")
-            if can_move:
-                ui.button(
-                    "Cancel move" if mode["moving"] else "Move",
-                    on_click=lambda: (mode.__setitem__("moving", not mode["moving"]), grid_ui.refresh()),
-                ).classes("dnd-btn" if mode["moving"] else "dnd-btn-ghost").style(
-                    "font-size: 12px; padding: 4px 12px;"
-                )
-            ui.label(f"{battle.movement_remaining(current):.1f}m left this turn").style(
-                "color: #888; font-size: 11px;"
-            )
+    with ui.row().classes("items-center").style("gap: 8px; margin: 4px 0 6px; flex-wrap: wrap;"):
+        ui.label("MAP").style("color: #555; font-size: 10px; font-weight: bold;")
+        if interactive:
+            left = battle.movement_remaining(current)
+            if aiming:
+                text = f"Click a tile to aim {pick['action'].name} (up to {pick['action'].range} away)."
+            elif start is not None:
+                text = (f"Moved, not counted yet: it counts when you attack, use an Action or end your turn. "
+                        f"Click the dashed tile to go back. ({left:.0f}m of movement)")
+            elif ring:
+                text = f"Click a lit tile to move ({left:.0f}m of movement). It counts when you act."
+            else:
+                text = "No movement left this turn." if not left else "Nowhere to move."
+            ui.label(text).style(f"color: {'#ddaa44' if aiming or start else '#888'}; font-size: 11px;")
 
-        aimed = _area_preview(battle)
-        pick = state.action_pick
-        if pick is not None and pick["aiming"]:
-            ui.label(f"Click a tile to aim {pick['action'].name} (up to {pick['action'].range} away).").style(
-                "color: #ddaa44; font-size: 11px; margin-bottom: 4px;")
-
-        occupants_at: dict = {}  # top-left tile -> everyone whose body starts there, lowest first
-        for c in sorted((c for c in battle.combatants if c.position is not None), key=lambda c: c.altitude):
-            occupants_at.setdefault(c.position, []).append(c)
-        tile = _tile_px(battle)
-        with ui.element("div").style(
-            f"display: grid; grid-template-columns: repeat({grid.cols}, {tile}px);"
-            f"grid-template-rows: repeat({grid.rows}, {tile}px); gap: 2px; width: fit-content;"
-        ):
-            for r in range(grid.rows):
-                for col in range(grid.cols):
-                    _grid_cell(battle, (r, col), occupants_at.get((r, col), []), mode, grid_ui, refresh_screen,
-                               in_area=(r, col) in aimed)
-
-    grid_ui()
+    aimed = _area_preview(battle)
+    covering: dict = {}  # tile -> everyone whose body covers it
+    for c in battle.combatants:
+        if c.position is not None:
+            for tile in battle.tiles_of(c.character):
+                covering.setdefault(tile, []).append(c.character)
+    occupants_at: dict = {}  # top-left tile -> everyone whose body starts there, lowest first
+    for c in sorted((c for c in battle.combatants if c.position is not None), key=lambda c: c.altitude):
+        occupants_at.setdefault(c.position, []).append(c)
+    tile = _tile_px(battle)
+    with ui.element("div").style(
+        f"display: grid; grid-template-columns: repeat({grid.cols}, {tile}px);"
+        f"grid-template-rows: repeat({grid.rows}, {tile}px); gap: 2px; width: fit-content;"
+    ):
+        for r in range(grid.rows):
+            for col in range(grid.cols):
+                position = (r, col)
+                _grid_cell(battle, position, occupants_at.get(position, []), covering.get(position, []),
+                           refresh_screen, interactive=interactive, in_area=position in aimed,
+                           in_ring=position in ring, is_start=position == start, targets=targets)
 
 
 def _area_preview(battle: Battle) -> set:
-    """The tiles the Action panel's area Action would cover, to outline on the map (none if the picked
-    Action isn't an area one, or isn't aimed yet)."""
-    pick = state.action_pick
+    """The tiles the Action being set up would cover, to outline on the map (none if it isn't an area
+    one, or isn't aimed yet)."""
     current = battle.current.character
-    if pick is None or pick["user"] is not current or not pick["action"].area:
+    pick = state.turn_pick
+    if pick is None or pick["user"] is not current or pick["mode"] != "action":
         return set()
-    return battle.area_tiles(current, pick["action"], pick["center"])
+    action = pick["action"]
+    if action is None or not action.area:
+        return set()
+    return battle.area_tiles(current, action, pick["center"])
 
 
-def _grid_cell(battle: Battle, position, occupants: list, mode: dict, grid_ui, refresh_screen, *,
-               in_area: bool = False) -> None:
+def _grid_cell(battle: Battle, position, occupants: list, covering: list, refresh_screen, *,
+               interactive: bool, in_area: bool, in_ring: bool, is_start: bool, targets: set) -> None:
     r, col = position
     terrain = battle.grid.get(r, col)
     bg = _TERRAIN_COLORS.get(terrain, "#1a1a1a")
+    current = battle.current.character
 
     def on_click() -> None:
-        pick = state.action_pick
-        if pick is not None and pick["aiming"]:
+        if not interactive:
+            return
+        pick = _turn_pick(current)
+        if pick["aiming"] and pick["action"] is not None:
             pick.update(center=position, aiming=False)
             refresh_screen()
             return
-        if not mode["moving"]:
+        someone = next((c for c in reversed(covering) if c is not current and battle.in_fight(c)), None)
+        if someone is not None:
+            _toggle_target(battle, pick, someone)
+            refresh_screen()
             return
-        outcome = battle.move(battle.current.character, position)
-        if not outcome.success:
-            ui.notify(f"Can't move there ({outcome.reason.replace('_', ' ')}).", type="negative")
-            return
-        mode["moving"] = False
-        grid_ui.refresh()
-        refresh_screen()
+        if in_ring or is_start:
+            outcome = battle.reposition(current, position)
+            if not outcome.success:
+                ui.notify(*refusal_message(outcome.reason))
+            refresh_screen()
 
-    border = "2px solid #ddaa44" if in_area else "1px solid #222"
+    border = "2px solid #ddaa44" if in_area else "2px dashed #66aadd" if is_start else "1px solid #222"
+    lit = "box-shadow: inset 0 0 0 40px rgba(70, 140, 220, 0.28);" if in_ring else ""
     tile = _tile_px(battle)
     with ui.element("div").style(
         f"width: {tile}px; height: {tile}px; background: {bg}; border: {border}; box-sizing: border-box;"
-        "display: flex; align-items: center; justify-content: center; cursor: pointer;"
+        f"display: flex; align-items: center; justify-content: center; cursor: pointer; {lit}"
         "border-radius: 3px; position: relative;"
     ).on("click", on_click) as cell:
-        if terrain != SquareType.DEFAULT:
+        if covering:
+            with cell, ui.tooltip().style("background: #111; border: 1px solid #333; padding: 6px 8px;"):
+                for character in covering:
+                    _hover_card(battle, character)
+        elif terrain != SquareType.DEFAULT:
             cell.tooltip(_TERRAIN_LABELS[terrain])
         for occupant in occupants:
-            _token(battle, occupant)
+            _token(battle, occupant, targeted=id(occupant.character) in targets)
 
 
-def _token(battle: Battle, occupant) -> None:
+def _token(battle: Battle, occupant, *, targeted: bool = False) -> None:
     """One body, laid over every tile it covers (34px tiles, 2px gaps) and letting clicks through to
-    the tiles underneath. A flyer is drawn over anyone under it, nudged aside, with its height."""
+    the tiles underneath. A flyer is drawn over anyone under it, nudged aside, with its height. Picked
+    targets get a gold ring. `data-cid` is what the hit pop-ups find it by (_show_events)."""
     character = occupant.character
     body = battle.body_of(character)
     is_current = battle.started and character is battle.current.character
     token_color = "#3c9d3c" if character.ally else "#cc2222"
     if battle.is_knocked_out(character):
         token_color = "#2a4a2a"  # knocked out: still there, still targetable
-    ring = "2px solid white" if is_current else "1px solid #000"
+    ring = "3px solid #ffd54a" if targeted else "2px solid white" if is_current else "1px solid #000"
     if body.altitude:
         ring = ring.replace("solid", "dashed")
+    glow = "box-shadow: 0 0 8px #ffd54a;" if targeted else ""
     tile = _tile_px(battle)
     width, height = body.cols * tile + (body.cols - 1) * 2 - 10, body.rows * tile + (body.rows - 1) * 2 - 10
     round_ = "50%" if (body.rows, body.cols) == (1, 1) else "12px"
     nudge = 6 if body.altitude else 0
-    with ui.element("div").style(
+    with ui.element("div").classes("dnd-token").props(f'data-cid="{id(character)}"').style(
         f"position: absolute; top: {5 - nudge}px; left: {5 + nudge}px; width: {width}px; height: {height}px;"
         f"z-index: {1 + body.altitude}; border-radius: {round_}; background: {token_color}{'cc' if body.altitude else ''};"
-        f"border: {ring}; pointer-events: none; display: flex; align-items: center; justify-content: center;"
+        f"border: {ring}; {glow} pointer-events: none; display: flex; align-items: center; justify-content: center;"
     ):
         ui.label(_char_name(character)[:1].upper()).style(
             f"color: white; font-size: {12 + 3 * (min(body.rows, body.cols) - 1)}px; font-weight: bold;"
@@ -870,72 +891,281 @@ def _token(battle: Battle, occupant) -> None:
     ui.label(_FACING_ARROWS[occupant.facing]).style(
         f"position: absolute; font-size: 9px; color: #ccc; pointer-events: none; z-index: {2 + body.altitude};"
         f"{_FACING_OFFSET[occupant.facing]}"
-    ).tooltip(f"Facing {occupant.facing}")
+    )
 
 
-# ── Attack / Action / Item / Guard panels ───────────────────────────────────────────
+# ── Affinities, target cards, hit pop-ups ───────────────────────────────────────
 
-def _element_options(available: list[str]) -> dict:
-    return {_NO_ELEMENT: _NO_ELEMENT, **{e: e for e in available}}
+_AFFINITY_COLORS = {"weak": "#ff6666", "resist": "#66aadd", "immune": "#aaaaaa", "absorb": "#66dd88",
+                    "reflect": "#cc88ee", "normal": "#888888", "?": "#666666"}
 
 
-def _attack_panel(battle: Battle, current, others: list, refresh_screen) -> None:
-    picked = {"form": current.attack_forms[0], "target": others[0], "element": _NO_ELEMENT}
+def _affinities(battle: Battle, character) -> list[tuple[str, str]]:
+    """(element, affinity) for every element: the party's in full, an opponent's only for the elements
+    it's been hit with this battle ("?" for the rest) — finding a foe's weakness is part of the fight."""
+    if character.ally:
+        return [(e, "normal" if e == "BASIC" and character.affinity_to(e) == "weak" else character.affinity_to(e))
+                for e in ALL_ELEMENTS]
+    return list(battle.element_report(character).items())
 
-    ui.label("ATTACK").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
-    with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
-        # Each option says how many of the turn's attacks it uses (a form's cost): a Maul's 3 can be a
-        # whole turn's worth.
-        ui.select(
-            {f: f.name + (f" ({f.element})" if f.element else "") + f" · {_attacks_text(f.cost)}"
-             for f in current.attack_forms},
-            value=picked["form"],
-            on_change=lambda e: (picked.__setitem__("form", e.value), attack_cost_note.refresh()),
-        ).style(_SELECT_STYLE).props("dense outlined")
-        ui.select(
-            {c: _char_name(c) for c in others}, value=picked["target"],
-            on_change=lambda e: picked.__setitem__("target", e.value),
-        ).style(_SELECT_STYLE).props("dense outlined")
-        # A form with an element of its own (a Dragonborn's) is never imbued, so only offer imbuing
-        # when there's a form it would apply to.
-        if current.known_elements and any(f.element is None for f in current.attack_forms):
-            ui.select(
-                _element_options(current.known_elements), value=picked["element"],
-                on_change=lambda e: picked.__setitem__("element", e.value),
-            ).style(_SELECT_STYLE).props("dense outlined").tooltip(
-                "Costs 3 AP to imbue. Ignored for a form that has an element of its own."
+
+def _affinity_chips(battle: Battle, character) -> None:
+    with ui.row().style("gap: 3px; flex-wrap: wrap; max-width: 340px;"):
+        for element, affinity in _affinities(battle, character):
+            color = _AFFINITY_COLORS.get(affinity, "#888")
+            ui.label(f"{element.title()} {affinity}").style(
+                f"color: {color}; border: 1px solid {color}66; border-radius: 4px; padding: 0 4px;"
+                "font-size: 10px; white-space: nowrap;"
             )
-        ui.button(
-            "Attack", on_click=lambda: _do_attack(battle, current, picked, refresh_screen)
-        ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
 
-    @ui.refreshable
-    def attack_cost_note() -> None:
-        form = picked["form"]
-        with ui.row().style("gap: 10px; flex-wrap: wrap;"):
-            for badge in _form_badges(battle, form):
-                ui.label(badge).style("color: #aaa; font-size: 11px;")
-        ui.label(_attack_cost_note(current, form.cost)).style(
-            f"color: {'#ddaa44' if form.cost >= current.attacks_remaining else '#666'}; font-size: 11px;")
 
-    attack_cost_note()
+def _hover_card(battle: Battle, character) -> None:
+    """What hovering someone on the map shows."""
+    ui.label(_char_name(character)).style(
+        f"color: {'#77dd77' if character.ally else '#ff8888'}; font-size: 12px; font-weight: bold;")
+    ui.label(f"{max(0, character.health):.0f}/{character.max_health} HP"
+             + (f" · {ailments_text(character.ailments)}" if character.ailments else "")).style(
+        "color: #aaa; font-size: 11px;")
+    _affinity_chips(battle, character)
+
+
+def _target_card(battle: Battle, current, target, reach: float | None) -> None:
+    """A picked target: health, ailments, distance (and whether `reach` gets there), affinities."""
+    with ui.element("div").classes("dnd-card").style("padding: 6px 10px; border-color: #ffd54a66; min-width: 220px;"):
+        with ui.row().classes("items-center").style("gap: 8px;"):
+            ui.label(_char_name(target)).style(
+                f"color: {'#77dd77' if target.ally else '#ff8888'}; font-size: 13px; font-weight: bold;")
+            if target.guarding:
+                ui.icon("shield").style("color: #4488cc; font-size: 14px;").tooltip("Guarding")
+            if battle.battle_type is BattleType.TACTICS and reach is not None:
+                distance = battle.distance(current, target)
+                if distance is not None:
+                    ok = distance <= reach
+                    ui.label(f"{distance}m away" + ("" if ok else f", out of range ({reach:g}m)")).style(
+                        f"color: {'#888' if ok else '#ff6666'}; font-size: 11px;")
+        with ui.element("div").classes("stat-bar").style("margin-top: 4px;"):
+            pct = (max(0, target.health) / target.max_health * 100) if target.max_health else 0
+            ui.element("div").classes("stat-bar-fill").style(f"width: {pct:.0f}%;")
+        ui.label(f"{max(0, target.health):.0f}/{target.max_health} HP"
+                 + (f" · {ailments_text(target.ailments)}" if target.ailments else "")).style(
+            "color: #888; font-size: 10px; margin-bottom: 3px;")
+        _affinity_chips(battle, target)
+
+
+def _show_events(battle: Battle) -> None:
+    """Float what just happened (damage, heals, ailments, misses) over whoever it happened to, for a
+    few seconds — over their token on the map, or their card without one. Several on one character
+    come one after another."""
+    events = list(battle.events)
+    battle.events.clear()
+    items: list[dict] = []
+    for event in events:
+        who, kind = event["who"], event["kind"]
+        cid = str(id(who))
+        if kind == "ailment" and items and items[-1]["cid"] == cid and items[-1]["kind"] == "damage":
+            items[-1]["text"] += f" · {event['label']}"
+            continue
+        if kind in ("damage", "heal"):
+            text = f"{event['amount']:+.0f}" + (f" {event['label']}" if event["label"] else "")
+            color = "#ff5555" if kind == "damage" else "#66dd66"
+        elif kind == "ailment":
+            text, color = event["label"], "#ddaa44"
+        else:
+            text, color = "MISS", "#bbbbbb"
+        items.append({"cid": cid, "kind": kind, "text": text, "color": color})
+    if items:
+        ui.run_javascript(_POPUP_JS.replace("__ITEMS__", json.dumps(items)))
+
+
+# (No // comments in here: run_javascript may not keep the line breaks. The fade starts on a timer, not
+# requestAnimationFrame, and it's visible from the start: a hidden window freezes transitions.)
+_POPUP_JS = """
+(function (items) {
+  setTimeout(() => {
+    const shown = {};
+    items.forEach((item) => {
+      const el = document.querySelector(`.dnd-token[data-cid="${item.cid}"]`)
+              || document.querySelector(`[data-cid="${item.cid}"]`);
+      if (!el) return;
+      const n = shown[item.cid] = (shown[item.cid] || 0) + 1;
+      setTimeout(() => {
+        const r = el.getBoundingClientRect();
+        const d = document.createElement('div');
+        d.className = 'dnd-hit-popup';
+        d.textContent = item.text;
+        d.style.cssText = `position: fixed; left: ${r.left + r.width / 2}px; top: ${r.top - 2}px;`
+          + `transform: translate(-50%, -100%); color: ${item.color}; font-weight: 900; font-size: 15px;`
+          + 'text-shadow: 0 0 3px #000, 0 0 6px #000; pointer-events: none; z-index: 9999; white-space: nowrap;'
+          + 'transition: transform 2.4s ease-out, opacity 0.4s;';
+        document.body.appendChild(d);
+        setTimeout(() => { d.style.transform = 'translate(-50%, -190%)'; }, 30);
+        setTimeout(() => { d.style.opacity = '0'; }, 2700);
+        setTimeout(() => d.remove(), 3100);
+      }, (n - 1) * 500);
+    });
+  }, 120);
+})(__ITEMS__);
+"""
+
+
+# ── What the person whose turn it is sets up ──────────────────────────────────────
+
+def _turn_pick(current) -> dict:
+    """The Attack/Action being set up this turn (state.turn_pick), kept across redraws."""
+    pick = state.turn_pick
+    if pick is None or pick["user"] is not current:
+        form = current.attack_forms[0] if current.attack_forms else None
+        pick = state.turn_pick = {"user": current, "mode": None, "form": form, "element": _NO_ELEMENT,
+                                  "action": None, "elements": [], "targets": [], "center": None, "aiming": False}
+    return pick
+
+
+def _picked_targets(battle: Battle, pick: dict | None) -> list:
+    """Who's picked, dropping anyone no longer in the fight."""
+    if pick is None:
+        return []
+    pick["targets"] = [t for t in pick["targets"] if battle.in_fight(t)]
+    return pick["targets"]
+
+
+def _target_limit(battle: Battle, pick: dict) -> int:
+    """How many targets the Attack/Action being set up takes (0 = it's aimed on the map instead)."""
+    if pick["mode"] == "action" and pick["action"] is not None:
+        action = pick["action"]
+        if action.area and battle.battle_type is BattleType.TACTICS:
+            return 0
+        return action.target_limit
+    return 1
+
+
+def _toggle_target(battle: Battle, pick: dict, character) -> None:
+    """A click on someone on the map: pick them, or unpick them if they're picked. Clicking someone
+    before choosing Attack or Action starts an attack on them."""
+    if pick["mode"] == "action" and pick["action"] is None:
+        ui.notify("Pick an Action first.", type="info")
+        return
+    if pick["mode"] not in ("attack", "action"):
+        pick["mode"] = "attack"
+    limit = _target_limit(battle, pick)
+    if limit == 0:
+        ui.notify("This Action is aimed at a spot: press Aim on the map.", type="info")
+        return
+    targets = _picked_targets(battle, pick)
+    if character in targets:
+        targets.remove(character)
+    elif limit == 1:
+        pick["targets"] = [character]
+    elif len(targets) < limit:
+        targets.append(character)
+    else:
+        ui.notify(f"Up to {limit} targets: click one to unpick it first.", type="info")
+
+
+def _turn_controls(battle: Battle, current, others: list, refresh_screen) -> None:
+    """The person's turn: a button for each kind of thing they can do, then that one's panel."""
+    pick = _turn_pick(current)
+
+    def choose(mode: str) -> None:
+        pick.update(mode=None if pick["mode"] == mode else mode, aiming=False)
+        refresh_screen()
+
+    modes = []
+    if others and current.attack_forms:
+        modes.append(("attack", "Attack", "gavel"))
+    if others and current.actions:
+        modes.append(("action", "Action", "auto_awesome"))
+    if current.locker:
+        modes.append(("item", "Item", "inventory_2"))
+    if current.species_data and current.species_data.can_puppeteer:
+        modes.append(("control", "Take control", "link"))
+    with ui.row().classes("items-center").style("gap: 8px; margin-top: 8px; flex-wrap: wrap;"):
+        for mode, label, icon in modes:
+            ui.button(label, icon=icon, on_click=lambda m=mode: choose(m)).classes("dnd-btn").style(
+                "padding: 6px 18px; font-size: 13px;" + (_CHOSEN if pick["mode"] == mode else ""))
+        ui.button("Guard", icon="shield", on_click=lambda: _do_guard(battle, current, refresh_screen)).classes(
+            "dnd-btn-ghost").style("padding: 6px 18px; font-size: 13px; color: #4488cc;")
+    if not others:
+        ui.label("No valid targets remain.").style("color: #555; font-style: italic; font-size: 12px;")
+
+    mode = pick["mode"]
+    if mode == "attack" and others and current.attack_forms:
+        _attack_panel(battle, current, others, pick, refresh_screen)
+    elif mode == "action" and others and current.actions:
+        _action_panel(battle, current, others, pick, refresh_screen)
+    elif mode == "item" and current.locker:
+        _item_panel(battle, current, others, refresh_screen)
+    elif mode == "control":
+        _control_panel(battle, current, refresh_screen)
+
+
+def _target_section(battle: Battle, current, others: list, pick: dict, refresh_screen, reach: float) -> None:
+    """Pick targets from a list or by clicking them on the map; each picked one's card underneath."""
+    limit = _target_limit(battle, pick)
+    targets = _picked_targets(battle, pick)[:limit]
+    pick["targets"] = targets
+
+    def set_targets(value) -> None:
+        chosen = value if isinstance(value, list) else ([value] if value is not None else [])
+        pick["targets"] = chosen[:limit]
+        refresh_screen()
+
+    ui.label("TARGET" + ("S" if limit > 1 else "")).style(
+        "color: #555; font-size: 10px; font-weight: bold; margin-top: 8px;")
+    with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
+        # A multi-target picker has to be multiple=True in NiceGUI itself (made multiple only through
+        # Quasar's props, a pick never sticks): its value is then a list.
+        select = ui.select(
+            {c: _char_name(c) for c in others},
+            value=targets if limit > 1 else (targets[0] if targets else None),
+            multiple=limit > 1, on_change=lambda e: set_targets(e.value),
+        ).style(_SELECT_STYLE + "min-width: 200px;").props("dense outlined")
+        if limit > 1:
+            select.props(f'use-chips max-values={limit} label="Up to {limit} targets"')
+        else:
+            select.props('label="Target"')
+        if battle.battle_type is BattleType.TACTICS:
+            ui.label("or click " + ("them" if limit > 1 else "one") + " on the map").style(
+                "color: #666; font-size: 11px;")
+    if targets:
+        with ui.row().style("gap: 8px; flex-wrap: wrap; margin-top: 4px;"):
+            for target in targets:
+                _target_card(battle, current, target, reach)
+
+
+def _attack_panel(battle: Battle, current, others: list, pick: dict, refresh_screen) -> None:
+    if pick["form"] not in current.attack_forms:
+        pick["form"] = current.attack_forms[0]
+    form = pick["form"]
+
+    ui.label("ATTACK WITH").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 8px;")
+    with ui.row().style("gap: 6px; flex-wrap: wrap;"):
+        for option in current.attack_forms:
+            ui.button(
+                option.name + (f" ({option.element})" if option.element else "") + f" · {_attacks_text(option.cost)}",
+                on_click=lambda o=option: (pick.update(form=o), refresh_screen()),
+            ).classes("dnd-btn").style("padding: 3px 10px; font-size: 12px;" + (_CHOSEN if option is form else ""))
+    with ui.row().classes("items-center").style("gap: 10px; flex-wrap: wrap; margin-top: 4px;"):
+        # A form with an element of its own (a Dragonborn's) is never imbued.
+        if current.known_elements and form.element is None:
+            ui.select(
+                _element_options(current.known_elements), value=pick["element"],
+                on_change=lambda e: pick.__setitem__("element", e.value),
+            ).style(_SELECT_STYLE).props('dense outlined label="Element"').tooltip("Imbuing costs 3 AP.")
+        for badge in _form_badges(battle, form):
+            ui.label(badge).style("color: #aaa; font-size: 11px;")
+    ui.label(_attack_cost_note(current, form.cost)).style(
+        f"color: {'#ddaa44' if form.cost >= current.attacks_remaining else '#666'}; font-size: 11px;")
+
+    _target_section(battle, current, others, pick, refresh_screen, form.range)
+    ui.button("Attack", icon="gavel", on_click=lambda: _do_attack(battle, current, pick, refresh_screen)).classes(
+        "dnd-btn").style("padding: 6px 24px; font-size: 13px; margin-top: 8px;")
 
 
 def _form_badges(battle: Battle, form) -> list[str]:
-    """What a weapon/attack form does when it hits: its multipliers and to-hit bonus."""
-    return [
-        f"damage ×{form.damage_multiplier:g}",
-        *([f"×{form.melee_damage_multiplier:g} more within 1 tile"]
-          if form.melee_damage_multiplier != 1 and battle.battle_type is BattleType.TACTICS else []),
-        f"support ×{form.heal_multiplier:g}",
-        f"{form.bonus:+d} to hit",
-        *([f"always {form.element}"] if form.element else []),
-        f"range {form.range}",
-    ]
+    return form_hit_badges(form, tactics=battle.battle_type is BattleType.TACTICS)
 
 
-def _attacks_text(count: int) -> str:
-    return f"{count} attack" + ("" if count == 1 else "s")
+_attacks_text = attacks_text
 
 
 def _attack_cost_note(current, cost: int) -> str:
@@ -948,154 +1178,149 @@ def _attack_cost_note(current, cost: int) -> str:
     return f"Uses {_attacks_text(cost)}: {_attacks_text(left - cost)} left after it."
 
 
-async def _do_attack(battle: Battle, user, picked: dict, refresh_screen) -> None:
-    element = None if picked["element"] == _NO_ELEMENT or picked["form"].element else picked["element"]
-    result = await battle.attack(user, picked["target"], picked["form"], element=element)
+async def _do_attack(battle: Battle, user, pick: dict, refresh_screen) -> None:
+    targets = _picked_targets(battle, pick)
+    if not targets:
+        ui.notify("Pick a target first: from the list, or click them on the map.", type="negative")
+        return
+    form = pick["form"]
+    element = None if pick["element"] == _NO_ELEMENT or form.element else pick["element"]
+    result = await battle.attack(user, targets[0], form, element=element)
     _notify_hit_result("Attack", result)
     refresh_screen()
 
 
-def _action_panel(battle: Battle, current, others: list, refresh_screen) -> None:
-    """Pick an Action, its targets (or, for an area one on the map, where it's aimed) and its elements.
-    The choice lives in state.action_pick so it survives the screen redrawing (aiming does that)."""
-    picked = state.action_pick
-    if picked is None or picked["user"] is not current or picked["action"] not in current.actions:
-        action = current.actions[0]
-        picked = state.action_pick = {"user": current, "action": action, "targets": [others[0]],
-                                      "elements": first_elements(action), "center": None, "aiming": False}
+_action_badges = action_hit_badges
+
+
+def _action_panel(battle: Battle, current, others: list, pick: dict, refresh_screen) -> None:
+    """The list of Actions until one's picked; then that one, its elements and its targets (or, for an
+    area one on the map, where it's aimed). Back shows the list again."""
+    action = pick["action"]
+    if action is not None and action not in current.actions:
+        action = pick["action"] = None
     on_map = battle.battle_type is BattleType.TACTICS
 
-    ui.label("ACTIONS").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 6px;")
+    if action is None:
+        ui.label("PICK AN ACTION").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 8px;")
 
-    def choose(action) -> None:
-        picked.update(action=action, targets=[], elements=first_elements(action), center=None, aiming=False)
-        refresh_screen()  # (the map outlines an area Action's tiles)
+        def choose(chosen) -> None:
+            pick.update(action=chosen, elements=first_elements(chosen), center=None, aiming=False)
+            refresh_screen()
 
-    @ui.refreshable
-    def action_row() -> None:
-        action = picked["action"]
-        with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap;"):
-            ui.select({a: a.name for a in current.actions}, value=action, on_change=lambda e: choose(e.value)).style(
-                _SELECT_STYLE).props("dense outlined")
-
-            if action.area and on_map:
-                if action.area == "target":
-                    ui.button(
-                        "Cancel aiming" if picked["aiming"] else ("Re-aim" if picked["center"] else "Aim on the map"),
-                        on_click=lambda: (picked.update(aiming=not picked["aiming"]), refresh_screen()),
-                    ).classes("dnd-btn" if picked["aiming"] else "dnd-btn-ghost").style(
-                        "padding: 4px 12px; font-size: 12px;")
-            else:
-                # A multi-target Action's picker has to be multiple=True in NiceGUI itself: made
-                # multiple only through Quasar's props, NiceGUI still treats it as a single choice
-                # and a pick never sticks. Its value is then a list (a single one's, one target).
-                limit = action.target_limit
-                targets = [t for t in picked["targets"] if t in others][:limit]
-                picked["targets"] = targets
-
-                def set_targets(value) -> None:
-                    chosen = value if isinstance(value, list) else ([value] if value is not None else [])
-                    picked["targets"] = chosen[:limit]
-
-                target_select = ui.select(
-                    {c: _char_name(c) for c in others},
-                    value=targets if limit > 1 else (targets[0] if targets else None),
-                    multiple=limit > 1,
-                    on_change=lambda e: set_targets(e.value),
-                ).style(_SELECT_STYLE).props("dense outlined")
-                if limit > 1:
-                    target_select.props(f"use-chips max-values={limit}")
-                    target_select.props(f'label="Up to {limit} targets"')
-
-            # Every Action has an element (never BASIC). A multi-hit one with several can have a
-            # different one per hit: the first is free, each other different one costs 1 more AP.
-            def set_element(hit: int | None, value) -> None:
-                elements = picked["elements"]
-                picked["elements"] = [value] * len(elements) if hit is None else [
-                    value if i == hit else e for i, e in enumerate(elements)]
-                cost_label.refresh()
-
-            per_hit = action.hits > 1 and len(action.available_elements) > 1
-            for hit in (range(action.hits) if per_hit else [None]):
-                select = ui.select(
-                    {e: e for e in action.available_elements},
-                    value=picked["elements"][hit or 0],
-                    on_change=lambda e, hit=hit: set_element(hit, e.value),
-                ).style(_SELECT_STYLE).props("dense outlined")
-                if per_hit:
-                    select.props(f'label="Hit {hit + 1}"')
-
-            @ui.refreshable
-            def cost_label() -> None:
-                cost = battle.action_cost(action, elements=picked["elements"])
-                extra = cost - action.cost
-                ui.label(f"{cost} AP" + (f" (+{extra} for elements)" if extra else "")
-                         + f" · {_attacks_text(action.attacks)}").style("color: #aaa; font-size: 11px;")
-
-            cost_label()
-
-            ui.button(
-                "Use Action",
-                on_click=lambda: _do_action(battle, current, picked, refresh_screen),
-            ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
-
-        if action.area and on_map:
-            if action.area == "target" and picked["center"] is None:
-                hint_text = "Not aimed yet."
-            else:
-                caught = battle.area_targets(current, action, picked["center"])
-                where = ("around you" if action.area == "user" else "along your rush" if action.area == "path"
-                         else f"around row {picked['center'][0] + 1}, column {picked['center'][1] + 1}")
-                hint_text = (f"{action.radius:g}m {where}: catches "
-                             + (", ".join(_char_name(c) for c in caught) if caught else "nobody")
-                             + ". Teammates get its support, enemies its damage.")
-            ui.label(hint_text).style("color: #ddaa44; font-size: 11px;")
-
-        ui.label(_attack_cost_note(current, action.attacks)).style(
-            f"color: {'#ddaa44' if action.attacks >= current.attacks_remaining else '#666'}; font-size: 11px;")
-        if action.description:
-            ui.label(action.description).style("color: #666; font-size: 11px;")
-
-        with ui.row().style("gap: 10px; flex-wrap: wrap;"):
-            for badge in [
-                f"{action.hits} hit" + ("" if action.hits == 1 else "s"),
-                f"damage ×{action.damage_multiplier:g}",
-                f"support ×{action.heal_multiplier:g}",
-                f"{action.bonus:+d} to hit",
-                *([f"{ailment} {chance}%" for ailment, chance, _ in action.inflict_ailments]),
-                *([f"cures {', '.join(action.cure_ailments)}"] if action.cure_ailments else []),
-            ]:
-                ui.label(badge).style("color: #aaa; font-size: 11px;")
-        with ui.row().style("gap: 10px; flex-wrap: wrap;"):
-            for badge in [
-                *([area_text(action)] if action.area else []),
-                *([] if action.area in ("user", "path") else [f"range {action.range}"]),
-                *([f"needs {action.requires_form}"] if action.requires_form else []),
-                *([f"ends in {action.end_form}"] if action.end_form else []),
-                *([f"pushes self {action.self_move[0]} {action.self_move[1]}"] if action.self_move else []),
-                *([f"pushes target {action.target_move[0]} {action.target_move[1]}"] if action.target_move else []),
-            ]:
-                ui.label(badge).style("color: #555; font-size: 10px;")
-
-    action_row()
-
-
-async def _do_action(battle: Battle, user, picked: dict, refresh_screen) -> None:
-    action = picked["action"]
-    on_map = bool(action.area) and battle.battle_type is BattleType.TACTICS
-    targets = [] if on_map else (picked["targets"] or [])
-    if not on_map and not targets:
-        ui.notify("Pick at least one target.", type="negative")
+        with ui.element("div").style(
+                "display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 6px; width: 100%;"):
+            for option in current.actions:
+                affordable = option.cost <= current.action_points and option.attacks <= current.attacks_remaining
+                with ui.element("div").classes("dnd-card").style(
+                    f"padding: 6px 10px; cursor: pointer; opacity: {1 if affordable else 0.5};"
+                ).on("click", lambda o=option: choose(o)):
+                    with ui.row().classes("items-center").style("gap: 8px; width: 100%;"):
+                        ui.label(option.name).style("color: #eee; font-size: 13px; font-weight: bold;")
+                        ui.label(f"{option.cost} AP · {_attacks_text(option.attacks)}").style(
+                            "color: #aaa; font-size: 11px; margin-left: auto;")
+                    ui.label(" · ".join(_action_badges(option))).style("color: #999; font-size: 11px;")
+                    ui.label(", ".join(option.available_elements)
+                             + (f" · {area_text(option)}" if option.area else f" · range {option.range}")).style(
+                        "color: #777; font-size: 10px;")
         return
-    if on_map and action.area == "target" and picked["center"] is None:
+
+    with ui.row().classes("items-center").style("gap: 10px; margin-top: 8px; flex-wrap: wrap;"):
+        ui.button("Actions", icon="arrow_back",
+                  on_click=lambda: (pick.update(action=None, aiming=False), refresh_screen())).classes(
+            "dnd-btn-ghost").style("padding: 3px 10px; font-size: 12px;")
+        ui.label(action.name).classes("cinzel").style("color: #eee; font-size: 15px; font-weight: bold;")
+
+        @ui.refreshable
+        def cost_label() -> None:
+            cost = battle.action_cost(action, elements=pick["elements"])
+            extra = cost - action.cost
+            ui.label(f"{cost} AP" + (f" (+{extra} for elements)" if extra else "")
+                     + f" · {_attacks_text(action.attacks)}").style("color: #aaa; font-size: 12px;")
+
+        cost_label()
+    with ui.row().style("gap: 10px; flex-wrap: wrap;"):
+        for badge in _action_badges(action):
+            ui.label(badge).style("color: #aaa; font-size: 11px;")
+    with ui.row().style("gap: 10px; flex-wrap: wrap;"):
+        for badge in [
+            *([area_text(action)] if action.area else []),
+            *([] if action.area in ("user", "path") else [f"range {action.range}"]),
+            *([f"needs {action.requires_form}"] if action.requires_form else []),
+            *([f"ends in {action.end_form}"] if action.end_form else []),
+            *([f"pushes self {action.self_move[0]} {action.self_move[1]}"] if action.self_move else []),
+            *([f"pushes target {action.target_move[0]} {action.target_move[1]}"] if action.target_move else []),
+        ]:
+            ui.label(badge).style("color: #666; font-size: 10px;")
+    if action.description:
+        ui.label(action.description).style("color: #777; font-size: 11px;")
+    ui.label(_attack_cost_note(current, action.attacks)).style(
+        f"color: {'#ddaa44' if action.attacks >= current.attacks_remaining else '#666'}; font-size: 11px;")
+
+    # Every Action has an element (never BASIC). A multi-hit one with several can have a different one
+    # per hit: the first is free, each other different one costs 1 more AP.
+    def set_element(hit: int | None, value) -> None:
+        elements = pick["elements"]
+        pick["elements"] = [value] * len(elements) if hit is None else [
+            value if i == hit else e for i, e in enumerate(elements)]
+        cost_label.refresh()
+
+    per_hit = action.hits > 1 and len(action.available_elements) > 1
+    with ui.row().classes("items-center").style("gap: 8px; flex-wrap: wrap; margin-top: 4px;"):
+        for hit in (range(action.hits) if per_hit else [None]):
+            label = f"Hit {hit + 1}" if per_hit else "Element"
+            ui.select(
+                {e: e for e in action.available_elements}, value=pick["elements"][hit or 0],
+                on_change=lambda e, hit=hit: set_element(hit, e.value),
+            ).style(_SELECT_STYLE).props(f'dense outlined label="{label}"')
+
+    if action.area and on_map:
+        ui.label("AIM").style("color: #555; font-size: 10px; font-weight: bold; margin-top: 8px;")
+        if action.area == "target":
+            ui.button(
+                "Cancel aiming" if pick["aiming"] else ("Re-aim" if pick["center"] else "Aim on the map"),
+                icon="my_location", on_click=lambda: (pick.update(aiming=not pick["aiming"]), refresh_screen()),
+            ).classes("dnd-btn" if pick["aiming"] else "dnd-btn-ghost").style("padding: 4px 12px; font-size: 12px;")
+        if action.area == "target" and pick["center"] is None:
+            ui.label("Not aimed yet.").style("color: #ddaa44; font-size: 11px;")
+        else:
+            caught = battle.area_targets(current, action, pick["center"])
+            where = ("around you" if action.area == "user" else "along your rush" if action.area == "path"
+                     else f"around row {pick['center'][0] + 1}, column {pick['center'][1] + 1}")
+            ui.label(f"{action.radius:g}m {where}: catches " + (str(len(caught)) if caught else "nobody")
+                     + ". Teammates get its support, enemies its damage.").style("color: #ddaa44; font-size: 11px;")
+            if caught:
+                with ui.row().style("gap: 8px; flex-wrap: wrap; margin-top: 4px;"):
+                    for target in caught:
+                        _target_card(battle, current, target, None)
+    else:
+        _target_section(battle, current, others, pick, refresh_screen, action.reach)
+
+    ui.button("Use Action", icon="auto_awesome",
+              on_click=lambda: _do_action(battle, current, pick, refresh_screen)).classes("dnd-btn").style(
+        "padding: 6px 24px; font-size: 13px; margin-top: 8px;")
+
+
+async def _do_action(battle: Battle, user, pick: dict, refresh_screen) -> None:
+    action = pick["action"]
+    on_map = bool(action.area) and battle.battle_type is BattleType.TACTICS
+    targets = [] if on_map else _picked_targets(battle, pick)
+    if not on_map and not targets:
+        ui.notify("Pick at least one target: from the list, or click them on the map.", type="negative")
+        return
+    if on_map and action.area == "target" and pick["center"] is None:
         ui.notify("Aim it first: press Aim on the map, then click a tile.", type="negative")
         return
-    outcome = await battle.use_action(user, targets, action, elements=picked["elements"], center=picked["center"])
+    outcome = await battle.use_action(user, targets, action, elements=pick["elements"], center=pick["center"])
     for text, kind in action_messages(action, outcome):
         ui.notify(text, type=kind)
     if outcome.success:
-        state.action_pick = None
+        pick.update(action=None, center=None, aiming=False)  # back to the list for the next one
     refresh_screen()
+
+
+def _element_options(available: list[str]) -> dict:
+    return {_NO_ELEMENT: _NO_ELEMENT, **{e: e for e in available}}
 
 
 def _item_panel(battle: Battle, current, others: list, refresh_screen) -> None:
@@ -1273,12 +1498,6 @@ def _do(outcome, refresh_screen) -> None:
     refresh_screen()
 
 
-def _guard_button(battle: Battle, current, refresh_screen) -> None:
-    ui.button(
-        "Guard", on_click=lambda: _do_guard(battle, current, refresh_screen)
-    ).classes("dnd-btn-ghost").style("padding: 4px 16px; font-size: 12px; color: #4488cc; margin-top: 6px;")
-
-
 async def _do_guard(battle: Battle, current, refresh_screen) -> None:
     outcome = battle.guard(current)
     if outcome.success:
@@ -1305,7 +1524,7 @@ def _end_battle(refresh_screen) -> None:
     if state.current_battle is not None and not state.current_battle_is_test:
         state.current_battle.aftermath()  # the dead stay dead; those who left come back (real battles only)
     state.current_battle = None
-    state.action_pick = None
+    state.turn_pick = None
     state.current_battle_is_test = False
     state.cpu_stalled = False
     refresh_screen()

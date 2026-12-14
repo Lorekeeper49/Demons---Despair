@@ -22,7 +22,10 @@ from core.battle_setup import (
     first_elements, hit_messages, refusal_message,
 )
 from core.cpu.levels import level_for
-from core.describe import ailments_text, area_text, shapeshift_summary, traversal_effects
+from core.describe import (
+    action_hit_badges, ailments_text, area_text, attacks_text, form_hit_badges, shapeshift_summary,
+    traversal_effects,
+)
 from core.grid import MAX_ALTITUDE, SPRINT_AP_COST, TAKEOFF_SPEED
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
 from mobile import theme
@@ -341,10 +344,20 @@ class BattleScreen(Page):
 
     def attack_panel(self, body: Column, battle: Battle, current, others: list) -> None:
         body.add_widget(heading("Attack"))
-        form = Picker({f: f.name + (f" ({f.element})" if f.element else "") for f in current.attack_forms},
-                      current.attack_forms[0])
+        tactics = battle.battle_type is BattleType.TACTICS
+        details = Text("", color=theme.rgba("#aaaaaa"), size=theme.SMALL)
+
+        def show_details(chosen) -> None:  # its multipliers and what it costs, for the form picked
+            left = current.attacks_remaining
+            details.text = ("   ".join(form_hit_badges(chosen, tactics=tactics))
+                            + f"\nUses {attacks_text(chosen.cost)} ({left} left this turn)")
+
+        form = Picker({f: f.name + (f" ({f.element})" if f.element else "") + f" · {attacks_text(f.cost)}"
+                       for f in current.attack_forms}, current.attack_forms[0], show_details)
+        show_details(current.attack_forms[0])
         target = Picker({c: display_name(c) for c in others}, others[0], label="Target")
         body.add_widget(form)
+        body.add_widget(details)
         body.add_widget(target)
         element = None
         # A form with an element of its own (a Dragonborn's) is never imbued.
@@ -377,6 +390,7 @@ class BattleScreen(Page):
             self.refresh()
 
         body.add_widget(Picker({a: a.name for a in current.actions}, action, pick_action))
+        body.add_widget(Text("   ".join(action_hit_badges(action)), color=theme.rgba("#aaaaaa"), size=theme.SMALL))
         if action.description:
             body.add_widget(Text(action.description, color=theme.rgba("#666666"), size=theme.SMALL))
         badges = [*([area_text(action)] if action.area else [f"up to {action.targets} target(s)"]),
@@ -423,7 +437,8 @@ class BattleScreen(Page):
         def show_cost() -> None:
             total = battle.action_cost(action, elements=state["elements"])
             extra = total - action.cost
-            cost.text = f"{total} AP" + (f" (+{extra} for elements)" if extra else "")
+            cost.text = (f"{total} AP" + (f" (+{extra} for elements)" if extra else "")
+                         + f" · {attacks_text(action.attacks)} ({current.attacks_remaining} left this turn)")
 
         def set_element(hit, value) -> None:
             state["elements"] = [value] * len(state["elements"]) if hit is None else [

@@ -146,3 +146,34 @@ def action_badges(a: Action) -> list[str]:
         *([f"pushes self {a.self_move[0]} {a.self_move[1]}"] if a.self_move else []),
         *([f"pushes target {a.target_move[0]} {a.target_move[1]}"] if a.target_move else []),
     ]
+
+
+def form_hit_badges(form, *, tactics: bool = True) -> list[str]:
+    """What an attack form does when it hits, for a battle screen: its multipliers, to-hit bonus and
+    range (the close-range multiplier only counts on a map)."""
+    return [
+        f"damage ×{form.damage_multiplier:g}",
+        *([f"×{form.melee_damage_multiplier:g} more within 1 tile"] if form.melee_damage_multiplier != 1 and tactics else []),
+        f"support ×{form.heal_multiplier:g}",
+        f"{form.bonus:+d} to hit",
+        *([f"always {form.element}"] if form.element else []),
+        f"range {form.range}",
+    ]
+
+
+def action_hit_badges(action) -> list[str]:
+    """What an Action does when it hits, for a battle screen: hits, multipliers, to-hit bonus,
+    each ailment's chance and what it cures."""
+    return [
+        f"{action.hits} hit" + ("" if action.hits == 1 else "s"),
+        f"damage ×{action.damage_multiplier:g}",
+        f"support ×{action.heal_multiplier:g}",
+        f"{action.bonus:+d} to hit",
+        *([f"{ailment} {chance}%" for ailment, chance, _ in action.inflict_ailments]),
+        *([f"cures {', '.join(action.cure_ailments)}"] if action.cure_ailments else []),
+    ]
+
+
+def attacks_text(count: int) -> str:
+    """ "1 attack" / "3 attacks": how many of a turn's attacks something uses."""
+    return f"{count} attack" + ("" if count == 1 else "s")
