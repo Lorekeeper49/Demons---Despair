@@ -85,6 +85,7 @@ if "%BUILD_IOS%"=="1" (
     echo.
     echo       To build on a Mac:
     echo         toolchain build python3 kivy
+    echo         toolchain pip install websockets certifi
     echo         toolchain create DemonsAndDespair .     ^(the project root: main.py + game data^)
     echo         toolchain build DemonsAndDespair
     echo.

@@ -67,8 +67,9 @@ async def websocket_endpoint(ws: WebSocket) -> None:
             return
 
         wanted = str(data["name"]).strip()
-        if not await manager.register(wanted, ws):
-            await ws.send_json({"type": "error", "content": f"Name '{wanted}' is already taken."})
+        refusal = await manager.register(wanted, ws, dm=data.get("role") == "dm")
+        if refusal:
+            await ws.send_json({"type": "error", "content": refusal})
             await ws.close()
             return
         name = wanted  # only now is it ours: the cleanup below must not remove whoever already has it
@@ -81,7 +82,7 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 pass  # keepalive response, nothing to do
 
             elif msg_type == "chat":
-                await manager.route(name, msg)
+                await manager.chat(name, msg)
 
             elif msg_type in ROLL_TYPES and msg.get("to"):  # never a broadcast: each is one person's roll
                 await manager.route(name, msg)

@@ -112,9 +112,10 @@ class AndroidPackageTest(unittest.TestCase):
                        "src/assets/video/", "build/"):
             self.assertFalse([f for f in self.files if f.startswith(prefix)], prefix)
 
-    def test_the_package_runs_on_python_and_kivy_only(self):
+    def test_the_package_asks_for_what_the_phone_app_needs(self):
         requirements = _spec_list(_spec(), "requirements")
-        self.assertEqual(sorted(r.split("=")[0] for r in requirements), ["kivy", "python3"])
+        self.assertEqual(sorted(r.split("=")[0] for r in requirements), ["certifi", "kivy", "python3", "websockets"])
+        self.assertIn("INTERNET", _spec().get("android.permissions", ""))  # to join a table
 
 
 class DesktopBuildTest(unittest.TestCase):

@@ -104,9 +104,15 @@ for the multiplayer chat/session features, and a phone app (Android/iOS) built w
   projector: a blank display that the DM can push text, an image, or both to at any time,
   for the players to see.
 - **Tables (online sessions)** — connect to a multiplayer server by URL, see who else is
-  connected, send chat messages (broadcast or to specific people), and push content to any
-  open DM Display windows from here too. This is the foundation for the "play with friends
+  connected (tick *I'm the DM* when joining if you are), and push content to any open DM Display
+  windows from here too. This is the foundation for the "play with friends
   (and strangers) online" side of the project.
+
+- **Chat** — while you're at a table, everyone in it can write to everyone else, from any screen:
+  press the chat button in the corner (on a phone, *Chat* at the top). The list shows the DM and all
+  the players, each with a tick. Everyone is ticked to begin with; untick anyone, the DM included, and
+  they don't get what you send. After that it stays between the people ticked: someone who joins later
+  isn't in it until you tick them. Whoever gets a private message sees who else got it.
 
 ### Everything else
 
@@ -129,12 +135,13 @@ for a touch screen:
   targets, items, traversal forms, shapeshifts, taking control, sprinting and flying, guarding;
   CPU turns play out step by step, and every person's roll comes up in a roulette popup you can
   answer with a physical die.
+- **Tables & chat** — join a table by its address and chat with everyone in it.
 - Characters are kept in the phone's own storage for the app.
 
 ## What's not built yet
 
-- **The rest of the phone app** — it has the roster, sheets and battles; the DM Operator, the
-  character creator, Tables and music are desktop-only for now. Characters can't yet be moved
+- **The rest of the phone app** — it has the roster, sheets, battles and table chat; the DM
+  Operator, the character creator, answering the DM's roll calls and music are desktop-only for now. Characters can't yet be moved
   between a phone and a computer from inside the app.
 - See [`CLAUDE.md`](CLAUDE.md)'s "Pending tasks" for the full up-to-date list.
 
@@ -179,7 +186,7 @@ Kivy needs Python 3.11 for now (it isn't out for 3.14/3.15 yet). Try it on a com
 phone-sized window:
 
 ```bash
-py -3.11 -m pip install kivy
+py -3.11 -m pip install kivy websockets
 py -3.11 src/mobile/main.py
 ```
 
@@ -188,7 +195,7 @@ On a computer it uses the same `characters.pkl` as the desktop app. Builds:
 - **Android** — `buildozer.spec` at the project root. Pushing a `vX.Y.Z` tag builds the APK on
   GitHub; locally, Buildozer needs Linux (on Windows, WSL: option 2 of `build distributions.bat`).
 - **iOS** — on a Mac with [kivy-ios](https://github.com/kivy/kivy-ios):
-  `toolchain build python3 kivy`, then `toolchain create DemonsAndDespair .` in the project root.
+  `toolchain build python3 kivy` and `toolchain pip install websockets certifi`, then `toolchain create DemonsAndDespair .` in the project root.
 
 ### Multiplayer server
 

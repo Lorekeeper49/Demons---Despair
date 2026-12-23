@@ -22,7 +22,8 @@ source.exclude_dirs = tests, build, dist, bin, releases, venv, src/desktop, src/
 # Saves and settings stay on the machine that made them: the phone keeps its own (core/paths.py's USER_DIR).
 source.exclude_patterns = characters.pkl, options.json, music_library.json, readme.md, claude.md, battle_rules.md, readable_rules.md, requirements*.txt
 
-requirements = python3,kivy
+# websockets and certifi (the certificates for wss://): joining a table, core/network.py.
+requirements = python3,kivy,websockets,certifi
 
 orientation = portrait
 fullscreen = 0
@@ -34,9 +35,10 @@ android.api = 34
 android.minapi = 24
 android.archs = arm64-v8a, armeabi-v7a
 android.accept_sdk_license = True
-# (No android.permissions: characters are saved in the app's private storage, which needs none.)
+# To join a table. (Characters are saved in the app's private storage, which needs none.)
+android.permissions = android.permission.INTERNET
 
-# iOS (kivy-ios, on a Mac): `toolchain build python3 kivy`, then `toolchain create DemonsAndDespair .`
+# iOS (kivy-ios, on a Mac): `toolchain build python3 kivy` and `toolchain pip install websockets certifi`, then `toolchain create DemonsAndDespair .`
 # from the project root; the same root main.py starts the app.
 ios.kivy_ios_url = https://github.com/kivy/kivy-ios
 ios.kivy_ios_branch = master

@@ -70,7 +70,7 @@ def register_client(client) -> None:
     _clients.append(client)
 
 
-def _live_client():
+def live_client():
     return next((c for c in reversed(_clients) if not c.is_deleted and c.has_socket_connection), None)
 
 
@@ -83,7 +83,7 @@ def _changed() -> None:
 
 
 def _notify(text: str, kind: str = "info") -> None:
-    client = _live_client()
+    client = live_client()
     if client is not None:
         with client.content:
             ui.notify(text, type=kind)
@@ -96,7 +96,7 @@ async def _prompt_here(request: RollRequest, on_start=None) -> int:
         if on_start is not None:
             on_start()
         while True:
-            client = _live_client()
+            client = live_client()
             if client is None:
                 await asyncio.sleep(PAGE_CHECK_SECONDS)
                 continue

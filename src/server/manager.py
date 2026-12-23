@@ -5,8 +5,9 @@ All messages are JSON dicts with a required "type" field.
 
 Current message types (server → client):
   system      {"type": "system", "content": str}
-  client_list {"type": "client_list", "clients": [str, ...]}
+  client_list {"type": "client_list", "clients": [str, ...], "dm": str | None}
   chat        {"type": "chat", "from": str, "to": [str], "content": str, "timestamp": str}
+              "to" lists who gets it, and nobody else does; empty means everyone at the table
   roll_request {"type": "roll_request", "to": [player], "id": str, "request": {...}}   the DM asks for a roll
   roll_ack     {"type": "roll_ack",     "to": [dm], "id": str}                         that player's app has it
   roll_result  {"type": "roll_result",  "to": [dm], "id": str, "value": int}
@@ -22,35 +23,50 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime
-from fastapi import WebSocket
+from typing import TYPE_CHECKING
 
+if TYPE_CHECKING:  # (only named in annotations)
+    from fastapi import WebSocket
+
+MAX_NAME = 40
+MAX_CHAT = 2000  # as core/network.py's
 
 class ConnectionManager:
     def __init__(self) -> None:
         # name → WebSocket
         self._clients: dict[str, WebSocket] = {}
+        self._dm: str | None = None  # the one of them who's the DM
         self._lock = asyncio.Lock()
 
     @property
     def client_names(self) -> list[str]:
         return list(self._clients.keys())
 
-    async def register(self, name: str, ws: WebSocket) -> bool:
+    async def register(self, name: str, ws: WebSocket, *, dm: bool = False) -> str | None:
         """
-        Register a named client. Returns False if name is already taken.
+        Register a named client. Returns why not, or None. A name must differ from everyone else's by
+        more than capitals (people pick who a private message goes to by it), and there's one DM.
         Does NOT call ws.accept() — caller must do that first.
         """
+        if len(name) > MAX_NAME or not name.isprintable():
+            return f"A name can have up to {MAX_NAME} ordinary characters."
         async with self._lock:
-            if name in self._clients:
-                return False
+            if any(name.casefold() == taken.casefold() for taken in self._clients):
+                return f"Name '{name}' is already taken."
+            if dm and self._dm is not None:
+                return f"This table already has a DM: {self._dm}."
             self._clients[name] = ws
+            if dm:
+                self._dm = name
         await self._broadcast_system(f"{name} connected.")
         await self._broadcast_client_list()
-        return True
+        return None
 
     async def unregister(self, name: str) -> None:
         async with self._lock:
             self._clients.pop(name, None)
+            if self._dm == name:
+                self._dm = None
         await self._broadcast_system(f"{name} disconnected.")
         await self._broadcast_client_list()
 
@@ -70,6 +86,22 @@ class ConnectionManager:
             await self._send_many(targets, msg)
         else:
             await self._broadcast(msg)
+
+    async def chat(self, sender: str, msg: dict) -> None:
+        """Deliver a chat message to exactly the people it names, or to everyone if it names nobody. One
+        that isn't put right is refused, never guessed at: a guess could show it to the wrong people."""
+        to, content = msg.get("to", []), msg.get("content")
+        if not isinstance(to, list) or not all(isinstance(name, str) for name in to):
+            problem = "that message didn't say properly who it's for, so nobody got it."
+        elif not isinstance(content, str) or not content.strip() or len(content) > MAX_CHAT:
+            problem = f"a message needs 1 to {MAX_CHAT} characters. Nobody got that one."
+        else:
+            to = list(dict.fromkeys(to))
+            await self.route(sender, {"type": "chat", "to": to, "content": content})
+            gone = [name for name in to if name not in self._clients]
+            problem = f"{', '.join(gone)} had already left and didn't get your message." if gone else None
+        if problem:
+            await self._send_one(sender, {"type": "error", "content": problem})
 
     # ── Internal helpers ──────────────────────────────────────────────────────
 
@@ -94,6 +126,7 @@ class ConnectionManager:
         await self._broadcast({
             "type": "client_list",
             "clients": self.client_names,
+            "dm": self._dm,
         })
 
     async def ping_all(self) -> None:

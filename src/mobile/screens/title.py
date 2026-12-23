@@ -31,6 +31,7 @@ class TitleScreen(Page):
         body.add_widget(Btn("Characters", lambda: self.app.go("roster")))
         body.add_widget(Btn("Battle", lambda: self.app.go("battle_setup", test=False)))
         body.add_widget(Btn("Test Battle", lambda: self.app.go("battle_setup", test=True)))
+        body.add_widget(Btn("Tables & chat", lambda: self.app.go("tables")))
 
     def on_enter(self, *_):
         self.refresh()

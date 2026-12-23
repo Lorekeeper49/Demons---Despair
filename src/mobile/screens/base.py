@@ -8,6 +8,7 @@ from kivy.uix.boxlayout import BoxLayout
 from kivy.uix.screenmanager import Screen
 from kivy.uix.scrollview import ScrollView
 
+from core.network import network
 from mobile import theme
 from mobile.widgets import Btn, Column, Row, Text
 
@@ -19,7 +20,7 @@ class Page(Screen):
 
     def __init__(self, **kw):
         super().__init__(**kw)
-        outer = BoxLayout(orientation="vertical")
+        outer = self.outer = BoxLayout(orientation="vertical")
         self.top_bar = Row(height=dp(52), padding=(dp(4), dp(4)))
         if self.show_back:
             back = Btn("←", self.go_back, primary=False, width=dp(48), color=theme.TEXT, font_name=theme.SYMBOL_FONT)
@@ -28,6 +29,9 @@ class Page(Screen):
         self.title_label = Text("", color=self.title_color, size=theme.HEADING, bold=True, font=theme.TITLE_FONT)
         self.title_label.size_hint_y = 1
         self.top_bar.add_widget(self.title_label)
+        self.chat_button = Btn("Chat", lambda: self.app.go("tables"), primary=False, width=0, color=theme.GOLD)
+        self.top_bar.add_widget(self.chat_button)
+        self.show_unread()
         outer.add_widget(self.top_bar)
         self.scroll = ScrollView(do_scroll_x=False, bar_width=dp(4))
         self.body = Column(padding=(theme.PAD, 0, theme.PAD, dp(80)), spacing=theme.GAP)
@@ -41,6 +45,14 @@ class Page(Screen):
 
     def go_back(self) -> None:
         self.app.back()
+
+    def show_unread(self) -> None:
+        """The way to the table's chat, on every other screen while at a table."""
+        shown = network.connected and self.name != "tables"
+        self.chat_button.text = f"Chat ({network.unread})" if network.unread else "Chat"
+        self.chat_button.width = dp(84) if shown else 0
+        self.chat_button.opacity = 1 if shown else 0
+        self.chat_button.disabled = not shown
 
     def refresh(self) -> None:
         """Rebuild the body from scratch (keeping the scroll position)."""

@@ -197,7 +197,7 @@ class OverTheServer(unittest.IsolatedAsyncioTestCase):
     async def test_a_private_message_never_becomes_a_broadcast(self):
         await self.other.connect(self.url, "Sam")
         await self.until(lambda: len(network.available_clients) == 2)
-        network.recipients = {"Justo"}
+        network.tick("Sam", False)
         self.assertIsNone(await network.send_chat("secret"))
         await self.until(lambda: any(m.get("content") == "secret" for m in self.player.messages))
         await self.player.disconnect()
@@ -207,19 +207,18 @@ class OverTheServer(unittest.IsolatedAsyncioTestCase):
         self.assertFalse([m for m in self.other.messages if "secret" in m.get("content", "")])
 
     async def test_a_broadcast_shows_once_to_its_sender(self):
-        network.recipients = set()
         self.assertIsNone(await network.send_chat("hi all"))
         await self.until(lambda: any(m.get("content") == "hi all" for m in self.player.messages))
         await asyncio.sleep(0.05)
         self.assertEqual(len([m for m in network.messages if m.get("content") == "hi all"]), 1)
 
-    async def test_a_failing_page_callback_doesnt_end_the_connection(self):
+    async def test_a_failing_watcher_doesnt_end_the_connection(self):
         def broken(_):
             raise RuntimeError("that page is gone")
 
-        network.on_message = broken
-        self.addCleanup(setattr, network, "on_message", None)
-        with self.assertLogs("desktop.network", "ERROR"):
+        network.message_watchers.append(broken)
+        self.addCleanup(network.message_watchers.remove, broken)
+        with self.assertLogs("core.network", "ERROR"):
             await self.player.send_chat("one")
             await self.until(lambda: any(m.get("content") == "one" for m in network.messages))
         self.assertTrue(network.connected)

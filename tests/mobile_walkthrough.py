@@ -265,6 +265,103 @@ async def cpu_battle_steps() -> None:
     print(f"CPU vs CPU: {battle.winner()} won in {battle.round} rounds")
 
 
+async def chat_steps() -> None:
+    """Two people on other computers and this phone at one table (the server's own message routing)."""
+    import json
+
+    import websockets
+
+    from core.network import NetworkClient, network
+    from server.manager import ConnectionManager
+
+    manager = ConnectionManager()
+
+    async def serve(ws) -> None:
+        class Socket:
+            send_json = staticmethod(lambda msg: ws.send(json.dumps(msg)))
+
+        hello = json.loads(await ws.recv())
+        refusal = await manager.register(hello["name"], Socket, dm=hello["role"] == "dm")
+        if refusal:
+            await ws.send(json.dumps({"type": "error", "content": refusal}))
+            return
+        try:
+            async for raw in ws:
+                await manager.chat(hello["name"], json.loads(raw))
+        finally:
+            await manager.unregister(hello["name"])
+
+    async with websockets.serve(serve, "127.0.0.1", 0) as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        dm, sam = NetworkClient(), NetworkClient()
+        assert await dm.connect(url, "Mara", dm=True) is None
+        assert await sam.connect(url, "Sam") is None
+
+        def has(client, text) -> bool:
+            return any(m["content"] == text for m in client.messages)
+
+        assert screen("title").chat_button.disabled, "a chat button without a table"
+        press(screen("title"), "Tables")
+        await settle()
+        view = screen("tables")
+        shot("table_join")
+        fields = [w for w in view.body.walk() if isinstance(w, TextInput)]
+        fields[0].text, fields[1].text = url, "Sam"
+        press(view, "Connect")
+        await settle()
+        assert not network.connected and fields[1].text == "Sam", "a taken name got in"
+        next(w for w in view.body.walk() if isinstance(w, TextInput) and w.text == "Sam").text = "Phone"
+        press(view, "Connect")
+        await settle(0.6)
+        assert network.connected
+        for name in ("[x] Everyone", "[x] Mara (DM)", "[x] Sam"):
+            assert buttons(view, name, exact=True), f"no {name} chip"
+
+        async def say(text: str) -> None:
+            view.box.text = text
+            press(view, "Send")
+            await settle()
+
+        await say("hello all")
+        assert has(dm, "hello all") and has(sam, "hello all") and view.box.text == ""
+        press(view, "[x] Mara (DM)", exact=True)
+        await settle()
+        assert buttons(view, "[  ] Everyone", exact=True)
+        await say("not the DM")
+        assert has(sam, "not the DM") and not has(dm, "not the DM")
+        press(view, "[x] Sam", exact=True)
+        await settle()
+        await say("to nobody")
+        assert view.box.text == "to nobody" and not has(sam, "to nobody") and not has(dm, "to nobody")
+        view.box.text = ""
+        await sam.send_chat("a longer answer from Sam, long enough to need wrapping onto a second line here")
+        dm.tick("Sam", False)
+        await dm.send_chat("only for the phone")
+        await settle()
+        shown = [w.text for w in view.body.walk() if hasattr(w, "text")]
+        assert "only for the phone" in shown and any(text.endswith("Mara to you") for text in shown), shown
+        shot("table_chat")
+
+        app.back()
+        await settle()
+        await sam.send_chat("while you're away")
+        await settle()
+        title = screen("title")
+        assert title.chat_button.text == "Chat (1)" and not title.chat_button.disabled, title.chat_button.text
+        shot("table_unread")
+        press(title, "Chat")
+        await settle()
+        assert app.screens.current == "tables" and network.unread == 0 and view.chat_button.disabled
+        press(view, "Leave the table")
+        await settle()
+        assert not network.connected and buttons(view, "Connect", exact=True)
+        app.back()
+        await settle()
+        await dm.disconnect()
+        await sam.disconnect()
+    print("Chat OK")
+
+
 async def walk_through() -> None:
     try:
         await settle(1.0)
@@ -272,6 +369,7 @@ async def walk_through() -> None:
         await sheet_steps()
         await map_battle_steps()
         await cpu_battle_steps()
+        await chat_steps()
     except BaseException:
         failures.append(traceback.format_exc())
     finally:
