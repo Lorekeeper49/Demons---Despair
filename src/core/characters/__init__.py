@@ -68,10 +68,19 @@ def export_roster(roster, folder) -> list[Path]:
     return written
 
 
+def add_forms_from_files(character: DemonCharacter, paths) -> tuple[list[str], list[str]]:
+    """add_actions_from_files, for attack forms (DemonCharacter.add_custom_form)."""
+    return _add_from_files(character.add_custom_form, paths)
+
+
 def add_actions_from_files(character: DemonCharacter, paths) -> tuple[list[str], list[str]]:
     """Copy every Action in these JSON files (each one Action's fields, or a list of them) onto
     `character` with add_custom_action: (names added, one message per problem). A bad Action is
     skipped; the rest are still added."""
+    return _add_from_files(character.add_custom_action, paths)
+
+
+def _add_from_files(add, paths) -> tuple[list[str], list[str]]:
     added, problems = [], []
     for path in paths or ():
         name = Path(path).name
@@ -82,7 +91,7 @@ def add_actions_from_files(character: DemonCharacter, paths) -> tuple[list[str],
             continue
         for entry in loaded if isinstance(loaded, list) else [loaded]:
             try:
-                added.append(character.add_custom_action(entry).name)
+                added.append(add(entry).name)
             except (ValueError, TypeError) as exc:
                 problems.append(f"{name}: {exc}")
     return added, problems

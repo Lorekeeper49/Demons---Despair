@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tests.support import choice, make, run, strategy, tactics, use_dice
+from tests.support import choice, make, run, slash, strategy, tactics, use_dice
 import core.store as store
 from core.actions import ACTION_POOL, filter_actions
 from core.attack_forms import ATTACK_FORM_POOL
@@ -344,11 +344,11 @@ class Species(unittest.TestCase):
             demon(demon_type="No Such Demon")
 
     def test_no_other_forms(self):
-        with self.assertRaisesRegex(ValueError, "Bare Hands"):
-            demon(known_forms=[ATTACK_FORM_POOL["Bare Hands"]])
+        with self.assertRaisesRegex(ValueError, "Slash"):
+            demon(known_forms=[slash()])
         d = demon()
         with self.assertRaises(ValueError):
-            d.learn_form("Bare Hands")
+            d.learn_form("Slash")
 
     def test_only_a_demon_has_a_demon_type(self):
         with self.assertRaisesRegex(ValueError, "only a Demon"):
@@ -426,7 +426,7 @@ class Saves(unittest.TestCase):
         old = CPUEnemy.__new__(CPUEnemy)
         old.__setstate__(state)
         self.assertIsNone(old.demon_type)
-        self.assertEqual([f.name for f in old.attack_forms], ["Slash"])
+        self.assertEqual(old.attack_forms[0].name, "Slash")
 
     def test_a_type_gone_from_the_folder_is_kept_but_gives_no_attacks(self):
         d = demon()

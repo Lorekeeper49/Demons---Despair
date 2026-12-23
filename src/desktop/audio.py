@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from urllib.parse import quote
+
 from nicegui import ui, Client
 
 from core.audio import resolve_audio, resolve_subtitle, load_subtitles
@@ -71,9 +73,11 @@ async def start_title_theme(client: Client) -> None:
 def _audio_url(src: str, audio_type: str) -> str:
     try:
         path = resolve_audio(src, audio_type)
-        return f"/audio/{audio_type}/{path.name}"
+        name = path.name
     except FileNotFoundError:
-        return f"/audio/{audio_type}/{src}.mp3"
+        name = f"{src}.mp3"
+    # Quoted: a "#" or "%" would break the address, and a quote mark ("Queen's call") the JavaScript it goes in.
+    return f"/audio/{audio_type}/{quote(name, safe='')}"
 
 def music_url(src: str)    -> str: return _audio_url(src, "music")
 def ambience_url(src: str) -> str: return _audio_url(src, "ambience")

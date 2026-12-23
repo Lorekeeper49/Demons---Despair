@@ -47,7 +47,7 @@ from core.battle_setup import (
 from core.describe import action_hit_badges, ailments_text, area_text, attacks_text, form_hit_badges
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
 from desktop.species_ui import shapeshift_summary, traversal_effects
-from core.store import characters, load_characters
+from core.store import characters, ensure_loaded
 # The DM Operator's Music panel, the same one: it follows whatever the music player is doing, so a
 # song started there keeps going here (the app is one page) and can be changed from either.
 from desktop.pages.dm_operator import _music_panel as music_panel
@@ -144,7 +144,7 @@ def battle_view(test: bool = False) -> None:
     ui.query(".q-page").style("display: flex; flex-direction: column; height: 100vh;")
 
     if state.current_battle is None:
-        load_characters()
+        ensure_loaded()
 
     with ui.row().classes("w-full items-center").style(
         "padding: 8px 16px 8px 8px; gap: 4px; flex-shrink: 0;"
@@ -284,9 +284,24 @@ def _setup_screen(refresh_screen, test: bool = False) -> None:
     form()
 
     ui.element("div").style("height: 8px;")
-    ui.button(
-        "Start Test Battle" if test else "Start Battle", on_click=lambda: _start_battle(picks, refresh_screen, test)
+    start = ui.button(
+        "Start Test Battle" if test else "Start Battle",
+        on_click=lambda: _once(start, _start_battle(picks, refresh_screen, test)),
     ).classes("dnd-btn").style("padding: 8px 24px;")
+
+
+async def _once(button: ui.button, starting) -> None:
+    """Await `starting` with its button off, so a double click can't start two battles, each asking
+    for its own initiative rolls."""
+    if not button.enabled:
+        starting.close()
+        return
+    button.disable()
+    try:
+        await starting
+    finally:
+        if not button.is_deleted:
+            button.enable()
 
 
 async def _start_battle(picks: dict, refresh_screen, test: bool = False) -> None:
@@ -581,7 +596,8 @@ def _placement_screen(battle: Battle, refresh_screen) -> None:
 
     with ui.row().style("gap: 8px; margin-top: 8px;"):
         if not waiting:
-            ui.button("Start the battle", on_click=begin).classes("dnd-btn").style("padding: 8px 24px;")
+            start = ui.button("Start the battle", on_click=lambda: _once(start, begin())).classes(
+                "dnd-btn").style("padding: 8px 24px;")
         ui.button("Cancel", on_click=lambda: (setattr(state, "current_battle", None), refresh_screen())).classes(
             "dnd-btn-ghost").style("padding: 8px 24px;").tooltip("Back to setup: nothing has happened yet")
 

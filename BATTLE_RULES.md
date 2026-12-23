@@ -89,22 +89,21 @@ as editable tables.
 
 **Where forms come from.** Ready-made forms are JSON files under the project's `forms/` folder, one
 form per file (the form's fields as keys: `name`, `description`, `range`, `bonus`,
-`damage_multiplier`, ...), in `weapons/`, `origin/` and `dragonborn/` (the folders are only for
+`damage_multiplier`, ...), in `human/`, `origin/` and `dragonborn/`, with `bare_hands.json` beside them (the folders are only for
 tidiness; every file under `forms/` is read). A file with a `type` (`TRAVERSAL` or `BATTLE`) is an
 origin form and goes in `ORIGIN_FORM_POOL`; any other is an attack form and goes in
 `ATTACK_FORM_POOL`. A form's optional `can_equip` is the list of species that can equip it (empty =
 every species); a species learns from the pool named by its `form_pool` (`"weapons"` = attack forms,
 `"origin"` = origin forms), only the forms its species can equip. A form's `innate_for` lists species
 that don't learn it at all: every character of those species always has it, can't forget it, and an
-old save gets it on load (`innate_forms`) — others may still learn it if `can_equip` allows (Bare Hands
-is innate for Skinwalkers and learnable by every weapon user). Optional fields: `element` (the form always hits with
+old save gets it on load (`innate_forms`) — others may still learn it if `can_equip` allows. `["ALL"]` builds it into everyone but Demons. Optional fields: `element` (the form always hits with
 that element: no imbuing, no AP), `melee_damage_multiplier` (extra damage when used within 1 tile;
 Tactics only, since nobody has a position in Strategy), and on traversal forms `speed_bonus`,
 `movement` (`walk`, `fly` or `burrow`) and `affinities`. `filter_attack_forms(species=, ranged=,
 multi_attack=, element=)` and `filter_origin_forms(species=, form_type=, ranged=, movement=)` query
 the pools. A bad file (invalid JSON, an unknown field, a cost below 1, a bad type, element, movement
 or affinity, a name used twice) raises a `ValueError` naming it when the app starts. **Every number in
-these files is a placeholder** for the DM to fill in (new weapons are all bonus 0, damage ×1.0), and
+these files is a placeholder** for the DM to fill in (bonus 0, damage ×1.0 for most), and
 the Origin forms' names are too.
 
 **Elements and forms are separate things.** Each species can know only so many *elements* (the
@@ -114,17 +113,23 @@ them is never rejected.
 
 | Species | Elements it can know | Forms |
 |---|---|---|
-| **Human** | up to 3 (placeholder) | Any weapons; any number. No innate magic. |
+| **Human** | up to 3 (placeholder) | Its eight built-in weapons (see below), plus custom ones. No innate magic. |
 | **Dragonborn** | all 9, always | One element form per element, always (innate). |
-| **Necrowitch** | up to 3 (placeholder) | Weapons only; 1 per 25 Strength, at most 8. |
+| **Necrowitch** | up to 3 (placeholder) | Bare Hands; its own built-in weapons are **still to be decided**. Custom ones: 1 per 25 Strength, at most 8. |
 | **Origin** | up to 3 (placeholder) | The Origin attack, always (innate), plus any of the traversal forms. |
-| **Puppeteer** | up to 3 (placeholder) | Any weapons; any number. |
-| **Skinwalker** | up to 3 (placeholder) | Bare Hands, always (innate); in a shapeshift, that creature's attacks instead. |
+| **Puppeteer** | up to 3 (placeholder) | Bare Hands, plus custom ones. |
+| **Skinwalker** | up to 3 (placeholder) | Bare Hands in its own body; in a shapeshift, that creature's attacks. |
 | **Demon** | up to 3 (placeholder) | Only its demon type's two: a light one (1 attack) and a strong one (2 attacks). CPU only. |
 
-**Weapons** (`forms/weapons/`) are medieval weapon types, nothing with gunpowder, and whips are
-chain. `Bare Hands` is one of them, so it's for Humans, Necrowitches and Puppeteers like any other
-weapon, and counts towards a Necrowitch's limit.
+**Weapons are built into a species**, not picked from a list. **Everyone but a Demon has Bare Hands**: every
+other species, plain creatures included (a Skinwalker in a shapeshift uses that creature's attacks
+instead). Every **Human** also has the same Battleaxe, Spear, Sword, Bow, Whip, Maul and Mace
+(`forms/human/`). To give a species its own, add files with that species in `innate_for`.
+
+**Custom forms** are a character's own (`DemonCharacter.add_custom_form`), for what the story gives them:
+a weapon no file has, or their own version of a built-in one (same name, other numbers). Made or imported
+on the sheet's Actions tab or by the DM. The ones built into a species never count toward a Necrowitch's
+limit; custom ones do. A Demon can't have any.
 
 **Dragonborn** know every element and fight with one **element form** per element (`forms/
 dragonborn/`, innate): range 10, always that element, so using one never costs AP and can't be
@@ -137,10 +142,10 @@ that element's row of `ELEMENT_CHART` (e.g. active FIRE: resists FIRE and ICE, w
 *instead of* their own `element_affinities`; with none active they use their own. The chart is a
 **placeholder** to be replaced with the real one.
 
-**Humans** have no innate magic, but can learn weapon forms and elements. Nothing else is special.
+**Humans** have no innate magic, but have their built-in weapons and can learn elements. Nothing else is special.
 
-**Necrowitches** pull weapons from their back: their known forms must all come from the weapon
-pool (`ATTACK_FORM_POOL`, loaded from `forms/`; placeholder numbers), and they may have `min(8, Strength // 25)` of them — taken
+**Necrowitches** pull weapons from their back: their known forms must all be weapons, built in
+(which ones is still to be decided) or custom, and they may have `min(8, Strength // 25)` of them — taken
 literally, so under 25 Strength a Necrowitch has none. Every Necrowitch is cross-species (a
 Necrowitch can't give birth to males, so each is the child of another species' father): a Necrowitch
 primary **requires** a secondary species, and it can't be Necrowitch. "Always female" isn't modeled —

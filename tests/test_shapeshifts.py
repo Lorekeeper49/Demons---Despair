@@ -102,14 +102,14 @@ class Pool(unittest.TestCase):
 
 
 class Collecting(unittest.TestCase):
-    def test_a_skinwalker_always_has_bare_hands(self):
-        self.assertEqual([f.name for f in walker().attack_forms], ["Bare Hands"])
+    def test_a_skinwalkers_own_body_has_only_the_forms_it_knows(self):
+        self.assertEqual([f.name for f in walker().attack_forms], [])
 
     def test_in_a_shape_it_attacks_with_the_shape(self):
         sw = walker(shapes=["Wolf"], current="Wolf")
         self.assertEqual(sw.attack_forms, SHAPESHIFT_POOL["Wolf"].attacks)
         sw.set_shapeshift(None)
-        self.assertEqual([f.name for f in sw.attack_forms], ["Bare Hands"])
+        self.assertEqual(sw.attack_forms, sw.known_forms)
 
     def test_only_shapes_it_has(self):
         sw = walker(shapes=["Wolf"])
@@ -150,6 +150,7 @@ class Collecting(unittest.TestCase):
     def test_a_kill_gives_the_shape(self):
         use_dice(self)
         sw = walker(strength=500)
+        sw.known_forms = [slash()]
         wolf, human = make(DemonEnemy, "W", species="Wolf"), make(DemonEnemy, "H", species="Human")
         battle = strategy([sw], [wolf, human], first=sw)
         run(battle.attack(sw, wolf, sw.attack_forms[0]))

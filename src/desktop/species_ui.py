@@ -58,8 +58,9 @@ def lore_block(species: Species | None) -> None:
     """The species' one-line summary and its lore text (from species/<Plural>.md)."""
     if species is None:
         return
-    ui.label(species.summary).style("color: #4488cc; font-size: 11px; font-weight: bold;")
     lore = species.lore()
+    if species.intro():
+        ui.label(species.intro()).style("color: #4488cc; font-size: 11px; font-weight: bold;")
     if lore:
         ui.label(lore).style(
             "color: #777; font-size: 11px; white-space: pre-wrap; max-height: 160px; overflow-y: auto;"

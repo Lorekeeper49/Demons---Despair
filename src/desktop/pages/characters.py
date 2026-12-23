@@ -6,7 +6,7 @@ from nicegui import ui
 import desktop.state as state
 from core.i18n import options, t
 from core.models import DemonCharacter, _animate_word, character_from_dict
-from core.store import characters, delete_character, load_characters, save_characters
+from core.store import characters, delete_character, ensure_loaded, save_characters
 from desktop.exporting import export_all, export_one
 from desktop.lifecycle import cancel_on_unmount
 
@@ -25,7 +25,7 @@ async def characters_view() -> None:
     ui.query("body").style("margin: 0; overflow: hidden;")
     ui.query(".q-page").style("display: flex; flex-direction: column; height: 100vh;")
 
-    err = load_characters()
+    err = ensure_loaded()
     if err:
         ui.notify(t("error_loading_characters"), type="negative")
 

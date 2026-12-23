@@ -2,6 +2,7 @@
 this module installs it (desktop/main.py does)."""
 import asyncio
 import random
+from contextvars import ContextVar
 
 from nicegui import ui
 
@@ -10,6 +11,11 @@ from core.models import animate_roulette, roulette_values, set_roll_prompt, type
 # How long the roulette stays stopped on the result before the dialog closes, so everyone sees what the
 # roll came to (0 = close at once).
 RESULT_HOLD_SECONDS = 1.5
+
+
+# Set (in the task asking for the roll) to offer a "Call it off" button that does this: only for a roll
+# nothing has to wait for, which is one the DM called for on their own screen (desktop/roll_calls.py).
+call_off: ContextVar = ContextVar("call_off", default=None)
 
 
 async def nicegui_roll_prompt(sides: int, bonus: int, names: str, title_suffix: str = "", *,
@@ -24,7 +30,9 @@ async def nicegui_roll_prompt(sides: int, bonus: int, names: str, title_suffix: 
     done = asyncio.Event()
     result: dict = {}
 
-    with ui.dialog() as dialog, ui.card().style(
+    # Persistent: closing it with Escape or a click outside would leave whatever's waiting for the roll
+    # (the battle, the DM) waiting forever.
+    with ui.dialog().props("persistent") as dialog, ui.card().style(
         "background: #111111; border: 1px solid #333; min-width: 280px; padding: 24px;"
         "align-items: center; display: flex; flex-direction: column;"
     ):
@@ -61,7 +69,7 @@ async def nicegui_roll_prompt(sides: int, bonus: int, names: str, title_suffix: 
 
         manual_input = ui.number(
             label="Rolled physically?  Input natural", min=1, max=sides, step=1
-        ).style("width: 160px;").props("dense outlined dark")
+        ).style("width: 250px; max-width: 100%;").props("dense outlined dark")
         error_label = ui.label("").style("color: #ff5555; font-size: 11px; text-align: center;")
         error_label.set_visibility(False)
 
@@ -85,9 +93,16 @@ async def nicegui_roll_prompt(sides: int, bonus: int, names: str, title_suffix: 
                 "Roll for me", on_click=lambda: _stop(random.choice(values))
             ).classes("dnd-btn-ghost").style("font-size: 12px; padding: 4px 12px; color: #666;")
         controls = [manual_input, use_button, roll_button]
+        if call_off.get() is not None:
+            controls.append(ui.button("Call it off", on_click=call_off.get()).classes("dnd-btn-ghost").style(
+                "font-size: 11px; padding: 2px 10px;"))
 
     dialog.open()
-    await done.wait()
+    try:
+        await done.wait()
+    finally:  # (also when the DM calls the roll off)
+        task.cancel()
+        dialog.close()
     return result["value"]
 
 

@@ -41,13 +41,19 @@ def slash(**overrides) -> AttackForm:
 
 
 def make(cls=CPUEnemy, name="T", level=None, **overrides):
-    """A character with round numbers: 60 health, 14 Strength, 10 AP, no Defense."""
+    """A character with round numbers: 60 health, 14 Strength, 10 AP, no Defense. It only has the weapons
+    it's given, not the ones built into everyone and every Human: those would change every test's odds
+    whenever their numbers do (tests/test_built_in_forms.py is about them)."""
     kw = dict(names={"English": name}, species="Human", health=60, strength=14, defense=0, speed=4,
               technique=10, support=10, known_forms=[slash()])
     if level is not None:
         kw["CPU_diff"] = level
     kw.update(overrides)
-    return cls(**kw)
+    character = cls(**kw)
+    given = {f["name"] if isinstance(f, dict) else f.name for f in kw["known_forms"] or ()}
+    object.__setattr__(character, "known_forms", [
+        f for f in character.known_forms if f.name in given or not {"ALL", "Human"} & set(f.innate_for)])
+    return character
 
 
 def foe(name="Foe", **overrides):

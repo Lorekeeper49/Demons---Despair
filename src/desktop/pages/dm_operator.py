@@ -1,31 +1,32 @@
 """
 DM operator screen — the DM's private control panel (not player-facing).
 
-Grid layout (see the wireframe this was built from):
-    | manuscript | video | voice  | roster | display  |
-    | (2fr)      | clips |        | (party |selector) |
-    |            |       |        |/enemy) |          |
-    |------------|--------------- |------------------- |
-    | music      | sfx (2fr)      | ambience (2fr)     |
+Grid layout:
+    | manuscript | call a roll | video | roster | display  |
+    |            |             |-------|--------|----------|
+    |------------|             | sfx   | voice  | ambience |
+    | music      |             |       |        |          |
 
 Music/SFX/ambience/voice panels are fully wired to the existing desktop/audio.py
 channels. Manuscript (docx/markdown) and video are simple file-pickers with a
-basic viewer. The roster panel is read-only, split by DemonCharacter.ally.
+basic viewer; both stay loaded while the DM is on another screen. "Call a Roll" is
+desktop/roll_panel.py. The roster panel is read-only, split by DemonCharacter.ally.
 The display-selector panel reuses dm_display.py's push_content() — the same
 mechanism tables.py's "DM Display" card uses.
 """
-import asyncio
 from pathlib import Path
 from nicegui import ui, context
 
-from core.i18n import options, t
+import desktop.state as state
+
+from core.i18n import options, save_options, t
 from core.audio import list_audio_files
 from core.constants import CHARACTER_SHEET_TABS
 from core.manuscript import load_manuscript
 from core.music_song import load_song
 from core.music_library import list_songs, remember_song
 from core.party import party_d20_bonus, set_party_d20_bonus
-from core.store import characters, load_characters
+from core.store import characters, ensure_loaded
 from desktop.audio import (
     change_ambience, stop_ambience, set_ambience_volume,
     play_sfx,
@@ -37,8 +38,10 @@ from desktop.music_player import (
     set_loop, stop_looping, set_volume, set_pitch, set_speed,
     peek_status, load_fraction, load_message, SongLoadSuperseded,
 )
-from desktop.pages.dm_display import push_content
+from desktop.pages.dm_display import push_content, push_fields, open_display_window
+from desktop.roll_panel import roll_panel
 from desktop.actions_editor import actions_editor
+from desktop.forms_editor import forms_editor
 
 
 async def dm_operator_view() -> None:
@@ -46,7 +49,7 @@ async def dm_operator_view() -> None:
     ui.query("body").style("margin: 0; overflow: hidden;")
     ui.query(".q-page").style("display: flex; flex-direction: column; height: 100vh;")
 
-    load_characters()
+    ensure_loaded()
 
     with ui.row().classes("w-full items-center").style(
         "padding: 8px 16px 8px 8px; gap: 4px; flex-shrink: 0;"
@@ -60,18 +63,20 @@ async def dm_operator_view() -> None:
 
     with ui.element("div").style(
         "flex: 1; min-height: 0; padding: 12px; display: grid;"
-        "grid-template-columns: 2fr 1fr 1fr 1fr 1fr;"
-        "grid-template-rows: 1fr 1.3fr;"  # row 2's Music panel needs more room now (song controls)
+        "grid-template-columns: 2fr 1.8fr 1fr 1.3fr 1.1fr;"
+        "grid-template-rows: 1.25fr 1fr;"
         "gap: 12px;"
     ):
         _manuscript_panel(grid_style="grid-column: 1; grid-row: 1;")
-        _video_panel(grid_style="grid-column: 2; grid-row: 1;")
-        _voice_panel(client, grid_style="grid-column: 3; grid-row: 1;")
+        with _panel("Call a Roll", grid_style="grid-column: 2; grid-row: 1 / span 2;"):
+            roll_panel()
+        _video_panel(grid_style="grid-column: 3; grid-row: 1;")
         _roster_panel(grid_style="grid-column: 4; grid-row: 1;")
         _display_selector_panel(client, grid_style="grid-column: 5; grid-row: 1;")
         _music_panel(client, grid_style="grid-column: 1; grid-row: 2;")
-        _sfx_panel(client, grid_style="grid-column: 2 / span 2; grid-row: 2;")
-        _ambient_panel(client, grid_style="grid-column: 4 / span 2; grid-row: 2;")
+        _sfx_panel(client, grid_style="grid-column: 3; grid-row: 2;")
+        _voice_panel(client, grid_style="grid-column: 4; grid-row: 2;")
+        _ambient_panel(client, grid_style="grid-column: 5; grid-row: 2;")
 
 
 # ── Shared helpers ───────────────────────────────────────────────────────────────
@@ -96,7 +101,8 @@ def _pick_file(title: str, filetypes: list[tuple[str, str]]) -> str | None:
         root.attributes("-topmost", True)
         path = filedialog.askopenfilename(title=title, filetypes=filetypes)
         root.destroy()
-    except Exception:
+    except Exception as exc:
+        ui.notify(f"Couldn't open a file dialog: {exc}", type="negative")
         return None
     return path or None
 
@@ -109,16 +115,32 @@ def _track_picker(tracks: list[str]) -> dict:
 # ── Manuscript ────────────────────────────────────────────────────────────────────
 
 def _manuscript_panel(*, grid_style: str) -> None:
+    manuscript = state.manuscript
     with _panel("Manuscript", grid_style=grid_style):
-        ui.button("Load manuscript…", on_click=lambda: _load_manuscript_clicked(content)).classes(
-            "dnd-btn"
-        ).style("font-size: 12px; padding: 4px 10px; flex-shrink: 0; align-self: flex-start;")
+        with ui.row().classes("items-center").style("gap: 8px; flex-shrink: 0; width: 100%; flex-wrap: nowrap;"):
+            ui.button("Load manuscript…", on_click=lambda: _load_manuscript_clicked(show)).classes(
+                "dnd-btn"
+            ).style("font-size: 12px; padding: 4px 10px; flex-shrink: 0;")
+            name_label = ui.label().style(
+                "color: #888; font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;")
 
-        with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; width: 100%;"):
-            content = ui.markdown("*No manuscript loaded.*").style("color: #ccc; font-size: 13px;")
+        # Where the DM was reading is remembered, to come back to after a battle.
+        box = ui.element("div").style("flex: 1; min-height: 0; overflow-y: auto; width: 100%;").on(
+            "scroll", lambda e: manuscript.__setitem__("scroll", e.args), throttle=0.3,
+            js_handler="(e) => emit(e.target.scrollTop)")
+        with box:
+            content = ui.markdown().classes("manuscript").style("color: #ccc; font-size: 13px;")
+
+    def show(scroll: float) -> None:
+        content.set_content(manuscript["text"] or "*No manuscript loaded.*")
+        name_label.set_text(manuscript["name"])
+        ui.run_javascript(
+            f"setTimeout(() => {{ const box = getHtmlElement({box.id}); if (box) box.scrollTop = {float(scroll)}; }}, 100)")
+
+    show(manuscript["scroll"])
 
 
-def _load_manuscript_clicked(content: ui.markdown) -> None:
+def _load_manuscript_clicked(show) -> None:
     path = _pick_file(
         "Select a manuscript file",
         [("Word / Markdown / Text", "*.docx *.md *.txt"), ("All files", "*.*")],
@@ -126,9 +148,12 @@ def _load_manuscript_clicked(content: ui.markdown) -> None:
     if not path:
         return
     try:
-        content.set_content(load_manuscript(path))
+        text = load_manuscript(path)
     except Exception as exc:
         ui.notify(f"{t('error')}: {exc}", type="negative")
+        return
+    state.manuscript.update(text=text, name=Path(path).name, scroll=0)
+    show(0)
 
 
 # ── Video ─────────────────────────────────────────────────────────────────────────
@@ -142,17 +167,24 @@ def _video_panel(*, grid_style: str) -> None:
         video_area = ui.column().style(
             "flex: 1; min-height: 0; width: 100%; align-items: center; justify-content: center;"
         )
-        with video_area:
-            ui.label("No video loaded.").style("color: #555; font-style: italic; font-size: 12px;")
+        _show_video(video_area)
 
 
 def _load_video_clicked(video_area: ui.column) -> None:
     path = _pick_file("Select a video file", [("Video files", "*.mp4 *.webm *.ogv"), ("All files", "*.*")])
     if not path:
         return
+    state.video = path
+    _show_video(video_area)
+
+
+def _show_video(video_area: ui.column) -> None:
     video_area.clear()
     with video_area:
-        ui.video(Path(path)).props("controls").style("width: 100%; max-height: 100%;")
+        if state.video is None or not Path(state.video).is_file():
+            ui.label("No video loaded.").style("color: #555; font-style: italic; font-size: 12px;")
+        else:
+            ui.video(Path(state.video)).props("controls").style("width: 100%; max-height: 100%;")
 
 
 # ── Voice clips ───────────────────────────────────────────────────────────────────
@@ -179,10 +211,10 @@ def _voice_panel(client, *, grid_style: str) -> None:
             await stop_voice(client)
 
         with ui.row().style("gap: 8px;"):
-            ui.button("Play", on_click=lambda: asyncio.create_task(play())).classes("dnd-btn").style(
+            ui.button("Play", on_click=lambda: play()).classes("dnd-btn").style(
                 "font-size: 12px; padding: 4px 12px;"
             )
-            ui.button("Stop", on_click=lambda: asyncio.create_task(stop())).classes("dnd-btn-ghost").style(
+            ui.button("Stop", on_click=lambda: stop()).classes("dnd-btn-ghost").style(
                 "font-size: 12px; padding: 4px 12px; color: #666;"
             )
 
@@ -295,8 +327,8 @@ def _actions_lock_chip(character, refresh) -> None:
     style += ("background: #2a0000; border: 1px solid #cc2222; color: white;" if locked else
               "background: #111111; border: 1px solid #333; color: #666;")
     with ui.element("div").style(style + "display: flex; align-items: center; gap: 2px;").on("click", toggle).tooltip(
-        "Unlock: the player can add and change their Actions again" if locked else
-        "Lock changes to Actions: the player still sees them, but only you can add, edit or remove them"
+        "Unlock: the player can add and change their Actions and weapon forms again" if locked else
+        "Lock changes to Actions and custom weapon forms: the player still sees them, but only you can change them"
     ):
         ui.icon("edit_off" if locked else "edit").style("font-size: 11px;")
         ui.label("editing actions")
@@ -309,11 +341,16 @@ def _open_actions(character, name: str) -> None:
         "padding: 20px; overflow-y: auto;"
     ):
         with ui.row().classes("w-full items-center"):
-            ui.label(f"{name}'s Actions").classes("cinzel text-red-accent").style(
+            ui.label(f"{name}'s weapons & Actions").classes("cinzel text-red-accent").style(
                 "font-size: 18px; font-weight: bold; flex: 1;")
             ui.button(icon="close", on_click=dialog.close).props("flat round dense").style("color: #888;")
         ui.label("Whatever you add or remove here is saved straight to the character, even while their "
                  "Actions are locked.").style("color: #888; font-size: 12px;")
+
+        @ui.refreshable
+        def forms() -> None:
+            forms_editor(character, forms.refresh, dm=True)
+        forms()
         actions_editor(character, dm=True)
     dialog.open()
 
@@ -330,25 +367,21 @@ def _display_selector_panel(client, *, grid_style: str) -> None:
         ).props("outlined dense")
 
         async def push() -> None:
-            text = text_input.value.strip()
-            url = image_input.value.strip()
-            if text and url:
-                await push_content({"type": "both", "text": text, "url": url, "caption": ""})
-            elif url:
-                await push_content({"type": "image", "url": url, "caption": ""})
-            elif text:
-                await push_content({"type": "text", "text": text})
+            await push_fields(text_input.value, image_input.value)
 
         async def clear() -> None:
             await push_content({"type": "clear"})
 
         with ui.row().style("gap: 6px;"):
-            ui.button("Push", on_click=lambda: asyncio.create_task(push())).classes("dnd-btn").style(
+            ui.button("Push", on_click=lambda: push()).classes("dnd-btn").style(
                 "font-size: 12px; padding: 4px 12px;"
             )
-            ui.button("Clear", on_click=lambda: asyncio.create_task(clear())).classes("dnd-btn-ghost").style(
+            ui.button("Clear", on_click=lambda: clear()).classes("dnd-btn-ghost").style(
                 "font-size: 12px; padding: 4px 12px; color: #666;"
             )
+
+        ui.button("Open display window", on_click=open_display_window).classes("dnd-btn-ghost").style(
+            "font-size: 11px; padding: 3px 8px;").tooltip("What the players see: put it on the second screen")
 
         icons = [(getattr(c, "icon", None) or getattr(c, "image", None)) for c in characters]
         icons = [i for i in icons if i]
@@ -360,7 +393,7 @@ def _display_selector_panel(client, *, grid_style: str) -> None:
                         "width: 36px; height: 36px; object-fit: cover; border-radius: 4px; cursor: pointer;"
                     ).on(
                         "click",
-                        lambda _, url=icon: asyncio.create_task(
+                        lambda _, url=icon: (
                             push_content({"type": "image", "url": url, "caption": ""})
                         ),
                     )
@@ -424,13 +457,13 @@ def _music_panel(client, *, grid_style: str) -> None:
                     await _load_and_remember(json_path)
 
             with ui.row().classes("items-center").style("gap: 6px; width: 100%;"):
-                ui.button("Import…", on_click=lambda: asyncio.create_task(do_import())).classes(
+                ui.button("Import…", on_click=lambda: do_import()).classes(
                     "dnd-btn"
                 ).style("font-size: 11px; padding: 3px 10px;")
                 library_select = ui.select(
                     {e["json_path"]: e["title"] for e in list_songs()},
                     label="Known songs",
-                    on_change=lambda e: asyncio.create_task(pick_from_library(e.value)),
+                    on_change=lambda e: pick_from_library(e.value),
                 ).style("background: #1e1e1e; color: white; flex: 1;").props("dense outlined")
 
             # Loading progress: bytes fetched, then an indeterminate bar while the browser decodes.
@@ -452,13 +485,13 @@ def _music_panel(client, *, grid_style: str) -> None:
                     ui.number(label="Segment", value=0, min=0).style("width: 70px;").props("dense outlined")
                 )
                 control(ui.button(
-                    "Play", on_click=lambda: asyncio.create_task(play_segment(client, int(segment_input.value or 0)))
+                    "Play", on_click=lambda: play_segment(client, int(segment_input.value or 0))
                 ).classes("dnd-btn").style("font-size: 11px; padding: 3px 10px;"))
                 pause_button = control(ui.button(
-                    "Pause/Resume", on_click=lambda: asyncio.create_task(toggle_pause(client))
+                    "Pause/Resume", on_click=lambda: toggle_pause(client)
                 ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #aaa;"))
                 stop_button = control(ui.button(
-                    "Stop", on_click=lambda: asyncio.create_task(player_stop(client))
+                    "Stop", on_click=lambda: player_stop(client)
                 ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #aaa;"))
                 stop_button.tooltip(
                     "Plays the outro, then stops (from the second-to-last segment, it finishes that one first). "
@@ -471,7 +504,7 @@ def _music_panel(client, *, grid_style: str) -> None:
                 )
                 control(ui.button(
                     "Continue to next segment",
-                    on_click=lambda: asyncio.create_task(continue_to_segment(client, int(continue_input.value or 1))),
+                    on_click=lambda: continue_to_segment(client, int(continue_input.value or 1)),
                 ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #aaa;"))
 
             with ui.row().classes("items-center").style("gap: 4px; width: 100%; flex-wrap: wrap;"):
@@ -483,31 +516,31 @@ def _music_panel(client, *, grid_style: str) -> None:
                 )
                 control(ui.button(
                     "Set loop",
-                    on_click=lambda: asyncio.create_task(
+                    on_click=lambda: (
                         set_loop(client, float(loop_start_input.value or 0.0), float(loop_end_input.value or 0.0))
                     ),
                 ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #aaa;"))
                 control(ui.button(
-                    "Stop looping", on_click=lambda: asyncio.create_task(stop_looping(client))
+                    "Stop looping", on_click=lambda: stop_looping(client)
                 ).classes("dnd-btn-ghost").style("font-size: 11px; padding: 3px 10px; color: #666;"))
 
             with ui.row().classes("items-center").style("gap: 6px; width: 100%;"):
                 ui.label("Vol").style("color: #666; font-size: 10px; width: 26px;").tooltip("0% and up")
                 ui.slider(
                     min=0, max=200, step=5, value=100,
-                    on_change=lambda e: asyncio.create_task(set_volume(client, e.value)),
+                    on_change=lambda e: set_volume(client, e.value),
                 ).style("flex: 1;")
             with ui.row().classes("items-center").style("gap: 6px; width: 100%;"):
                 ui.label("Pitch").style("color: #666; font-size: 10px; width: 26px;").tooltip("Independent of speed")
                 ui.slider(
                     min=-100, max=100, step=5, value=0,
-                    on_change=lambda e: asyncio.create_task(set_pitch(client, e.value)),
+                    on_change=lambda e: set_pitch(client, e.value),
                 ).style("flex: 1;")
             with ui.row().classes("items-center").style("gap: 6px; width: 100%;"):
                 ui.label("Speed").style("color: #666; font-size: 10px; width: 26px;").tooltip("Independent of pitch")
                 ui.slider(
                     min=-100, max=100, step=5, value=0,
-                    on_change=lambda e: asyncio.create_task(set_speed(client, e.value)),
+                    on_change=lambda e: set_speed(client, e.value),
                 ).style("flex: 1;")
 
         def _set(key: str, value, apply) -> None:
@@ -605,7 +638,7 @@ def _sfx_panel(client, *, grid_style: str) -> None:
             for name in files:
                 ui.button(
                     name,
-                    on_click=lambda _, n=name: asyncio.create_task(play_sfx(client, n)),
+                    on_click=lambda _, n=name: play_sfx(client, n),
                 ).classes("dnd-btn").style("font-size: 11px; padding: 4px 10px;")
 
 
@@ -631,13 +664,16 @@ def _ambient_panel(client, *, grid_style: str) -> None:
             await stop_ambience(client)
 
         with ui.row().classes("items-center").style("gap: 8px; width: 100%;"):
-            ui.button("Play", on_click=lambda: asyncio.create_task(play())).classes("dnd-btn").style(
+            ui.button("Play", on_click=lambda: play()).classes("dnd-btn").style(
                 "font-size: 12px; padding: 4px 12px;"
             )
-            ui.button("Stop", on_click=lambda: asyncio.create_task(stop())).classes("dnd-btn-ghost").style(
+            ui.button("Stop", on_click=lambda: stop()).classes("dnd-btn-ghost").style(
                 "font-size: 12px; padding: 4px 12px; color: #666;"
             )
+            async def set_volume_saved(e) -> None:
+                await set_ambience_volume(client, e.value)
+                save_options()
+
             ui.slider(
-                min=0, max=1, step=0.05, value=options.get("ambience_volume", 0.5),
-                on_change=lambda e: asyncio.create_task(set_ambience_volume(client, e.value)),
-            ).style("flex: 1;")
+                min=0, max=1, step=0.05, value=options.get("ambience_volume", 0.5), on_change=set_volume_saved,
+            ).style("flex: 1; min-width: 80px;")

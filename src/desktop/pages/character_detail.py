@@ -1,19 +1,22 @@
+from weakref import WeakKeyDictionary
+
 from nicegui import ui
 
 import desktop.state as state
 from core.constants import ABILITY_SCORES, ALL_SKILLS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.i18n import options, t
-from core.models import DemonCharacter, Action, AttackForm, Item
-from core.attack_forms import available_forms, is_innate_for
+from core.models import DemonCharacter, Action, Item
+from core.attack_forms import available_forms
 from core.shapeshifts import SHAPESHIFT_POOL
 from core.species import DEFAULT_CONTROL_COST, KNOWABLE_ELEMENTS
 from desktop.cpu_level_picker import cpu_level_picker
 from desktop.actions_editor import actions_editor
+from desktop.forms_editor import forms_editor
 from desktop.exporting import export_one
 from core.demons import DEMON_TYPES
 from core.describe import AFFINITY_COLORS, AFFINITY_EFFECTS, action_badges, affinity_note, affinity_rows, demon_type_summary
 from desktop.species_ui import (
-    chip, form_tooltip, hint, lore_block, rank_options, shapeshift_summary, size_text, small_heading, traversal_effects,
+    chip, form_tooltip, hint, lore_block, rank_options, shapeshift_summary, size_text, small_heading,
 )
 from core.validation import check_skill_rank, skill_rank_text
 
@@ -77,7 +80,7 @@ def character_detail_view() -> None:
     @ui.refreshable
     def tab_bar_ref() -> None:
         with ui.row().style(
-            "padding: 0 12px 8px; gap: 6px; border-bottom: 1px solid #2a2a2a;"
+            "padding: 0 12px 8px; gap: 6px; width: 100%; border-bottom: 1px solid #2a2a2a;"
             "overflow-x: auto; flex-wrap: nowrap;"
         ):
             for tab in CHARACTER_SHEET_TABS:
@@ -153,14 +156,17 @@ def _section(label: str, value: str) -> None:
         ui.label(value or "—").style("color: white; font-size: 14px;")
 
 
+_ROW_WIDTH = "width: 100%; max-width: 640px; box-sizing: border-box;"  # a list's rows all as wide as each other
+
+
 def _stat_row(label: str, value: int, exp: int | None, current: int | None = None) -> None:
     """A stat, with its exp bar toward the next point (value + 1 exp; exp None: none, for a demon,
     which doesn't level up)."""
     progress = min(exp / (value + 1), 1.0) if exp is not None and value >= 0 else 0.0
-    val_text = f"{current}/{value}" if current is not None else str(value)
+    val_text = f"{current:g}/{value:g}" if current is not None else f"{value:g}"  # (:g: Speed is a float)
 
     with ui.element("div").style(
-        "display: flex; align-items: center; gap: 8px;"
+        "display: flex; align-items: center; gap: 8px;" + _ROW_WIDTH +
         "padding: 6px 0; border-bottom: 1px solid #111;"
     ):
         ui.label(label).style("color: white; font-size: 13px; width: 130px; flex-shrink: 0;")
@@ -169,7 +175,7 @@ def _stat_row(label: str, value: int, exp: int | None, current: int | None = Non
             return
         with ui.element("div").classes("stat-bar").style("flex: 1;"):
             ui.element("div").classes("stat-bar-fill").style(f"width: {progress*100:.1f}%;")
-        ui.label(f"{exp}/{value + 1}").style("color: #555; font-size: 10px; width: 60px; text-align: right;")
+        ui.label(f"{exp:g}/{value + 1:g}").style("color: #555; font-size: 10px; width: 60px; text-align: right;")
 
 
 def _render_overview(character: DemonCharacter) -> None:
@@ -242,7 +248,7 @@ def _attack_limit_editor(character: DemonCharacter) -> None:
         )
         ui.number(
             value=getattr(character, "attack_limit", 1), min=1,
-            on_change=lambda e: setattr(character, "attack_limit", int(e.value or 1)),
+            on_change=lambda e: setattr(character, "attack_limit", max(1, int(e.value or 1))),
         ).style("width: 90px; background: #1e1e1e; color: white;").props("dense outlined")
 
 
@@ -312,16 +318,17 @@ def _affinities(character: DemonCharacter) -> None:
         hint(note)
     for element, affinity in affinity_rows(character):
         color = AFFINITY_COLORS.get(affinity, "#666666")
-        with ui.element("div").style("display: flex; align-items: center; gap: 8px; padding: 4px 0;"
+        with ui.element("div").style("display: flex; align-items: center; gap: 8px; padding: 4px 0;" + _ROW_WIDTH +
                                      " border-bottom: 1px solid #111;"):
             ui.label(element.title()).style("color: white; font-size: 13px; width: 130px; flex-shrink: 0;")
             ui.label(affinity.upper()).style(f"color: {color}; font-weight: bold; font-size: 12px; width: 70px;")
             ui.label(AFFINITY_EFFECTS.get(affinity, "")).style("color: #666; font-size: 11px;")
 
 
-# What each character's Experience tab can undo (most recent last), by id: it survives the tab
-# being redrawn, not the app restarting. Each entry: (amount, DemonCharacter.exp_snapshot from before it).
-_exp_undo: dict[int, list[tuple]] = {}
+# What each character's Experience tab can undo (most recent last): it survives the tab
+# being redrawn, not the app restarting (weakly: a deleted character's undos go with it). Each
+# entry: (amount, DemonCharacter.exp_snapshot from before it).
+_exp_undo: WeakKeyDictionary = WeakKeyDictionary()
 
 
 def _render_experience(character: DemonCharacter, refresh) -> None:
@@ -334,7 +341,7 @@ def _render_experience(character: DemonCharacter, refresh) -> None:
     ui.label("When the DM awards experience, add it to the stat they name. Raising a stat by one costs "
              "its current value + 1 exp, and whatever's left over counts toward the next point.").style(
         "color: #888; font-size: 12px; margin-bottom: 8px;")
-    undo = _exp_undo.setdefault(id(c), [])
+    undo = _exp_undo.setdefault(c, [])
 
     def add(stat: str, box) -> None:
         amount = box.value
@@ -350,7 +357,7 @@ def _render_experience(character: DemonCharacter, refresh) -> None:
             return
         undo.append(before)
         name = t(stat)
-        ui.notify(f"{name} +{int(amount)} exp" + (f": {name} went up {gained} to {getattr(c, attr)}!" if gained else ""),
+        ui.notify(f"{name} +{int(amount)} exp" + (f": {name} went up {gained:g} to {getattr(c, attr):g}!" if gained else ""),
                   type="positive")
         refresh()
 
@@ -370,13 +377,13 @@ def _render_experience(character: DemonCharacter, refresh) -> None:
         value, exp, needed = getattr(c, "max_health" if stat == "health" else stat), getattr(c, f"{stat}_exp"), \
             c.exp_needed(stat)
         with ui.element("div").style(
-            "display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #111;"
+            "display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid #111;" + _ROW_WIDTH
         ):
             ui.label(t(stat)).style("color: white; font-size: 13px; width: 130px; flex-shrink: 0;")
-            ui.label(str(value)).style("color: #cc2222; font-weight: bold; font-size: 13px; width: 40px;")
+            ui.label(f"{value:g}").style("color: #cc2222; font-weight: bold; font-size: 13px; width: 40px;")
             with ui.element("div").classes("stat-bar").style("flex: 1; min-width: 80px;"):
                 ui.element("div").classes("stat-bar-fill").style(f"width: {min(exp / needed, 1.0) * 100:.1f}%;")
-            ui.label(f"{exp}/{needed} exp").style("color: #777; font-size: 11px; width: 80px; text-align: right;")
+            ui.label(f"{exp:g}/{needed:g} exp").style("color: #777; font-size: 11px; width: 80px; text-align: right;")
             box = ui.number(placeholder="exp", min=1, step=1, format="%d").style(
                 "width: 90px; background: #1e1e1e; color: white;").props("dense outlined")
             box.on("keydown.enter", lambda stat=stat, box=box: add(stat, box))
@@ -417,7 +424,7 @@ def _render_skills(character: DemonCharacter) -> None:
     bonus_labels: dict[str, ui.label] = {}
     for skill in ALL_SKILLS:
         with ui.element("div").classes("dnd-card").style(
-            "display: flex; align-items: center; gap: 10px; padding: 8px 14px; margin-bottom: 6px;"
+            "display: flex; align-items: center; gap: 10px; padding: 8px 14px; margin-bottom: 6px;" + _ROW_WIDTH
         ):
             ui.label(skill).style("color: white; font-size: 13px; flex: 1;")
             ui.label(SKILL_ABILITIES[skill][:3].upper()).style("color: #666; font-size: 10px; width: 28px;")
@@ -446,34 +453,7 @@ def _render_skills(character: DemonCharacter) -> None:
 def _render_actions(character: DemonCharacter, refresh_tab) -> None:
     @ui.refreshable
     def forms_section() -> None:
-        forms = [f for f in getattr(character, "known_forms", []) if isinstance(f, AttackForm)]
-        if character.current_demon_type is not None:
-            forms = character.attack_forms  # a Demon's two attacks come from its type, not known_forms
-        ui.label("ATTACK FORMS").style(
-            "color: #555; font-size: 10px; font-weight: bold; font-family: 'Cinzel', serif; margin-bottom: 6px;"
-        )
-        if not forms:
-            ui.label(t("no_actions")).style("color: #555; font-style: italic; font-size: 12px;")
-        for f in forms:
-            with ui.element("div").classes("dnd-card").style("padding: 12px 14px; margin-bottom: 8px;"):
-                ui.label(f.name + (" (melee)" if f.is_melee and not f.is_traversal else "")
-                         + (" — always has it" if is_innate_for(f, character.species) else "")).style(
-                    "color: white; font-size: 14px; font-weight: bold;"
-                )
-                ui.label(f.description).style("color: #888; font-size: 12px; margin-top: 4px;")
-                with ui.row().style("gap: 12px; flex-wrap: wrap; margin-top: 6px;"):
-                    if f.is_traversal:
-                        badges = ["traversal — for getting around the map, not for attacking", traversal_effects(f)]
-                    else:
-                        badges = [
-                            *([f"{f.type.lower()} form"] if hasattr(f, "type") else []),
-                            *([f"always {f.element}"] if f.element else []),
-                            f"range {f.range}", f"+{f.bonus}", f"dmg ×{f.damage_multiplier}",
-                            *([f"×{f.melee_damage_multiplier} up close"] if f.melee_damage_multiplier != 1 else []),
-                            f"heal ×{f.heal_multiplier}", f"{f.cost} attack(s)",
-                        ]
-                    for badge in badges:
-                        ui.label(badge).style("color: #aaa; font-size: 11px;")
+        forms_editor(character, forms_section.refresh)  # desktop/forms_editor.py: honours the DM's lock
         _form_picker(character, forms_section.refresh)
         _traversal_picker(character, forms_section.refresh)
         _demon_type_picker(character, refresh_tab)  # a demon's type changes its elements and Actions too
@@ -537,6 +517,9 @@ def _form_picker(character: DemonCharacter, refresh_forms) -> None:
     species = character.species_data
     if not (species and species.form_pool):
         return
+    pool = available_forms(species.form_pool, species.name)
+    if not pool:
+        return  # what the species has is built in; anything else is a custom form (forms_editor)
     small_heading("KNOWN WEAPONS" if species.form_pool == "weapons" else "KNOWN FORMS")
     limit = character.form_limit
     owned = {f.name for f in character.known_forms}
@@ -547,7 +530,7 @@ def _form_picker(character: DemonCharacter, refresh_forms) -> None:
         hint(f"A {species.name} with {character.strength} strength can have {limit} "
              f"(one per 25 strength, at most 8) — has {len(owned)}{over}.")
     with ui.row().style("gap: 8px; flex-wrap: wrap;"):
-        for name, pool_form in available_forms(species.form_pool, species.name).items():
+        for name, pool_form in pool.items():
             def toggle(name=name, has=name in owned) -> None:
                 try:
                     character.forget_form(name) if has else character.learn_form(name)

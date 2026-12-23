@@ -83,7 +83,7 @@ def character_creator_view() -> None:
 
     def set_field(key, caster=lambda v: v):
         def _on_change(e) -> None:
-            form[key] = caster(e.value)
+            form[key] = caster(0 if e.value is None else e.value)  # (None: a number field cleared)
         return _on_change
 
     with ui.column().style("flex: 1; overflow-y: auto; padding: 20px; gap: 4px; max-width: 640px;"):
@@ -189,7 +189,10 @@ def character_creator_view() -> None:
                 _section_label("WEAPON FORMS" if primary.form_pool == "weapons" else "FORMS")
             if innate:
                 hint(f"Every {primary.name} always has: {', '.join(f.name for f in innate)}.")
-            if primary and primary.form_pool:
+            learnable = available_forms(primary.form_pool, primary.name) if primary and primary.form_pool else {}
+            if primary and primary.form_pool == "weapons":
+                hint("Custom weapon forms are added on the character's sheet (Actions tab).")
+            if learnable:
                 limit = primary.max_forms(form["strength"]) if primary.max_forms else None
                 hint(
                     (f"A {primary.name} with {form['strength']} strength can have {limit} "
@@ -197,7 +200,7 @@ def character_creator_view() -> None:
                      if limit is not None else "Tap a form to toggle whether this character starts with it.")
                 )
                 with ui.row().style("gap: 8px; flex-wrap: wrap;"):
-                    for name, pool_form in available_forms(primary.form_pool, primary.name).items():
+                    for name, pool_form in learnable.items():
                         def toggle_form(name=name) -> None:
                             if name in form["forms"]:
                                 form["forms"].discard(name)
@@ -385,6 +388,8 @@ def _section_label(text: str) -> None:
 
 
 def _create(form: dict) -> None:
+    if form.get("created"):
+        return  # a double click: the first one already made it, and this screen is on its way out
     name = form["name"].strip()
     if not name:
         ui.notify("Give the character a name.", type="negative")
@@ -409,7 +414,7 @@ def _create(form: dict) -> None:
         puppet_difficulty=form["puppet_difficulty"],
         background=form["background"].strip(),
         appearance=form["appearance"].strip(),
-        health=form["health"], strength=form["strength"], defense=form["defense"],
+        health=max(1, form["health"]), strength=form["strength"], defense=form["defense"],
         speed=form["speed"], technique=form["technique"], support=form["support"],
         vigor=form["vigor"], dexterity=form["dexterity"], constitution=form["constitution"],
         intelligence=form["intelligence"], wisdom=form["wisdom"], charisma=form["charisma"],
@@ -417,7 +422,7 @@ def _create(form: dict) -> None:
         skill_bonuses={skill: bonus for skill, bonus in form["skill_bonuses"].items() if bonus},
         proficiency_bonus=form["proficiency_bonus"],
         image=form["image"].strip() or None, icon=form["icon"].strip() or None,
-        initiative_bonus=form["initiative_bonus"], attack_limit=form["attack_limit"],
+        initiative_bonus=form["initiative_bonus"], attack_limit=max(1, form["attack_limit"]),
         known_elements=sorted(form["known_elements"]),
         credits=form["credits"],
     )
@@ -437,6 +442,7 @@ def _create(form: dict) -> None:
         ui.notify(f"{t('error')}: {exc}", type="negative")
         return
 
+    form["created"] = True
     ui.notify(f"{name} created.", type="positive")
     state.selected_character = character
     state.page_subroute = ""

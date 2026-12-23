@@ -7,24 +7,26 @@ Mobile builds should exclude this module entirely.
 """
 from __future__ import annotations
 
-import asyncio
-from nicegui import ui, Client
+import html
+import os
+import webbrowser
+
+from nicegui import Client, app, ui
 
 from desktop.theme import apply_global_styles
 
 # ── Shared push state ─────────────────────────────────────────────────────────
-# Each connected display client has a queue. push_content() feeds all of them.
-# _current holds the last pushed payload so a freshly opened window shows it
-# immediately rather than starting blank.
+# The open display windows by client id. push_content() redraws all of them. _current holds the last
+# pushed payload so a freshly opened window shows it immediately rather than starting blank.
 
-_queues: dict[str, asyncio.Queue] = {}
+_windows: dict[str, tuple[Client, ui.element]] = {}
 _current: dict = {"type": "clear"}
 
 
 async def push_content(content: dict) -> None:
     """
     Push display content to every open display window.
-    Called from the Tables operation window.
+    Called from the Tables and DM Operator screens.
 
     content shapes:
         {"type": "clear"}
@@ -34,12 +36,38 @@ async def push_content(content: dict) -> None:
     """
     global _current
     _current = content
-    for q in list(_queues.values()):
-        await q.put(content)
+    for _, wrapper in list(_windows.values()):
+        _render(wrapper, content)
+
+
+async def push_fields(text: str | None, url: str | None, caption: str | None = "") -> None:
+    """Push what's typed in the text / image / caption fields, saying so if there's nothing to push or
+    nowhere for it to show."""
+    text, url, caption = ((value or "").strip() for value in (text, url, caption))
+    if text and url:
+        content = {"type": "both", "text": text, "url": url, "caption": caption}
+    elif url:
+        content = {"type": "image", "url": url, "caption": caption}
+    elif text:
+        content = {"type": "text", "text": text}
+    else:
+        ui.notify("Type some text or an image address to show first.", type="warning")
+        return
+    await push_content(content)
+    if not display_client_count():
+        ui.notify("No display window is open: it'll show this once you open one.", type="info")
 
 
 def display_client_count() -> int:
-    return len(_queues)
+    return sum(client.has_socket_connection for client, _ in _windows.values())
+
+
+def open_display_window() -> None:
+    """Open the display in a browser window of its own."""
+    if app.native.main_window is not None:  # the desktop window can't open tabs: use the real browser
+        webbrowser.open(f"http://127.0.0.1:{os.environ.get('PORT', 8080)}/dm_display")
+    else:
+        ui.navigate.to("/dm_display", new_tab=True)
 
 
 # ── Page ──────────────────────────────────────────────────────────────────────
@@ -70,22 +98,10 @@ async def dm_display_page(client: Client) -> None:
         "color: #333; font-size: 10px; letter-spacing: 0.15em; z-index: 10;"
     )
 
-    # Register this client's queue and show current state
-    q: asyncio.Queue = asyncio.Queue()
-    _queues[client.id] = q
+    # Kept until the window is really gone (not just reconnecting), and show what's on now.
+    _windows[client.id] = (client, content_wrapper)
+    client.on_delete(lambda: _windows.pop(client.id, None))
     _render(content_wrapper, _current)
-
-    async def update_loop() -> None:
-        while True:
-            content = await q.get()
-            _render(content_wrapper, content)
-
-    asyncio.create_task(update_loop())
-
-    async def on_disconnect() -> None:
-        _queues.pop(client.id, None)
-
-    client.on_disconnect(on_disconnect)
 
 
 def _render(wrapper: ui.element, content: dict) -> None:
@@ -104,7 +120,7 @@ def _render(wrapper: ui.element, content: dict) -> None:
             _image_block(content.get("url", ""), content.get("caption", ""))
 
         elif ctype == "both":
-            _image_block(content.get("url", ""), "")
+            _image_block(content.get("url", ""), content.get("caption", ""))
             if content.get("text"):
                 _text_block(content["text"], overlay=True)
 
@@ -125,8 +141,9 @@ def _text_block(text: str, overlay: bool = False) -> None:
 def _image_block(url: str, caption: str) -> None:
     if not url:
         return
-    ui.image(url).style(
-        "max-width: 90vw; max-height: 85vh; object-fit: contain;"
+    # A plain <img>: Quasar's image has no size of its own in this centred column, so it showed nothing.
+    ui.element("img").props(f'src="{html.escape(url)}"').style(
+        "max-width: 90vw; max-height: 80vh; min-height: 0; object-fit: contain;"
     )
     if caption:
         ui.label(caption).style(

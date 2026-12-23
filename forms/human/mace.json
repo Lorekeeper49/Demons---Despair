@@ -1,0 +1,15 @@
+{
+    "name": "Mace",
+    "description": "A flanged club.",
+    "range": 1,
+    "bonus": 0,
+    "damage_multiplier": 1.25,
+    "heal_multiplier": 1.0,
+    "cost": 2,
+    "can_equip": [
+        "Human"
+    ],
+    "innate_for": [
+        "Human"
+    ]
+}

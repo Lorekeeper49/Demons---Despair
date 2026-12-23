@@ -8,6 +8,7 @@ import random
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from tests.support import choices, foe, make, run, slash, strategy, tactics, use_dice
 import core.attack_forms as A
@@ -24,25 +25,28 @@ DIFFICULT, DANGEROUS, VOID = SquareType.DIFFICULT, SquareType.DANGEROUS, SquareT
 WEAPON_USERS = ("Human", "Necrowitch", "Puppeteer")
 
 
-class Pools(unittest.TestCase):
-    def test_every_weapon_user_gets_the_whole_weapon_list(self):
-        weapons = {name for name, form in ATTACK_FORM_POOL.items() if not form.innate_for or name == "Bare Hands"}
-        self.assertGreaterEqual(len(weapons), 50)
-        for species in WEAPON_USERS:
-            self.assertEqual(set(available_forms("weapons", species)), weapons, species)
+def _weapons(*names):
+    """Put made-up weapons in the pool for a while: the game has no ready-made ones."""
+    return patch.dict(ATTACK_FORM_POOL, {name: AttackForm(name, "a test weapon") for name in names})
 
-    def test_bare_hands_is_a_weapon(self):
+
+class Pools(unittest.TestCase):
+    def test_weapons_are_built_in_not_picked(self):
+        """On purpose: the only ready-made forms are the ones a species always has."""
+        self.assertEqual([name for name, form in ATTACK_FORM_POOL.items() if not form.innate_for], [])
         for species in WEAPON_USERS:
-            self.assertIn("Bare Hands", available_forms("weapons", species))
+            self.assertEqual(available_forms("weapons", species), {}, species)
+
+    def test_a_weapon_put_in_the_pool_is_offered_to_every_weapon_user(self):
+        with _weapons("Test Club"):
+            for species in WEAPON_USERS:
+                self.assertEqual(list(available_forms("weapons", species)), ["Test Club"])
 
     def test_nothing_with_gunpowder(self):
         for name, form in ATTACK_FORM_POOL.items():
             text = f"{name} {form.description}".lower()
             for word in ("gun", "bomb", "musket", "cannon", "pistol", "arquebus", "grenade", "powder"):
                 self.assertNotIn(word, text, name)
-
-    def test_whips_are_chain(self):
-        self.assertIn("chain", ATTACK_FORM_POOL["Whip"].description.lower())
 
     def test_origins_get_five_traversal_forms_and_one_attack(self):
         traversal = filter_origin_forms(species=["Origin"], form_type="TRAVERSAL")
@@ -66,10 +70,8 @@ class Pools(unittest.TestCase):
 
     def test_nobody_else_can_learn_species_forms(self):
         for species in WEAPON_USERS:
-            self.assertFalse(any(f.element or f.innate_for not in ([], ["Skinwalker"])
+            self.assertFalse(any(f.element or f.innate_for
                                  for f in available_forms("weapons", species).values()))
-        self.assertEqual(innate_forms("Human"), [])
-        self.assertEqual([f.name for f in innate_forms("Skinwalker")], ["Bare Hands"])
 
     def test_innate_forms_are_not_offered_to_learn(self):
         self.assertNotIn("MAGIC BLASTER", available_forms("origin", "Origin"))
@@ -122,24 +124,26 @@ class InnateForms(unittest.TestCase):
         state["known_forms"] = []
         old = DemonCharacter.__new__(DemonCharacter)
         old.__setstate__(state)
-        self.assertEqual([f.name for f in old.known_forms], ["MAGIC BLASTER"])
+        self.assertEqual([f.name for f in old.known_forms], ["MAGIC BLASTER", "Bare Hands"])
 
     def test_no_duplicates_through_json_or_pickle(self):
         dragon = make(DemonCharacter, "D", species="Dragonborn", known_forms=[])
-        self.assertEqual(len(character_from_dict(dragon.to_dict()).known_forms), 9)
-        self.assertEqual(len(pickle.loads(pickle.dumps(dragon)).known_forms), 9)
+        self.assertEqual(len(character_from_dict(dragon.to_dict()).known_forms), 10)  # nine and Bare Hands
+        self.assertEqual(len(pickle.loads(pickle.dumps(dragon)).known_forms), 10)
 
-    def test_puppeteers_learn_weapons_and_bare_hands(self):
+    def test_puppeteers_learn_weapons(self):
         pup = make(DemonCharacter, "P", species="Puppeteer", known_forms=[])
-        pup.learn_form("Bare Hands")
-        pup.learn_form("Longbow")
-        self.assertEqual([f.name for f in pup.known_forms], ["Bare Hands", "Longbow"])
+        with _weapons("Test Club", "Test Bow"):
+            pup.learn_form("Test Club")
+            pup.learn_form("Test Bow")
+        self.assertEqual([f.name for f in pup.known_forms], ["Test Club", "Test Bow"])
 
-    def test_bare_hands_counts_toward_a_necrowitchs_cap(self):
+    def test_a_necrowitch_is_held_to_its_cap(self):
         witch = make(DemonCharacter, "N", species="Necrowitch", secondary_species="Human", strength=25, known_forms=[])
-        witch.learn_form("Bare Hands")
-        with self.assertRaises(ValueError):
-            witch.learn_form("Sword")
+        with _weapons("Test Club", "Test Bow"):
+            witch.learn_form("Test Club")
+            with self.assertRaises(ValueError):
+                witch.learn_form("Test Bow")
 
 
 def _dragon(cls=DemonCharacter, name="Dragon", **kw):
@@ -366,16 +370,13 @@ class CPUAndForms(unittest.TestCase):
                 make(cls, prefix + " Dragon", species="Dragonborn", known_forms=[], level=level, speed=4),
                 make(cls, prefix + " Origin", species="Origin", level=level, speed=3, known_elements=["FIRE"],
                      known_forms=[RUNNER, FLYER, DIGGER], traversal_form="Runner"),
-                make(cls, prefix + " Pup", species="Puppeteer", level=level, known_forms=[],
+                make(cls, prefix + " Pup", species="Puppeteer", level=level, known_forms=[slash()],
                      control_cost=4, puppet_difficulty=12),
             ]
 
         async def play(a, b, seed):
             random.seed(seed)
             allies, enemies = team(CPUAlly, a, "A"), team(CPUEnemy, b, "B")
-            for character in enemies + allies:
-                if character.species == "Puppeteer":
-                    character.learn_form("Bare Hands")
             grid = Grid(rows=6, cols=8, default=SquareType.DEFAULT)
             for r in range(1, 5):
                 grid.set(r, 4, VOID)

@@ -1,23 +1,18 @@
 from __future__ import annotations
 
-import asyncio
-import webbrowser
-from datetime import datetime
-from nicegui import ui, context
+from nicegui import ui
 
 from core.i18n import t
 from desktop.network import network
-from desktop.pages.dm_display import push_content, display_client_count
-
-# Port must match ui.run(port=...) in main.py
-_APP_PORT = 8080
+from desktop.pages.dm_display import push_content, push_fields, display_client_count, open_display_window
 
 _RENDER_URL_PLACEHOLDER = "wss://your-app.onrender.com/ws"
 
 
 async def tables_view() -> None:
-    client = context.client
-    ui.query("body").style("margin: 0;")
+    # Scrolls as a whole page, whatever the screen it was opened from left behind (see the creator).
+    ui.query("body").style("margin: 0; overflow: auto;")
+    ui.query(".q-page").style("display: block; height: auto;")
 
     # ── Header ────────────────────────────────────────────────────────────────
 
@@ -38,11 +33,11 @@ async def tables_view() -> None:
 
     # ── Main layout ───────────────────────────────────────────────────────────
 
-    with ui.column().style("flex: 1; padding: 16px; gap: 16px; min-height: 0;"):
+    with ui.column().style("width: 100%; flex: 1; padding: 16px; gap: 16px; min-height: 0;"):
 
         # ── Connection card ───────────────────────────────────────────────────
 
-        conn_card = ui.element("div").classes("dnd-card").style("padding: 16px;")
+        conn_card = ui.element("div").classes("dnd-card").style("padding: 16px; width: 100%;")
         with conn_card:
             ui.label("Session").style(
                 "color: #888; font-size: 11px; font-weight: bold; letter-spacing: 0.1em; margin-bottom: 10px;"
@@ -61,14 +56,14 @@ async def tables_view() -> None:
                     "border-radius: 6px; padding: 6px 10px; font-size: 13px; width: 150px;"
                 ).props("outlined dense")
 
-                connect_btn = ui.button("Connect", on_click=lambda: asyncio.create_task(
+                connect_btn = ui.button("Connect", on_click=lambda: (
                     _do_connect(url_input.value, name_input.value)
                 )).classes("dnd-btn").style("padding: 6px 18px;")
 
         # ── DM Display card ──────────────────────────────────────────────────────
         # Desktop / DM only — NOT COMPATIBLE WITH MOBILE.
 
-        with ui.element("div").classes("dnd-card").style("padding: 16px;"):
+        with ui.element("div").classes("dnd-card").style("padding: 16px; width: 100%;"):
             with ui.row().classes("w-full items-center justify-between").style("margin-bottom: 12px;"):
                 ui.label("DM Display").style(
                     "color: #888; font-size: 11px; font-weight: bold; letter-spacing: 0.1em;"
@@ -78,7 +73,7 @@ async def tables_view() -> None:
                 )
                 ui.button(
                     "Open Display Window",
-                    on_click=lambda: webbrowser.open(f"http://127.0.0.1:{_APP_PORT}/dm_display"),
+                    on_click=open_display_window,
                 ).classes("dnd-btn").style("font-size: 11px; padding: 4px 12px;")
 
             with ui.column().style("gap: 8px; width: 100%;"):
@@ -101,19 +96,13 @@ async def tables_view() -> None:
 
             with ui.row().style("gap: 8px; flex-wrap: wrap;"):
                 async def _push_display() -> None:
-                    text = display_text_input.value.strip()
-                    url  = display_image_input.value.strip()
-                    cap  = display_caption_input.value.strip()
-                    if text and url:
-                        await push_content({"type": "both", "text": text, "url": url, "caption": cap})
-                    elif url:
-                        await push_content({"type": "image", "url": url, "caption": cap})
-                    elif text:
-                        await push_content({"type": "text", "text": text})
-                    display_count_label.text = f"{display_client_count()} window(s) open"
+                    await push_fields(display_text_input.value, display_image_input.value, display_caption_input.value)
 
                 async def _clear_display() -> None:
                     await push_content({"type": "clear"})
+
+                # Kept current: a window can be opened or closed at any time.
+                ui.timer(2.0, lambda: display_count_label.set_text(f"{display_client_count()} window(s) open"))
 
                 ui.button("Push", on_click=_push_display).classes("dnd-btn").style("padding: 6px 20px;")
                 ui.button("Clear", on_click=_clear_display).classes("dnd-btn-ghost").style(
@@ -129,11 +118,11 @@ async def tables_view() -> None:
 
         @ui.refreshable
         def recipient_chips() -> None:
-            recipients_row.clear()
-            with recipients_row:
+            with ui.element("div").style("display: flex; align-items: center; gap: 8px; flex-wrap: wrap;"):
                 ui.label("To:").style("color: #888; font-size: 12px; flex-shrink: 0;")
-                for c in network.available_clients:
+                for c in [*network.available_clients, *network.missing_recipients]:
                     selected = c in network.recipients
+                    gone = "" if c in network.available_clients else " (offline)"
                     chip = ui.element("div").style(
                         f"padding: 4px 10px; border-radius: 12px; cursor: pointer; font-size: 12px;"
                         f"border: 1px solid {'#cc2222' if selected else '#333'};"
@@ -141,16 +130,19 @@ async def tables_view() -> None:
                         f"color: {'white' if selected else '#888'};"
                     ).on("click", lambda _, name=c: _toggle_recipient(name, recipient_chips))
                     with chip:
-                        ui.label(f"{'✓ ' if selected else ''}{c}")
+                        ui.label(f"{'✓ ' if selected else ''}{c}{gone}")
                 if not network.available_clients:
                     ui.label("No other players connected.").style("color: #555; font-size: 12px; font-style: italic;")
                 if not network.recipients:
                     ui.label("(broadcast to all)").style("color: #444; font-size: 11px; font-style: italic;")
 
+        with recipients_row:
+            recipient_chips()
+
         # ── Message log ───────────────────────────────────────────────────────
 
         log_scroll = ui.scroll_area().style(
-            "flex: 1; min-height: 200px; background: #0a0a0a;"
+            "height: 240px; width: 100%; background: #0a0a0a;"  # (a scroll area needs a real height, not a min-height)
             "border: 1px solid #1e1e1e; border-radius: 6px; padding: 8px;"
         )
         with log_scroll:
@@ -170,9 +162,9 @@ async def tables_view() -> None:
                 "background: #1e1e1e; color: white; border: 1px solid #333;"
                 "border-radius: 6px; padding: 6px 10px; font-size: 13px; flex: 1;"
             ).props("outlined dense")
-            msg_input.on("keydown.enter", lambda: asyncio.create_task(_send(msg_input)))
+            msg_input.on("keydown.enter", lambda: _send(msg_input))
 
-            ui.button("Send", on_click=lambda: asyncio.create_task(_send(msg_input))).classes(
+            ui.button("Send", on_click=lambda: _send(msg_input)).classes(
                 "dnd-btn"
             ).style("padding: 6px 20px;")
 
@@ -192,42 +184,51 @@ async def tables_view() -> None:
     async def _do_connect(url: str, name: str) -> None:
         if network.connected:
             await network.disconnect()
-            _set_connected(False)
-            recipient_chips.refresh()
             return
 
-        name = name.strip() or "Player"
+        name = (name or "").strip() or "Player"
         ui.notify(f"Connecting as {name}…", type="info")
-        err = await network.connect(url, name)
+        connect_btn.disable()
+        err = await network.connect(url.strip(), name)
+        connect_btn.enable()
         if err:
             ui.notify(f"Connection failed: {err}", type="negative")
             return
-        _set_connected(True)
         ui.notify("Connected!", type="positive")
 
     async def _send(inp: ui.input) -> None:
         content = inp.value
         if not content.strip():
             return
-        inp.value = ""
-        await network.send_chat(content)
+        error = await network.send_chat(content)
+        if error:
+            ui.notify(f"Not sent: {error}.", type="negative")
+        else:
+            inp.value = ""
 
     def _on_message(msg: dict) -> None:
+        if log_col.is_deleted:
+            return
         with log_col:
             _append_message_widget(msg)
         log_scroll.scroll_to(percent=1.0)
 
     def _on_client_list(clients: list[str]) -> None:
-        recipient_chips.refresh()
+        if not recipients_row.is_deleted:
+            recipient_chips.refresh()
+
+    def _on_status(connected: bool) -> None:
+        if not recipients_row.is_deleted:
+            _set_connected(connected)
 
     # Register live callbacks for this page visit
     network.on_message = _on_message
     network.on_client_list = _on_client_list
+    network.on_status = _on_status
 
     # Sync initial state if already connected
     if network.connected:
         _set_connected(True)
-        recipient_chips.refresh()
 
 
 def _toggle_recipient(name: str, refresh_fn) -> None:

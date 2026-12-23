@@ -197,6 +197,11 @@ def open_action_creator(character, on_saved, existing: Action = None) -> None:
 
 def import_action_files(character, on_saved) -> None:
     """Pick .json files of Actions (each one Action, or a list of them) and copy each onto `character`."""
+    pick_and_import("Import Action JSON", lambda paths: add_actions_from_files(character, paths), on_saved)
+
+
+def pick_and_import(title: str, add, on_saved) -> None:
+    """Pick .json files and hand their paths to `add`, which returns (names added, problems)."""
     try:
         import tkinter as tk
         from tkinter import filedialog
@@ -204,13 +209,13 @@ def import_action_files(character, on_saved) -> None:
         root.withdraw()
         root.attributes("-topmost", True)
         try:
-            paths = filedialog.askopenfilenames(title="Import Action JSON", filetypes=[("JSON files", "*.json")])
+            paths = filedialog.askopenfilenames(title=title, filetypes=[("JSON files", "*.json")])
         finally:
             root.destroy()
     except Exception as exc:
         ui.notify(f"Couldn't open a file dialog: {exc}", type="negative")
         return
-    added, problems = add_actions_from_files(character, paths)
+    added, problems = add(paths)
     if added:
         ui.notify(f"Imported {', '.join(added)}", type="positive")
         on_saved()

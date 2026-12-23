@@ -133,6 +133,25 @@ def _rng_roll(values: list[int], advantage: int) -> int:
     return max(a, b) if advantage == 1 else min(a, b)
 
 
+async def roll_for_person(sides: int, bonus_parts: list[tuple[str, int]], name: str, *, advantage: int = 0,
+                          result_note: Callable[[int], str | None] | None = None) -> int:
+    """One person's roll through the roll prompt, twice for advantage (1: keep the higher) or disadvantage
+    (-1: the lower). `bonus_parts` is every bonus and where it's from, shown with the result."""
+    bonus = sum(part for _, part in bonus_parts)
+
+    def describe(value: int) -> str:
+        note = result_note(value) if result_note else None
+        return roll_breakdown(sides, bonus_parts, value) + (f"\n{note}" if note else "")
+
+    if advantage == 0:
+        return await _prompt_single_roll(sides, bonus, name, describe=describe)
+    label = "Advantage" if advantage == 1 else "Disadvantage"
+    first, second = [
+        await _prompt_single_roll(sides, bonus, name, title_suffix=f" ({label}, roll {i} of 2)", describe=describe)
+        for i in (1, 2)]
+    return max(first, second) if advantage == 1 else min(first, second)
+
+
 async def prompt_roll(sides: int, bonus: int, *characters: DemonCharacter, advantage: int = 0,
                       bonus_from: str | None = None,
                       result_note: Callable[[int], str | None] | None = None) -> list[int]:
@@ -176,20 +195,7 @@ async def prompt_roll(sides: int, bonus: int, *characters: DemonCharacter, advan
 
         name = character.names.get("English", next(iter(character.names.values()), "—"))
         parts = [(bonus_from or "bonus", base_bonus), ("party", bonus - base_bonus)]
-
-        def describe(value: int, parts=parts) -> str:
-            note = result_note(value) if result_note else None
-            return roll_breakdown(sides, parts, value) + (f"\n{note}" if note else "")
-
-        if advantage == 0:
-            results.append(await _prompt_single_roll(sides, bonus, name, describe=describe))
-        else:
-            label = "Advantage" if advantage == 1 else "Disadvantage"
-            first = await _prompt_single_roll(sides, bonus, name, title_suffix=f" ({label}, roll 1 of 2)",
-                                              describe=describe)
-            second = await _prompt_single_roll(sides, bonus, name, title_suffix=f" ({label}, roll 2 of 2)",
-                                               describe=describe)
-            results.append(max(first, second) if advantage == 1 else min(first, second))
+        results.append(await roll_for_person(sides, parts, name, advantage=advantage, result_note=result_note))
     return results
 
 

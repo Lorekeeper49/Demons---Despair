@@ -25,7 +25,7 @@ from kivy.config import Config  # noqa: E402
 Config.set("graphics", "width", "412")
 Config.set("graphics", "height", "860")
 
-from core.models import CPUEnemy, DemonCharacter  # noqa: E402
+from core.models import AttackForm, CPUEnemy, DemonCharacter  # noqa: E402
 
 hero = DemonCharacter(names={"English": "WalkHuman"}, species="Human", health=80, strength=14, technique=12,
                       support=10, speed=4, defense=0)
@@ -44,7 +44,7 @@ skin = DemonCharacter(names={"English": "WalkSkin"}, species="Skinwalker", healt
 skin.set_tab_locked("locker", True)
 foe = CPUEnemy(names={"English": "WalkFoe"}, species="Human", health=120, strength=10, technique=5, support=5,
                speed=3, defense=0)
-foe.learn_form("Bare Hands")
+foe.known_forms = [AttackForm("Walk Fists", "a form of the walkthrough's own")]
 from core.demons import DEMON_TYPES, demon_type_from_dict  # noqa: E402
 
 # A demon type of the walkthrough's own, so it doesn't lean on the placeholder ones in demons/.
@@ -227,9 +227,10 @@ async def map_battle_steps() -> None:
             break
         await answer_rolls(quiet_for=3)
     if battle.current.character is me and not battle.is_over():
+        before = len(battle.log)
         press(view, "End Turn")
         await settle()
-        assert any(line.endswith("passes their turn.") for line in battle.log[-6:]), battle.log[-6:]
+        assert any(line.endswith("passes their turn.") for line in battle.log[before:]), battle.log[before:]
     for _ in range(40):
         if not battle.current_is_ai or battle.is_over():
             break

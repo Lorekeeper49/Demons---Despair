@@ -1,0 +1,15 @@
+{
+    "name": "Whip",
+    "description": "A lash of linked chain. Long reach, light damage.",
+    "range": 4,
+    "bonus": 1,
+    "damage_multiplier": 0.8,
+    "heal_multiplier": 1.0,
+    "cost": 1,
+    "can_equip": [
+        "Human"
+    ],
+    "innate_for": [
+        "Human"
+    ]
+}

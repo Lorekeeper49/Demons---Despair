@@ -96,6 +96,10 @@ for the multiplayer chat/session features, and a phone app (Android/iOS) built w
   play voice-line clips (with live subtitles, if provided), see the whole party/enemy
   roster and jump straight into a battle, push text/images to the player-facing display,
   and control background music, ambience, and one-shot sound effects.
+- **Call a roll** — also on the DM Operator screen: pick a check (a skill, an ability, initiative or a
+  plain die), tick who makes it, give anyone advantage or disadvantage, and press *Call roll*. Each
+  player gets the roll prompt on their own computer if you're both connected in Tables (otherwise on
+  yours), and results come back marked against your DC, which players never see.
 - **DM Display** — a second, separate full-screen window meant for a spare monitor or
   projector: a blank display that the DM can push text, an image, or both to at any time,
   for the players to see.

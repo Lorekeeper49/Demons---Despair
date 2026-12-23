@@ -46,18 +46,28 @@ def apply_global_styles() -> None:
         .stat-bar { height: 6px; border-radius: 3px; background: #2a2a2a; }
         .stat-bar-fill { height: 100%; border-radius: 3px; background: #cc2222; }
 
-        /* Buttons */
-        .dnd-btn {
-            background: #1e1e1e !important;
-            color: white !important;
-            border: 1px solid #333 !important;
-            border-radius: 6px !important;
+        /* Buttons. In the first of NiceGUI's CSS layers, because among !important rules the earliest
+           layer wins: outside a layer these lose to Quasar's own colours and every button is blue. */
+        @layer theme {
+            .dnd-btn {
+                background: #1e1e1e !important;
+                color: white !important;
+                border: 1px solid #333 !important;
+                border-radius: 6px !important;
+            }
+            .dnd-btn:hover { border-color: #cc2222 !important; }
+            .dnd-btn-ghost {
+                background: transparent !important;
+                color: #888888 !important;
+                border: 1px solid transparent !important;
+            }
+            .dnd-btn-ghost:hover { color: #cccccc !important; }
         }
-        .dnd-btn:hover { border-color: #cc2222 !important; }
-        .dnd-btn-ghost {
-            background: transparent !important;
-            color: #888888 !important;
-            border: none !important;
+
+        /* The manuscript: Tailwind's reset and NiceGUI's sizes make headings page-sized. */
+        .manuscript h1, .manuscript h2, .manuscript h3 {
+            font-size: 17px; line-height: 1.3; font-weight: bold; margin: 10px 0 6px; color: #cc2222;
         }
+        .manuscript p { margin: 0 0 10px; }
     </style>
     """)

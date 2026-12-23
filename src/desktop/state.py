@@ -20,6 +20,11 @@ cpu_stalled: bool = False             # the CPUs couldn't hurt each other, so co
 # aimed tile), aiming (the next map click aims it). See desktop/pages/battle.py's _turn_pick.
 turn_pick: dict | None = None
 
+# The DM Operator's manuscript, kept while the DM is on another screen (a battle, say): its text, file
+# name and how far down it's scrolled (pixels). `video` is the loaded video's path.
+manuscript: dict = {"text": "", "name": "", "scroll": 0}
+video: str | None = None
+
 
 @dataclass
 class MusicTrack:

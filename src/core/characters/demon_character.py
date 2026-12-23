@@ -9,7 +9,10 @@ from contextvars import ContextVar
 import re
 
 from core.actions import ACTION_POOL, Action, action_from_dict, check_action_details
-from core.attack_forms import ORIGIN_FORM_POOL, available_forms, form_from_dict, form_from_pool, innate_forms, is_innate_for
+from core.attack_forms import (
+    ORIGIN_FORM_POOL, AttackForm, OriginForm, available_forms, custom_form_from_dict, form_from_dict, form_from_pool,
+    innate_form, innate_forms, is_custom_form,
+)
 from core.demons import DEFAULT_DEMON_TYPE, EXP_FIELDS, STAT_FIELDS, DemonType, find_demon_type
 from core.constants import ABILITY_SCORES, ALL_SKILLS, BATTLE_STATS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.items import Item
@@ -86,8 +89,12 @@ def _normalize_elements(elements) -> list[str]:
 
 
 def _with_innate_forms(forms: list, species: str | None) -> list:
-    """`forms` plus any of `species`' innate forms it's missing (an Origin's attack, a Dragonborn's
-    element forms): every character of that species always has them, old saves included."""
+    """`forms` plus any of `species`' innate forms it's missing (Bare Hands, a Human's weapons, an
+    Origin's attack...): every character of that species always has them, old saves included. Its own
+    version of one stays as it is. A Demon's aren't stored: see DemonCharacter.attack_forms."""
+    registered = find_species(species)
+    if registered and registered.uses_demon_types:
+        return forms
     names = {f.name for f in forms}
     return [*forms, *(f for f in innate_forms(species) if f.name not in names)]
 
@@ -488,6 +495,11 @@ class DemonCharacter:
         species = self.species_data
         return species.max_forms(self.strength) if species and species.max_forms else None
 
+    @property
+    def forms_toward_limit(self) -> int:
+        """How many of its forms count toward form_limit: all but the ones built into its species."""
+        return sum(innate_form(f.name, self.species) is None for f in self.known_forms)
+
     def _names_species(self, can_equip: list[str]) -> bool:
         """Whether `can_equip` names this character's species itself (an empty list names no one)."""
         return bool(can_equip) and can_equip_matches(can_equip, [self.species])
@@ -507,12 +519,13 @@ class DemonCharacter:
         if len(self.known_elements) > species.max_elements:
             raise ValueError(f"a {species.name} can know at most {species.max_elements} element(s)")
         if species.strict_forms:
-            pool = available_forms(species.form_pool, species.name)
-            bad = [f.name for f in self.known_forms if f.name not in pool]
+            # Weapons, ready-made or its own; not an Origin's forms or what another species has built in.
+            bad = [f.name for f in self.known_forms if isinstance(f, OriginForm)
+                   or (f.innate_for and innate_form(f.name, species.name) is None)]
             if bad:
-                raise ValueError(f"a {species.name}'s forms must come from the {species.form_pool} table: {', '.join(bad)}")
+                raise ValueError(f"a {species.name}'s forms must be {species.form_pool}: {', '.join(bad)}")
         limit = self.form_limit
-        if limit is not None and len(self.known_forms) > limit:
+        if limit is not None and self.forms_toward_limit > limit:
             raise ValueError(f"a {species.name} with {self.strength} strength can have at most {limit} form(s)")
         if self.traversal_form is not None and not any(f.name == self.traversal_form for f in self.traversal_forms):
             raise ValueError(f"{self.traversal_form!r} isn't one of this character's traversal forms")
@@ -555,15 +568,51 @@ class DemonCharacter:
             raise ValueError(f"{name!r} isn't in the {species.form_pool} table")
         if any(f.name == name for f in self.known_forms):
             return
-        limit = self.form_limit
-        if limit is not None and len(self.known_forms) >= limit:
-            raise ValueError(f"a {species.name} with {self.strength} strength can have at most {limit} form(s)")
+        self._check_room_for_a_form()
         self.known_forms = [*self.known_forms, form_from_pool(species.form_pool, name)]
 
+    def _check_room_for_a_form(self) -> None:
+        limit = self.form_limit
+        if limit is not None and self.forms_toward_limit >= limit:
+            raise ValueError(f"a {self.species} with {self.strength} strength can have at most {limit} form(s)")
+
+    def add_custom_form(self, data: dict, *, replacing: str = None) -> AttackForm:
+        """Give this character an attack form of its own, from its dictionary (the fields of a file in
+        forms/): a weapon the story gave it. Named like one it has built in, it's this character's version
+        of that one (a sword that hits harder). `replacing` names one of its custom forms to swap for this
+        one (editing it), in the same place. Refused for a Demon, for a name it already has a form of its
+        own by, and for anything custom_form_from_dict catches."""
+        species = self.species_data
+        if species and species.uses_demon_types:
+            raise ValueError(f"a {species.name}'s attacks are its demon type's: change them in its file in demons/")
+        form = custom_form_from_dict(data)
+        mine = {f.name: f for f in self.known_forms}
+        if replacing is not None and not (replacing in mine and is_custom_form(mine[replacing])):
+            raise ValueError(f"this character has no custom form called {replacing!r}")
+        taken = mine.get(form.name)
+        built_in = innate_form(form.name, self.species)
+        if isinstance(taken, OriginForm) or (taken is not None and form.name != replacing
+                                             and (built_in is None or is_custom_form(taken))):
+            raise ValueError(f"this character already has a form called {form.name!r}")
+        if built_in is None and (replacing is None or innate_form(replacing, self.species) is not None):
+            self._check_room_for_a_form()
+        place = replacing or form.name  # (whose place it takes, if anyone's)
+        forms = [form if f.name == place else f for f in self.known_forms if f.name == place or f.name != form.name]
+        if place not in mine:
+            forms.append(form)
+        # (renaming its version of a built-in one brings the built-in one back)
+        self.known_forms = _with_innate_forms(forms, self.species)
+        return form
+
     def forget_form(self, name: str) -> None:
-        """Remove a form. A species' innate forms (core.attack_forms.innate_forms) can't be removed."""
-        if any(f.name == name and is_innate_for(f, self.species) for f in self.known_forms):
-            raise ValueError(f"every {self.species} has {name!r}; it can't be forgotten")
+        """Remove a form. A species' innate forms (core.attack_forms.innate_forms) can't be removed;
+        this character's own version of one goes back to the ordinary one."""
+        built_in = innate_form(name, self.species)
+        if built_in is not None:
+            if not any(f.name == name and is_custom_form(f) for f in self.known_forms):
+                raise ValueError(f"every {self.species} has {name!r}; it can't be forgotten")
+            self.known_forms = [form_from_dict(dict(built_in)) if f.name == name else f for f in self.known_forms]
+            return
         self.known_forms = [f for f in self.known_forms if f.name != name]
         if self.traversal_form == name:
             self.traversal_form = None  # can't stay in a form it no longer has
@@ -668,12 +717,12 @@ class DemonCharacter:
 
     @property
     def attack_forms(self) -> list:
-        """What it can attack with right now: a Demon has its demon type's light and strong attacks; a
-        Skinwalker in a shapeshift has that creature's attacks instead of its own; otherwise the known
-        forms, except TRAVERSAL ones."""
-        demon = self.current_demon_type
-        if demon is not None:
-            return demon.forms
+        """What it can attack with right now: a Demon has only its demon type's light and strong
+        attacks; a Skinwalker in a shapeshift has that creature's attacks instead of its own; otherwise the known forms, except TRAVERSAL ones."""
+        species = self.species_data
+        if species and species.uses_demon_types:
+            demon = self.current_demon_type
+            return demon.forms if demon is not None else []
         current = self.current_shapeshift
         if current is not None:
             return list(current.attacks)

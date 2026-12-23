@@ -13,8 +13,10 @@ dm_display.py is deliberately NOT one of these views — it is meant to open
 in its own separate browser window on a second monitor, which only works as
 a real, independent @ui.page.
 """
-from nicegui import ui
+from nicegui import context, ui
 
+from core.store import ensure_loaded
+from desktop import roll_calls
 from desktop.theme import apply_global_styles
 from desktop.pages.title import title_view
 from desktop.pages.characters import characters_view
@@ -38,6 +40,10 @@ _ROUTES = {
 
 def _shell() -> None:
     apply_global_styles()
+    # Before any view: a character made on a page opened straight from its address (/character_creator)
+    # would otherwise be saved into an empty roster, over everyone already in the file.
+    ensure_loaded()
+    roll_calls.register_client(context.client)  # where a roll the DM calls for can be shown
     ui.sub_pages(_ROUTES)
 
 

@@ -12,7 +12,12 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 from contextlib import asynccontextmanager
+from pathlib import Path
+
+# Ensure src/ is on the import path when launched directly (py src/server/main.py)
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
@@ -20,6 +25,9 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from server.manager import ConnectionManager
 
 manager = ConnectionManager()
+
+# The DM calling for a player's roll, and the player's app answering (desktop/roll_calls.py).
+ROLL_TYPES = ("roll_request", "roll_cancel", "roll_ack", "roll_result")
 
 
 @asynccontextmanager
@@ -53,16 +61,17 @@ async def websocket_endpoint(ws: WebSocket) -> None:
     try:
         # First message must identify the client.
         data = await ws.receive_json()
-        if data.get("type") != "identify" or not data.get("name", "").strip():
+        if data.get("type") != "identify" or not str(data.get("name") or "").strip():
             await ws.send_json({"type": "error", "content": "First message must be {type: identify, name: <str>}"})
             await ws.close()
             return
 
-        name = data["name"].strip()
-        if not await manager.register(name, ws):
-            await ws.send_json({"type": "error", "content": f"Name '{name}' is already taken."})
+        wanted = str(data["name"]).strip()
+        if not await manager.register(wanted, ws):
+            await ws.send_json({"type": "error", "content": f"Name '{wanted}' is already taken."})
             await ws.close()
             return
+        name = wanted  # only now is it ours: the cleanup below must not remove whoever already has it
 
         while True:
             msg = await ws.receive_json()
@@ -72,6 +81,9 @@ async def websocket_endpoint(ws: WebSocket) -> None:
                 pass  # keepalive response, nothing to do
 
             elif msg_type == "chat":
+                await manager.route(name, msg)
+
+            elif msg_type in ROLL_TYPES and msg.get("to"):  # never a broadcast: each is one person's roll
                 await manager.route(name, msg)
 
             # Future types — add routing here and handle in desktop/network.py:

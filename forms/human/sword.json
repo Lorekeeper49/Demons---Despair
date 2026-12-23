@@ -1,0 +1,15 @@
+{
+    "name": "Sword",
+    "description": "The standard blade.",
+    "range": 1,
+    "bonus": 3,
+    "damage_multiplier": 1.0,
+    "heal_multiplier": 1.0,
+    "cost": 1,
+    "can_equip": [
+        "Human"
+    ],
+    "innate_for": [
+        "Human"
+    ]
+}

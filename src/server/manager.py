@@ -7,6 +7,10 @@ Current message types (server → client):
   system      {"type": "system", "content": str}
   client_list {"type": "client_list", "clients": [str, ...]}
   chat        {"type": "chat", "from": str, "to": [str], "content": str, "timestamp": str}
+  roll_request {"type": "roll_request", "to": [player], "id": str, "request": {...}}   the DM asks for a roll
+  roll_ack     {"type": "roll_ack",     "to": [dm], "id": str}                         that player's app has it
+  roll_result  {"type": "roll_result",  "to": [dm], "id": str, "value": int}
+  roll_cancel  {"type": "roll_cancel",  "to": [player], "id": str}
 
 Future message types (add routing in websocket_endpoint, handle in desktop/network.py):
   show_image  {"type": "show_image", "to": [...], "url": str, "title": str}

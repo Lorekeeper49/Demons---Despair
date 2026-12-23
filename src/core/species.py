@@ -91,6 +91,13 @@ class Species:
     uses_demon_types: bool = False       # Demon: its two attacks come from its demon type (core/demons.py)
     summary: str = ""
 
+    def intro(self) -> str:
+        """The summary to show above lore(): "" when the lore opens with that same text (it would be
+        on screen twice)."""
+        def opening(text: str) -> str:
+            return " ".join(text.split())[:80]
+        return "" if self.summary and opening(self.lore()) == opening(self.summary) else self.summary
+
     def lore(self) -> str:
         """The species' lore text, straight from its markdown file ("" if the file is missing)."""
         try:

@@ -2,21 +2,26 @@
 AttackForm — a known weapon/attack form — and OriginForm, plus the pools of ready-made ones.
 
 Ready-made forms are JSON files, one form per file, anywhere under the project's forms/ folder (next
-to species/ and actions/; it's split into weapons/, origin/ and dragonborn/ only to keep it
+to species/ and actions/; it's split into human/, origin/ and dragonborn/ only to keep it
 readable): the form's constructor arguments as keys (name, description, range, bonus,
 damage_multiplier, ...). A file with a `type` ("TRAVERSAL" or "BATTLE") is an OriginForm and goes in
 ORIGIN_FORM_POOL; any other is an AttackForm and goes in ATTACK_FORM_POOL. `can_equip` (optional) is
 the list of species that can equip the form; empty means every species can. Which pool a species
 learns from is its `form_pool` in core/species.py ("weapons" = ATTACK_FORM_POOL, "origin" =
 ORIGIN_FORM_POOL). A form's `innate_for` lists the species that don't learn it at all: every
-character of those species simply always has it (the Origin attack, the Dragonborn element forms, a
-Skinwalker's bare hands) — see innate_forms(). Others may still learn it, if `can_equip` allows.
+character of those species simply always has it (a Human's weapons, the Origin attack, the Dragonborn
+element forms), and "ALL" means everyone but a Demon does (Bare Hands) — see innate_forms().
+Others may still learn it, if `can_equip` allows.
+
+A character can also have forms of its own (DemonCharacter.add_custom_form): ones in no file, or its own
+version of one that's built in.
 """
 import json
+import math
 from pathlib import Path
 
 from core.constants import ALL_ELEMENTS, ELEMENT_AFFINITIES
-from core.species import can_equip_matches
+from core.species import can_equip_matches, find_species
 from core.validation import check_cost, repaired_cost
 from core.paths import data_path
 
@@ -199,21 +204,79 @@ def available_forms(pool: str, species: str | None) -> dict[str, AttackForm]:
     always has aren't learned, so they're left out (see innate_forms)."""
     return {
         name: form for name, form in FORM_POOLS[pool].items()
-        if not is_innate_for(form, species) and can_equip_matches(form.can_equip, [species] if species else [])
+        if not is_innate_for(form, species) and EVERYONE not in form.innate_for and can_equip_matches(form.can_equip, [species] if species else [])
     }
 
 
+EVERYONE = "ALL"  # in `innate_for`: every character but a Demon, whose attacks are only its type's
+
+
 def is_innate_for(form: AttackForm, species: str | None) -> bool:
+    if EVERYONE in form.innate_for:
+        registered = find_species(species)
+        return not (registered and registered.uses_demon_types)
     return bool(species) and can_equip_matches(form.innate_for, [species]) and bool(form.innate_for)
 
 
 def innate_forms(species: str | None) -> list[AttackForm]:
     """Fresh copies of the forms every character of `species` always has: the forms, in either
-    pool, whose `innate_for` names it."""
-    return [
-        form_from_dict(dict(form)) for pool in (ATTACK_FORM_POOL, ORIGIN_FORM_POOL) for form in pool.values()
-        if is_innate_for(form, species)
-    ]
+    pool, whose `innate_for` names it, then the ones everyone has."""
+    forms = [form for pool in (ATTACK_FORM_POOL, ORIGIN_FORM_POOL) for form in pool.values()
+             if is_innate_for(form, species)]
+    forms.sort(key=lambda form: EVERYONE in form.innate_for)
+    return [form_from_dict(dict(form)) for form in forms]
+
+
+def innate_form(name: str, species: str | None) -> AttackForm | None:
+    """The ready-made form called `name` if every character of `species` has it built in, else None.
+    By name, not by a character's own copy: an old save's copy may say otherwise."""
+    form = ATTACK_FORM_POOL.get(name) or ORIGIN_FORM_POOL.get(name)
+    return form if form is not None and is_innate_for(form, species) else None
+
+
+# What makes two versions of a form play differently.
+_PLAYS_AS = ("range", "bonus", "damage_multiplier", "heal_multiplier", "cost", "element", "melee_damage_multiplier")
+
+
+def is_custom_form(form: AttackForm) -> bool:
+    """Whether it's a character's own: in no file under forms/, or playing differently from the one there."""
+    if isinstance(form, OriginForm):
+        return False
+    ready_made = ATTACK_FORM_POOL.get(form.name)
+    return ready_made is None or any(getattr(form, f) != getattr(ready_made, f) for f in _PLAYS_AS)
+
+
+_CUSTOM_FIELDS = {"name", "description", *_PLAYS_AS}
+
+
+def custom_form_from_dict(data: dict) -> AttackForm:
+    """A character's own attack form from its fields, checked: nobody's tests watch over these, and
+    they're typed in or imported. can_equip and innate_for mean nothing on one, so they're dropped."""
+    if not isinstance(data, dict):
+        raise ValueError("a form must be a JSON object of an attack form's fields")
+    if "type" in data:
+        raise ValueError("a custom form can only be an attack form, not an Origin's (it has a type)")
+    data = {key: value for key, value in data.items() if key not in ("can_equip", "innate_for")}
+    unknown = sorted(set(data) - _CUSTOM_FIELDS)
+    if unknown:
+        raise ValueError(f"unknown field(s): {', '.join(unknown)}")
+    name = str(data.get("name") or "").strip()
+    if not name:
+        raise ValueError("the form needs a name")
+    data = {"description": "", **data, "name": name}
+    for key, least in (("range", 1), ("bonus", None), ("cost", 1)):
+        value = data.get(key, 1 if least else 0)
+        if isinstance(value, float) and value.is_integer():
+            value = data[key] = int(value)
+        if isinstance(value, bool) or not isinstance(value, int) or (least is not None and value < least):
+            raise ValueError(f"{name}: {key} must be a whole number" + (f" of {least} or more" if least else ""))
+    for key in ("damage_multiplier", "heal_multiplier", "melee_damage_multiplier"):
+        value = data.get(key, 1.0)
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+            raise ValueError(f"{name}: {key} must be a number")
+    if data.get("melee_damage_multiplier", 1.0) < 0:
+        raise ValueError(f"{name}: melee_damage_multiplier can't be negative")
+    return AttackForm(**data)
 
 
 def form_from_pool(pool: str, name: str) -> AttackForm:

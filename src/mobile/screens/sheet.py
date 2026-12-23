@@ -3,10 +3,12 @@ same pickers as the desktop sheet) and locker. Tabs the DM has locked can't be o
 the lock is only ever changed from the DM's side (DemonCharacter.set_tab_locked)."""
 from __future__ import annotations
 
+from weakref import WeakKeyDictionary
+
 from kivy.metrics import dp
 from kivy.utils import escape_markup
 
-from core.attack_forms import available_forms, is_innate_for
+from core.attack_forms import available_forms, innate_form, is_custom_form
 from core.battle_setup import display_name
 from core.constants import ABILITY_SCORES, ALL_SKILLS, CHARACTER_SHEET_TABS, SKILL_ABILITIES
 from core.cpu.levels import MAX_CPU_LEVEL, level_for
@@ -93,7 +95,8 @@ class SheetScreen(Page):
             body.add_widget(hint("The primary species (first) determines abilities; the secondary is lineage only."))
         data = c.species_data
         if data is not None:
-            body.add_widget(Text(data.summary, color=theme.BLUE, size=theme.SMALL, bold=True))
+            if data.intro():
+                body.add_widget(Text(data.intro(), color=theme.BLUE, size=theme.SMALL, bold=True))
             lore = data.lore()
             if lore:
                 body.add_widget(Text(lore, color=theme.rgba("#777777"), size=theme.SMALL))
@@ -167,11 +170,21 @@ class SheetScreen(Page):
         for f in forms:
             entry = card()
             title = f.name + (" (melee)" if f.is_melee and not f.is_traversal else "")
-            title += " — always has it" if is_innate_for(f, c.species) else ""
+            built_in = innate_form(f.name, c.species) is not None
+            custom = c.current_demon_type is None and is_custom_form(f)
+            title += "  (own version)" if custom and built_in else "  (custom)" if custom else \
+                " — built in" if built_in else ""
             entry.add_widget(Text(title, bold=True))
             if f.description:
                 entry.add_widget(Text(f.description, color=theme.DIM, size=theme.SMALL))
             entry.add_widget(Text("   ".join(form_badges(f)), color=theme.rgba("#aaaaaa"), size=theme.SMALL))
+            if custom and not c.actions_locked:  # (made on the desktop: there's no creator here)
+                def remove(name=f.name) -> None:
+                    c.forget_form(name)
+                    self.refresh()
+
+                entry.add_widget(Btn("Back to the ordinary one" if built_in else "Remove", remove, primary=False,
+                                     color=theme.DIM))
             body.add_widget(entry)
         self.form_picker(body, c)
         self.traversal_picker(body, c)
@@ -184,6 +197,9 @@ class SheetScreen(Page):
         species = c.species_data
         if not (species and species.form_pool):
             return
+        pool = available_forms(species.form_pool, species.name)
+        if not pool:
+            return  # what the species has is built in; anything else is a custom form, listed above
         body.add_widget(heading("Known weapons" if species.form_pool == "weapons" else "Known forms"))
         owned = {f.name for f in c.known_forms}
         limit = c.form_limit
@@ -194,7 +210,7 @@ class SheetScreen(Page):
             body.add_widget(hint(f"{a_species(species)} with {c.strength} strength can have {limit} "
                                  f"(one per 25 strength, at most 8) — has {len(owned)}{over}."))
         chips = Flow()
-        for name in available_forms(species.form_pool, species.name):
+        for name in pool:
             def toggle(name=name, has=name in owned) -> None:
                 try:
                     c.forget_form(name) if has else c.learn_form(name)
@@ -392,7 +408,7 @@ class SheetScreen(Page):
             return
         body.add_widget(hint("When the DM awards experience, add it to the stat they name. Raising a stat by one "
                              "costs its current value + 1 exp; what's left over counts toward the next point."))
-        undo = _EXP_UNDO.setdefault(id(c), [])
+        undo = _EXP_UNDO.setdefault(c, [])
 
         def add(stat: str, box: TextInput) -> None:
             try:
@@ -410,7 +426,7 @@ class SheetScreen(Page):
                 return
             undo.append(before)
             value = c.max_health if stat == "health" else getattr(c, stat)
-            self.app.notify(f"{t(stat)} +{amount} exp" + (f": up {gained} to {value}!" if gained else ""))
+            self.app.notify(f"{t(stat)} +{amount} exp" + (f": up {gained:g} to {value:g}!" if gained else ""))
             self.refresh()
 
         def undo_last() -> None:
@@ -451,8 +467,9 @@ class SheetScreen(Page):
             body.add_widget(entry)
 
 
-# What each character's Experience tab can undo (most recent last), by id: (amount, exp_snapshot).
-_EXP_UNDO: dict[int, list[tuple]] = {}
+# What each character's Experience tab can undo (most recent last): (amount, exp_snapshot). Weak: a deleted
+# character's undos go with it, rather than turning up on whoever gets its id next.
+_EXP_UNDO: WeakKeyDictionary = WeakKeyDictionary()
 
 
 def a_species(species) -> str:
@@ -470,12 +487,12 @@ def stat_row(body: Column, label: str, value: int, exp: int | None, current: int
     """A stat and its exp bar (exp None: no bar, for a demon, which doesn't level up)."""
     row = Row(height=dp(26))
     row.add_widget(Text(label, size=theme.BODY - 1))
-    row.add_widget(Text(f"{current}/{value}" if current is not None else str(value), color=theme.RED, bold=True,
+    row.add_widget(Text(f"{current:g}/{value:g}" if current is not None else f"{value:g}", color=theme.RED, bold=True,
                         align="right", size_hint_x=None, width=dp(70)))
     if exp is None:
         body.add_widget(row)
         return
-    row.add_widget(Text(f"{exp}/{value + 1} exp", color=theme.DIMMER, size=theme.SMALL, align="right",
+    row.add_widget(Text(f"{exp:g}/{value + 1:g} exp", color=theme.DIMMER, size=theme.SMALL, align="right",
                         size_hint_x=None, width=dp(80)))
     body.add_widget(row)
     body.add_widget(Bar(min(exp / (value + 1), 1.0) if value >= 0 else 0.0))  # value + 1 exp raises it
