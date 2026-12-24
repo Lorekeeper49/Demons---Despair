@@ -10,7 +10,16 @@ from core.grid import DANGEROUS_DAMAGE_FRACTION, TERRAIN_MOVE_COST, Grid, Square
 from core.i18n import options
 
 from core.maps import MAX_MAP_SIZE as MAX_GRID_SIZE, MIN_MAP_SIZE as MIN_GRID_SIZE  # noqa: E402
-CPU_STEP_DELAY = 1.0      # seconds to wait after each thing a CPU does (a move, an attack, an action...)
+CPU_STEP_DELAY = 1.0      # the phone's: seconds to wait after each thing a CPU does (a move, an attack...)
+# The desktop's enemy speed setting (options["enemy_speed"]): its name, and the seconds to wait after each
+# thing a CPU does. None waits for a click on Next.
+DEFAULT_ENEMY_SPEED = "normal"
+ENEMY_SPEEDS: dict[str, tuple[str, float | None]] = {
+    "fast":   ("Fast (1 s)", 1.0),
+    "normal": ("Normal (2.5 s)", 2.5),
+    "slow":   ("Slow (5 s)", 5.0),
+    "click":  ("Wait for my click", None),
+}
 # If every living combatant is CPU-controlled but none of them can hurt the others (no attack forms,
 # or Defense soaking up every hit), the CPU turns would go on forever — so after this many in a row
 # with nobody's health changing, control is handed back.
@@ -36,6 +45,23 @@ def display_name(character) -> str:
     lang = options.get("language", "English")
     keys = list(character.names.keys())
     return character.names.get(lang, character.names[keys[0]] if keys else "—")
+
+
+def enemy_speed() -> str:
+    """The enemy speed picked in the options (the default if options.json holds anything else)."""
+    speed = options.get("enemy_speed")
+    return speed if isinstance(speed, str) and speed in ENEMY_SPEEDS else DEFAULT_ENEMY_SPEED
+
+
+def enemy_step_delay() -> float | None:
+    """Seconds to wait after each thing a CPU does, or None to wait for a click."""
+    return ENEMY_SPEEDS[enemy_speed()][1]
+
+
+def step_report(battle: Battle, mark: int) -> list[str]:
+    """What's been logged since the log was `mark` long, without the lines that only say whose turn it
+    is: what the CPU just did, for the screen to show while it waits."""
+    return [line for line in battle.log[mark:] if not line.startswith("-- Round ")]
 
 
 def painted_grid(rows: int, cols: int, terrain: dict) -> Grid:

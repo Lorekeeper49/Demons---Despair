@@ -87,7 +87,8 @@ for the multiplayer chat/session features, and a phone app (Android/iOS) built w
   plays its own turns automatically, at a level from 1 (Random) to 10 (Adaptive Oracle). Each level
   is defined by what it's allowed to know about the party: it learns by watching, from affinities
   and Actions up to approximate stats and health, never exactly, and never the party's items. From
-  level 4 they work as a team. Every step a CPU takes is paced so you can follow it.
+  level 4 they work as a team. Every step a CPU takes is paced so you can follow it: the
+  **Enemy Speed** setting picks how long it waits, or has it wait for your click.
 
 ### Run the table (DM tools)
 

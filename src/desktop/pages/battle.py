@@ -27,6 +27,7 @@ core/characters/battle_copy.py), and the same character may be on both teams.
 """
 import asyncio
 import json
+import time
 from pathlib import Path
 
 from nicegui import context, ui
@@ -40,13 +41,14 @@ from core.grid import (
     MAX_ALTITUDE, SPRINT_AP_COST, SPRINT_SPEED_MULTIPLIER, TAKEOFF_SPEED, SquareType,
 )
 from core.battle_setup import (
-    CPU_STEP_DELAY, FACING_ARROWS, MAX_GRID_SIZE, MAX_QUIET_CPU_TURNS, MIN_GRID_SIZE, TERRAIN_COLORS, TERRAIN_LABELS,
-    action_messages, display_name, first_elements, hit_messages, new_battle, painted_grid, placement_message,
-    places_themselves, refusal_message, starting_spots,
+    ENEMY_SPEEDS, FACING_ARROWS, MAX_GRID_SIZE, MAX_QUIET_CPU_TURNS, MIN_GRID_SIZE, TERRAIN_COLORS, TERRAIN_LABELS,
+    action_messages, display_name, enemy_speed, enemy_step_delay, first_elements, hit_messages, new_battle, painted_grid, placement_message,
+    places_themselves, refusal_message, starting_spots, step_report,
 )
 from core.describe import action_hit_badges, ailments_text, area_text, attacks_text, form_hit_badges
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
 from desktop.species_ui import shapeshift_summary, traversal_effects
+from core.i18n import options, save_options, t
 from core.store import characters, ensure_loaded
 # The DM Operator's Music panel, the same one: it follows whatever the music player is doing, so a
 # song started there keeps going here (the app is one page) and can be changed from either.
@@ -69,7 +71,7 @@ _FACING_OFFSET = {
 
 
 _char_name = display_name
-_CPU_STEP_DELAY = CPU_STEP_DELAY
+_WAIT_TICK = 0.1  # how often a wait looks at Next and the speed setting
 _MAX_QUIET_CPU_TURNS = MAX_QUIET_CPU_TURNS
 
 
@@ -98,20 +100,46 @@ def _redraw_battle_screen(battle: Battle) -> None:
     screen[1]()
 
 
+def _screen_showing(battle: Battle) -> bool:
+    return state.current_battle is battle and state.battle_screen is not None and not state.battle_screen[0].is_deleted
+
+
+async def _wait_for_next_step(battle: Battle) -> None:
+    """Wait as long as the enemy speed says, or until Next is clicked. The setting is read all along, so
+    changing it counts at once. No waiting once it's a person's turn. Leaving the screen stops the loop
+    here with state.cpu_waiting still on, so coming back waits again before anything else happens."""
+    state.cpu_waiting, state.cpu_next = True, False
+    started = time.monotonic()
+    while battle.current_is_ai and not battle.is_over() and not state.cpu_next:
+        delay = enemy_step_delay()
+        if delay is not None and time.monotonic() - started >= delay:
+            break
+        await asyncio.sleep(_WAIT_TICK)
+        if not _screen_showing(battle):
+            raise _ScreenGone
+    state.cpu_waiting = state.cpu_next = False
+
+
 async def _run_cpu_turns(battle: Battle, client) -> None:
     """Play out however many CPU turns come up in a row, redrawing and waiting after each thing they
-    do, until it's a person's turn. Under client.content so that the dice dialog for a person's
+    do (_wait_for_next_step), until it's a person's turn. Under client.content so that the dice dialog for a person's
     counter-attack survives leaving the battle screen."""
     with client.content:
         def total_health() -> int:
             return sum(c.character.health for c in battle.combatants)
 
+        mark, actor = len(battle.log), battle.current.character
+
         async def after_step() -> None:
+            nonlocal mark, actor
+            state.cpu_report = (battle, _char_name(actor), step_report(battle, mark), len(battle.log))
+            mark, actor = len(battle.log), battle.current.character
             _redraw_battle_screen(battle)
-            await asyncio.sleep(_CPU_STEP_DELAY)
-            _redraw_battle_screen(battle)
+            await _wait_for_next_step(battle)
 
         try:
+            if state.cpu_waiting:
+                await _wait_for_next_step(battle)  # the screen was left during a wait
             quiet_turns, health = 0, total_health()
             while battle.current_is_ai:
                 await battle.take_ai_turn(after_step)
@@ -132,6 +160,29 @@ async def _run_cpu_turns(battle: Battle, client) -> None:
         finally:
             if state.cpu_loop is asyncio.current_task():
                 state.cpu_loop = None
+
+
+# Every redraw (any button, anything a CPU does) empties the scrolling part of the screen and fills it
+# again, which would throw it back to the top. This puts it back where the person left it, or as near as
+# a page that got shorter allows. Scrolls while it's being redrawn are the emptying, not the person, so
+# where it is only counts again once nothing's changed for a moment. (No // comments in here either: see
+# _POPUP_JS.)
+_KEEP_SCROLL_JS = """
+(function attach(tries) {
+  const el = document.getElementById('__ID__');
+  if (!el) { if (tries) setTimeout(() => attach(tries - 1), 100); return; }
+  let redrawing = null;
+  el._keep = el.scrollTop;
+  el.addEventListener('scroll', () => { if (!redrawing) el._keep = el.scrollTop; });
+  new MutationObserver(() => {
+    const to = Math.min(el._keep, el.scrollHeight - el.clientHeight);
+    if (el.scrollTop < to) el.scrollTop = to;
+    clearTimeout(redrawing);
+    redrawing = setTimeout(() => { redrawing = null; el._keep = el.scrollTop; }, 500);
+  }).observe(el, { childList: true, subtree: true });
+})(50);
+"""
+_SCROLL_TOP_JS = "(() => { const el = document.getElementById('__ID__'); if (el) { el._keep = 0; el.scrollTop = 0; } })()"
 
 
 def test_battle_view() -> None:
@@ -157,6 +208,7 @@ def battle_view(test: bool = False) -> None:
         ui.label("TEST BATTLE" if is_test else "BATTLE").classes("cinzel").style(
             f"font-size: 22px; font-weight: bold; color: {'#d4a017' if is_test else '#cc2222'};"
         )
+        _speed_picker()
 
     # Music, folded away until wanted. It sits outside screen() below, which redraws after every
     # move: drawn in there, the panel would be rebuilt (and its controls reset) all the time.
@@ -166,8 +218,16 @@ def battle_view(test: bool = False) -> None:
         music_panel(context.client, grid_style="width: 100%; max-height: 45vh;")
 
     with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; padding: 16px; gap: 12px; width: 100%;") as body:
+        shown = None  # which screen was drawn last: setup, placement or the battle itself
+
         @ui.refreshable
         def screen() -> None:
+            nonlocal shown
+            battle = state.current_battle
+            now = "setup" if battle is None else "battle" if battle.started else "placement"
+            if shown not in (None, now):
+                ui.run_javascript(_SCROLL_TOP_JS.replace("__ID__", body.html_id))  # a new screen starts at the top
+            shown = now
             if state.current_battle is None:
                 _setup_screen(screen.refresh, test=test)
             else:
@@ -182,6 +242,43 @@ def battle_view(test: bool = False) -> None:
 
         state.battle_screen = (body, screen.refresh)
         screen()
+    ui.run_javascript(_KEEP_SCROLL_JS.replace("__ID__", body.html_id))
+
+
+def _speed_picker() -> None:
+    """The enemy speed setting (it's in the title screen's Options too). Outside the part of the screen
+    that's redrawn, so it can be changed in the middle of a demon's turn."""
+    def pick(event) -> None:
+        options["enemy_speed"] = event.value
+        save_options()
+
+    with ui.row().classes("items-center").style("margin-left: auto; gap: 8px;"):
+        ui.label(t("enemy_speed")).style("color: #888; font-size: 12px;")
+        ui.select({key: label for key, (label, _) in ENEMY_SPEEDS.items()}, value=enemy_speed(), on_change=pick).props(
+            "dense outlined dark").style(_SELECT_STYLE).tooltip(
+            "How long to wait after each thing a CPU-controlled character does")
+
+
+def _report_panel(battle: Battle, *, cpu_acting: bool) -> None:
+    """What the CPU just did, in plain sight until anything else happens, with the button that moves on
+    to the next thing. Beside the map (under it in a narrow window), so its length never moves the map."""
+    who, lines = None, []
+    if state.cpu_report is not None:
+        reported, name, said, length = state.cpu_report
+        if reported is battle and length == len(battle.log):
+            who, lines = name, said
+    if not lines and not cpu_acting:
+        return
+    with ui.column().style("flex: 1 1 260px; min-width: 0; max-height: 420px; overflow-y: auto; gap: 4px; "
+                           "padding: 8px 12px; background: #1c1412; border-left: 3px solid #cc8844; border-radius: 4px;"):
+        if cpu_acting:
+            ui.button("Next", icon="skip_next", on_click=lambda: setattr(state, "cpu_next", True)).classes(
+                "dnd-btn").style("padding: 4px 14px; font-size: 12px;").tooltip(
+                "On to the next thing the CPU does, without waiting")
+        if lines:
+            ui.label(f"{who} just acted").style("color: #cc8844; font-size: 12px; font-weight: bold;")
+        for line in lines:
+            ui.label(line).style("color: #eee; font-size: 14px;")
 
 
 # ── Setup ─────────────────────────────────────────────────────────────────────────
@@ -672,8 +769,11 @@ def _battle_screen(refresh_screen) -> None:
         for combatant in battle.combatants:
             _combatant_chip(battle, combatant, is_current=combatant.character is current)
 
-    if battle.battle_type is BattleType.TACTICS:
-        _grid_panel(battle, refresh_screen, interactive=not cpu_acting)
+    with ui.row().style("width: 100%; gap: 16px; align-items: flex-start;"):
+        if battle.battle_type is BattleType.TACTICS:
+            with ui.element("div"):
+                _grid_panel(battle, refresh_screen, interactive=not cpu_acting)
+        _report_panel(battle, cpu_acting=cpu_acting)
 
     if cpu_acting:
         _log_panel(battle)  # the player's controls come back when it's a person's turn
@@ -1542,7 +1642,8 @@ def _end_battle(refresh_screen) -> None:
     state.current_battle = None
     state.turn_pick = None
     state.current_battle_is_test = False
-    state.cpu_stalled = False
+    state.cpu_stalled = state.cpu_waiting = False
+    state.cpu_report = None
     refresh_screen()
 
 

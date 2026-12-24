@@ -3,6 +3,7 @@ import random
 from nicegui import ui, context, Client
 
 from core.constants import TITLE_WORDS
+from core.battle_setup import ENEMY_SPEEDS, enemy_speed
 from core.i18n import options, t, get_language_options, save_options
 from desktop.audio import set_music_volume, title_theme_credit
 from desktop.lifecycle import cancel_on_unmount
@@ -122,6 +123,19 @@ def _show_options_dialog(client: Client) -> None:
             save_options()
 
         voice_slider.on_value_change(on_voice_change)
+
+        ui.element("div").style("height: 12px;")
+
+        # Enemy speed (on the battle screen too)
+        ui.label(t("enemy_speed")).style("color: #888; font-size: 12px; margin-bottom: 4px;")
+
+        def on_speed_change(e) -> None:
+            options["enemy_speed"] = e.value
+            save_options()
+
+        ui.select(
+            {key: label for key, (label, _) in ENEMY_SPEEDS.items()}, value=enemy_speed(), on_change=on_speed_change,
+        ).style("background: #1e1e1e; color: white; width: 100%;")
 
         ui.element("div").style("height: 12px;")
 

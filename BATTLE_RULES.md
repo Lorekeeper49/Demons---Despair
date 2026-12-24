@@ -888,8 +888,9 @@ hazard to reach each other don't stall forever.
 **How a turn goes.** Each step it lists everything legal (through `Battle`'s own `*_refusal` checks,
 so it can't do anything a person couldn't), scores it, and does the best one through the normal
 `Battle` methods. At most 12 steps and 2 moves a turn, then it passes. `take_ai_turn` awaits an
-optional `on_step` after each step; the battle screen uses it to redraw and wait 1 second, and hides
-the player's controls meanwhile. A person's counter-attack dice still come up. Leaving the screen
+optional `on_step` after each step; the battle screen uses it to redraw, say what the CPU
+just did and wait as long as the enemy speed setting says (the phone: always 1 second), and hides the
+player's controls meanwhile. A person's counter-attack dice still come up. Leaving the screen
 pauses the CPUs at the next step, and they carry on when it's back. After 20 CPU turns in a row with
 nobody's health changing, control is handed back.
 

@@ -14,6 +14,10 @@ battle_screen: tuple | None = None    # the battle screen on show: (an element t
 cpu_loop: asyncio.Task | None = None  # the one loop playing CPU turns (desktop/pages/battle.py), if running
 cpu_loop_client = None                # the client that loop rolls any dice dialogs on
 cpu_stalled: bool = False             # the CPUs couldn't hurt each other, so control was handed back
+cpu_waiting: bool = False             # a CPU has done something and its wait (the enemy speed) isn't over
+cpu_next: bool = False                # Next was clicked: end that wait now
+# What the last CPU step did, shown until anything else happens: (battle, who, log lines, the log's length)
+cpu_report: tuple | None = None
 # What the person whose turn it is is setting up on the battle screen, kept across redraws (the screen
 # redraws after anything happens): user, mode (attack/action/item/control or None), form, element,
 # action (None = the Action list is showing), elements (one per hit), targets, center (an area Action's

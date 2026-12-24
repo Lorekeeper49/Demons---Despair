@@ -10,6 +10,7 @@ options: dict = {
     "sound_effects_volume": 0.5,
     "voice_volume": 0.5,
     "language": "English",
+    "enemy_speed": "normal",  # how fast CPU turns play: a key of core.battle_setup.ENEMY_SPEEDS
 }
 
 try:
