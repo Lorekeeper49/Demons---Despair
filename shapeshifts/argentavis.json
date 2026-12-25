@@ -1,0 +1,38 @@
+{
+    "name": "Argentavis",
+    "description": "Argentavis magnificens, one of the largest birds ever to fly: about 70 kg, with wings some 7 meters across. Too heavy to lift off from a standstill, it takes a running start, then glides for miles and drops on its prey.",
+    "kind": "animal",
+    "size": {
+        "x": 2,
+        "y": 2,
+        "z": 2
+    },
+    "speed_bonus": 6,
+    "movement": "fly",
+    "affinities": {
+        "WIND": "resist",
+        "ELECTRIC": "weak"
+    },
+    "aliases": [
+        "Argentavis Magnificens",
+        "Giant Teratorn"
+    ],
+    "attacks": [
+        {
+            "name": "Hooked Beak",
+            "description": "A huge hooked beak, made for seizing prey.",
+            "range": 1,
+            "bonus": 2,
+            "damage_multiplier": 1.2,
+            "cost": 1
+        },
+        {
+            "name": "Diving Slam",
+            "description": "Folds its wings and drops on the target with all of its weight.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 2.2,
+            "cost": 2
+        }
+    ]
+}

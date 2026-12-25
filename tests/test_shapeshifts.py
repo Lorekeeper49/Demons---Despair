@@ -44,7 +44,8 @@ class Pool(unittest.TestCase):
         self.assertGreaterEqual(len(filter_shapeshifts(kind="mythical")), 50)
 
     def test_no_dragons_dinosaurs_or_other_extinct_animals(self):
-        allowed = {"dragonfly", "komodo dragon"}  # an insect and a real lizard
+        # An insect, a real lizard, and one made for Justo (as Argentavis was, which no word here bans).
+        allowed = {"dragonfly", "komodo dragon", "dire wolf", "direwolf"}
         banned = ("dragon", "wyvern", "drake", "wyrm", "dinosaur", "saur", "rex", "raptor", "mammoth", "sabre",
                   "saber", "dodo", "dire wolf", "megalodon", "pterodactyl", "triceratops", "mastodon")
         for s in SHAPESHIFT_POOL.values():

@@ -1,0 +1,37 @@
+{
+    "name": "Dire Wolf",
+    "description": "An Ice Age wolf built heavier than any alive today: about 65 kg, a meter at the shoulder, with a bite stronger than any living wolf's. It wears its prey down, then drags it to the ground.",
+    "kind": "animal",
+    "size": {
+        "x": 1,
+        "y": 2,
+        "z": 1
+    },
+    "speed_bonus": 2,
+    "movement": "walk",
+    "affinities": {
+        "ICE": "resist",
+        "FIRE": "weak"
+    },
+    "aliases": [
+        "Direwolf"
+    ],
+    "attacks": [
+        {
+            "name": "Bone-Crushing Bite",
+            "description": "Jaws made for holding on to big, struggling prey.",
+            "range": 1,
+            "bonus": 2,
+            "damage_multiplier": 1.25,
+            "cost": 1
+        },
+        {
+            "name": "Takedown",
+            "description": "Throws its whole weight at the target and bears down with its jaws.",
+            "range": 1,
+            "bonus": 0,
+            "damage_multiplier": 2.3,
+            "cost": 2
+        }
+    ]
+}

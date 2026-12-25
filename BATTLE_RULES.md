@@ -218,12 +218,13 @@ character sheet, for a kill made outside a battle.
 
 The pool (`core/shapeshifts.py`, one JSON file per creature in the project's `shapeshifts/` folder) is
 every real animal and mythical creature we could gather, minus dragons, dinosaurs and other extinct
-animals: about 250. Each `Shapeshift` is a whole body: `kind` (animal or mythical), `size`
+animals (except the Dire Wolf and Argentavis, added for Justo): about 250. Each `Shapeshift` is a whole body: `kind` (animal or mythical), `size`
 (`{"x": tiles across, "y": tiles long, "z": meters tall}`; see "Bodies, height and flight"; a plain
 number N in a file means N×N×N), `speed_bonus` (can be negative), `movement` (`walk`, `fly`, `burrow`, as
 for Origin traversal forms), `affinities` and its own `attacks` (ordinary attack forms; a mythical
-one's may have an `element`, as a Dragonborn's do). **All the numbers are placeholders**; sizes,
-speeds and movements are rough guesses. A water creature walks, since there's no water terrain.
+one's may have an `element`, as a Dragonborn's do). **The numbers are placeholders**, sizes,
+speeds and movements rough guesses, except for Justo's three (Dire Wolf, Argentavis, Great
+White Shark), which are based on the real animals and balanced against Human weapons. A water creature walks, since there's no water terrain.
 
 In its own body a Skinwalker fights with Bare Hands. In battle it may turn into any shapeshift it has,
 or back into its own body (`Battle.switch_shapeshift`; `None` = own body), **once per turn**, for free

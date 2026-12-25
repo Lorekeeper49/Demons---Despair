@@ -1,11 +1,11 @@
 {
     "name": "Great White Shark",
-    "description": "PLACEHOLDER description.",
+    "description": "About 4.5 meters and a ton of ambush predator, with one of the strongest bites of any living animal (up to 18,000 newtons, by one estimate).",
     "kind": "animal",
     "size": {
-        "x": 3,
-        "y": 3,
-        "z": 3
+        "x": 2,
+        "y": 5,
+        "z": 2
     },
     "speed_bonus": 1,
     "movement": "walk",
@@ -18,11 +18,20 @@
     ],
     "attacks": [
         {
-            "name": "Bite",
-            "description": "The great white shark's bite.",
+            "name": "Serrated Bite",
+            "description": "Rows of saw-edged teeth.",
             "range": 1,
             "bonus": 0,
-            "damage_multiplier": 1.0
+            "damage_multiplier": 1.4,
+            "cost": 1
+        },
+        {
+            "name": "Ambush Breach",
+            "description": "Rushes up from below, jaws wide. Devastating if it connects.",
+            "range": 1,
+            "bonus": -1,
+            "damage_multiplier": 2.7,
+            "cost": 2
         }
     ]
 }
