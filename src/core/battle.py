@@ -683,10 +683,12 @@ class Battle:
             return "unknown_form"
         if key == user.shapeshift:
             return "already_in_that_form"
+        if self._water_shape(key) and self.battle_type is not BattleType.TACTICS:
+            return "needs_water"  # (STRATEGY has no terrain, so no water)
         if self.battle_type is BattleType.TACTICS:
             spot = self._room_for(user, key)
             if spot is None:
-                return "no_room"
+                return self._no_room_reason(user, key)
             shape = SHAPESHIFT_POOL.get(key)
             if self._would_fall(user, shape.movement if shape else WALK) \
                     and self._landing_spot(user, near=spot, size=self._size_named(key)) is None:
@@ -697,15 +699,52 @@ class Battle:
     def _size_named(name: str | None) -> tuple[int, int, int]:
         return SHAPESHIFT_POOL[name].dimensions if name else CHARACTER_SIZE
 
-    def _room_for(self, user: DemonCharacter, name: str | None) -> Position | None:
+    def _room_for(self, user: DemonCharacter, name: str | None, *, water: bool | None = None) -> Position | None:
         """Where `user`'s top-left tile would be in that shape: where it is now if the body fits there,
-        otherwise the nearest spot whose body still covers the tile it's on. None if there's no room."""
+        otherwise the nearest spot whose body still covers the tile it's on. None if there's no room.
+        A sea creature's shape (needs_water) also needs its body on Water there; water=False skips that."""
         size = self._size_named(name)
+        water = self._water_shape(name) if water is None else water
         rows, cols = oriented(size[0], size[1], self._combatant_for(user).facing)
         r, c = self.position_of(user)
         spots = sorted(((r - dr, c - dc) for dr in range(rows) for dc in range(cols)),
                        key=lambda p: (abs(p[0] - r) + abs(p[1] - c)))
-        return next((spot for spot in spots if self._body_refusal(user, spot, size=size) is None), None)
+        return next((spot for spot in spots if self._body_refusal(user, spot, size=size) is None
+                     and (not water or self._in_water(user, anchor=spot, size=size))), None)
+
+    def _no_room_reason(self, user: DemonCharacter, name: str | None) -> str:
+        """Why _room_for found nothing: the body fits, just not on Water (needs_water), or it doesn't fit."""
+        if self._water_shape(name) and self._room_for(user, name, water=False) is not None:
+            return "needs_water"
+        return "no_room"
+
+    # ── Water: sea creatures' shapeshifts (Shapeshift.needs_water; BATTLE_RULES.md's "Water") ──
+
+    @staticmethod
+    def _water_shape(name: str | None) -> bool:
+        shape = SHAPESHIFT_POOL.get(name) if name else None
+        return bool(shape and shape.needs_water)
+
+    def _in_water(
+        self, character: DemonCharacter, *, anchor: Position | None = None, size: tuple | None = None,
+        facing: str | None = None,
+    ) -> bool:
+        """Whether its body (as it is, or with any of those changed) is in water: on the ground with at
+        least one of its tiles on Water. Never in STRATEGY, which has no terrain."""
+        if self.battle_type is not BattleType.TACTICS:
+            return False
+        body = self.body_of(character, anchor=anchor, size=size, facing=facing)
+        return body is not None and body.altitude == 0 and any(
+            0 <= r < self.grid.rows and 0 <= c < self.grid.cols and self.grid.get(r, c) == SquareType.WATER
+            for r, c in body.tiles)
+
+    def is_beached(self, character: DemonCharacter, *, anchor: Position | None = None,
+                   facing: str | None = None) -> bool:
+        """A Skinwalker in a sea creature's shape out of water (where it is, or at `anchor`): it can't
+        move until it changes form. Others can still push it, back into the water too."""
+        return (self.battle_type is BattleType.TACTICS and self._water_shape(getattr(character, "shapeshift", None))
+                and self.position_of(character) is not None
+                and not self._in_water(character, anchor=anchor, facing=facing))
 
     def switch_shapeshift(self, user: DemonCharacter, name: str | None) -> ActionOutcome:
         """A Skinwalker turns into one of its shapeshifts (None = back into its own body) — once per
@@ -1127,14 +1166,20 @@ class Battle:
         offsets = [(dr, dc) for dr in range(shape.rows) for dc in range(shape.cols)]
         rows, cols, cells = self.grid.rows, self.grid.cols, self.grid  # cells[r][c]: the terrain there
         looked_at: dict[Position, tuple | None] = {}
+        # A sea creature's shape can leave the water, but wherever none of it is on Water it's beached:
+        # it can stop there and go no further (see is_beached).
+        sea_creature = (mover is not None and shape.altitude == 0
+                        and self._water_shape(getattr(mover, "shapeshift", None)))
 
         def look(anchor: Position) -> tuple | None:
-            """(its tiles, whether any is void, whether any is blocked) there; None if off the map."""
+            """(its tiles, whether any is void, whether any is blocked, whether any is Water) there; None if
+            off the map."""
             if anchor not in looked_at:
                 tiles = frozenset((anchor[0] + dr, anchor[1] + dc) for dr, dc in offsets)
                 if all(0 <= r < rows and 0 <= c < cols for r, c in tiles):
                     looked_at[anchor] = (tiles, any(cells[r][c] == SquareType.EMPTY for r, c in tiles),
-                                         not blocked.isdisjoint(tiles))
+                                         not blocked.isdisjoint(tiles),
+                                         any(cells[r][c] == SquareType.WATER for r, c in tiles))
                 else:
                     looked_at[anchor] = None
             return looked_at[anchor]
@@ -1150,6 +1195,8 @@ class Battle:
             here = look(position)
             if position != start and not here[2] and (shape.altitude > 0 or not here[1]):
                 best[position] = Route(cost, hazards, path)
+            if sea_creature and not here[3]:
+                continue  # beached here
             for dr in (-1, 0, 1):
                 for dc in (-1, 0, 1):
                     step = (position[0] + dr, position[1] + dc)
@@ -1178,6 +1225,8 @@ class Battle:
             return "not_your_turn"
         if self._blocks(character, "move"):
             return "locked"
+        if self.is_beached(character):
+            return "beached"
         refusal = self._body_refusal(character, position)
         if refusal:
             return refusal
@@ -1256,6 +1305,9 @@ class Battle:
             return "locked"
         if position == self.move_start(character):
             return None  # back where the move started
+        anchor = self._combatant_for(character).move_anchor
+        if self.is_beached(character, anchor=anchor[0] if anchor else None, facing=anchor[1] if anchor else None):
+            return "beached"
         if position not in self.reposition_routes(character):
             refusal = self._body_refusal(character, position)
             return refusal or "too_far"
@@ -1502,11 +1554,13 @@ class Battle:
             key = canonical_shapeshift(name)
             if key not in user.shapeshift_forms or key not in SHAPESHIFT_POOL:
                 return "unknown_form"
-            if key == user.shapeshift or self.battle_type is not BattleType.TACTICS:
+            if key == user.shapeshift:
                 return None
+            if self.battle_type is not BattleType.TACTICS:
+                return "needs_water" if self._water_shape(key) else None
             spot = self._room_for(user, key)
             if spot is None:
-                return "no_room"
+                return self._no_room_reason(user, key)
             if self._would_fall(user, SHAPESHIFT_POOL[key].movement) \
                     and self._landing_spot(user, near=spot, size=self._size_named(key)) is None:
                 return "no_room"
@@ -1583,6 +1637,8 @@ class Battle:
             return "prone" if user.has_ailment("PRONE") else "forgetful"
         if action.self_move and self._blocks(user, "move"):
             return "locked"
+        if action.self_move and self.is_beached(user):
+            return "beached"
         taunter = user.taunted_by
         if taunter is not None and taunter.health > 0 and (
                 taunter not in targets if action.area else any(t is not taunter for t in targets)):

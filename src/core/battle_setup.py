@@ -30,11 +30,13 @@ TERRAIN_COLORS = {
     SquareType.DEFAULT:   "#1a1a1a",
     SquareType.DIFFICULT: "#6e5216",
     SquareType.DANGEROUS: "#8a1c1c",
+    SquareType.WATER:     "#1d4e89",
 }
 TERRAIN_LABELS = {
     SquareType.DEFAULT:   "Default",
     SquareType.DIFFICULT: f"Difficult ({TERRAIN_MOVE_COST[SquareType.DIFFICULT]} movement to enter)",
     SquareType.DANGEROUS: f"Dangerous ({DANGEROUS_DAMAGE_FRACTION:.0%} of max health on entry)",
+    SquareType.WATER:     "Water (sea creatures' shapeshifts need it)",
     SquareType.EMPTY:     "Void (can't be entered)",
 }
 FACING_ARROWS = {"up": "▲", "down": "▼", "left": "◀", "right": "▶"}
@@ -178,6 +180,8 @@ def placement_message(reason: str) -> str:
 
 _REFUSAL_TEXT = {
     "fell": "The ground on the way there finished them off.",
+    "needs_water": "That form needs water: its body has to be on a Water tile.",
+    "beached": "Beached: it can't move until it changes form.",
 }
 
 

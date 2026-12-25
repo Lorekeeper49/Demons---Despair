@@ -17,6 +17,7 @@ class SquareType(IntEnum):
     DEFAULT   = 1   # standard traversable terrain
     DIFFICULT = 2   # costs extra movement to enter
     DANGEROUS = 3   # deals damage on entry
+    WATER     = 4   # sea creatures' shapeshifts (needs_water) need it
 
 
 # What terrain does in battle (core.battle reads these). The numbers are placeholders: this is the
@@ -25,6 +26,7 @@ TERRAIN_MOVE_COST: dict[SquareType, int] = {
     SquareType.DEFAULT: 1,
     SquareType.DIFFICULT: 2,
     SquareType.DANGEROUS: 1,
+    SquareType.WATER: 1,      # PLACEHOLDER: costs what Default ground does
 }
 DANGEROUS_DAMAGE_FRACTION = 0.1      # of the victim's max health, per Dangerous tile entered
 DANGEROUS_DAMAGE_ELEMENT = "BASIC"   # goes through affinities and Defense like any other damage

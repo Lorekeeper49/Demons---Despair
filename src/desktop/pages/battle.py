@@ -1511,6 +1511,9 @@ def _shapeshift_panel(battle: Battle, current, refresh_screen) -> None:
         ).classes("dnd-btn").style("padding: 4px 16px; font-size: 12px;")
         if not available:
             button.disable()
+    if battle.is_beached(current):
+        ui.label("Beached: out of the water, you can't move until you change form.").style(
+            "color: #e57373; font-size: 12px; font-weight: bold;")
     ui.label(("Once per turn; costs nothing and doesn't end your turn. A bigger body needs room around you. "
               if available else "Already switched this turn. ")
              + "You take on the shape's affinities when your turn ends.").style("color: #666; font-size: 11px;")

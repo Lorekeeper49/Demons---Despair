@@ -399,11 +399,24 @@ Tiles are painted on the setup screen. The numbers are placeholders, in one spot
 | `DEFAULT` | 1 | — |
 | `DIFFICULT` | 2 | — |
 | `DANGEROUS` | 1 | Deals 10% of the victim's max health as BASIC damage on every entry, through affinities and Defense like any other damage. Each one walked across counts, and a walk that kills stops there and ends the turn. Standing on one does nothing further. |
+| `WATER` | 1 | Sea creatures' shapeshifts need it (`Shapeshift.needs_water`; see "Water" below). Nothing else. |
 | `EMPTY` (void) | can't be entered | Not part of the map. |
 
 Being pushed onto a Dangerous tile hurts the same as walking onto one, and a kill that way counts as
 the pusher's. Starting positions skip void and occupied tiles, going down the side's edge column and
 then the next one in. Starting on a Dangerous tile does nothing, since nothing entered it.
+
+**Water.** A shapeshift with `needs_water: true` (a sea creature: the Great White, Hammerhead and Tiger Sharks, Blue and Sperm Whales, Dolphin,
+Giant Squid, Octopus, Jellyfish, Manta Ray, Electric and Moray Eels, Sea Serpent; seals, sea lions,
+sea turtles and sea snakes can go on land, so they don't) is *in water*
+when it's on the ground with at least one tile of its body on `WATER` (`Battle._in_water`).
+`switch_shapeshift`, and an Action's `end_form`, only put it where its body fits *and* is in water
+(`_room_for`), refused as `needs_water` if it would fit only on land, and always in Strategy (no
+terrain). Out of water it's **beached** (`Battle.is_beached`): `routes` lets it step out of the water
+but no further from a tile with no Water under it, so from a beached spot there are none; `move`,
+`reposition` (judged where the uncommitted move started) and an Action with a `self_move` are refused
+as `beached`. Changing form ends it; pushes still move it. The CPU goes through the same refusals, but
+doesn't avoid beaching itself.
 
 ### Sprinting
 

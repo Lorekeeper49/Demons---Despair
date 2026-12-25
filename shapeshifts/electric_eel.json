@@ -9,6 +9,7 @@
     },
     "speed_bonus": 0,
     "movement": "walk",
+    "needs_water": true,
     "affinities": {
         "ELECTRIC": "absorb",
         "WATER": "resist"

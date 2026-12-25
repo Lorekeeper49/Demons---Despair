@@ -29,7 +29,9 @@ class Shapeshift:
     faces and y along it, so it turns with the body (see core.battle.Body); a plain number N means N
     by N by N. `speed_bonus` is added to the Skinwalker's own speed (it can be negative). `movement` is
     one of core.attack_forms.MOVEMENTS. `affinities` (element -> affinity; anything unlisted is
-    normal) are taken on as a turn ends in this shape, like an Origin's traversal form."""
+    normal) are taken on as a turn ends in this shape, like an Origin's traversal form. `needs_water`
+    (a sea creature): it can only be taken on with its body on Water, and out of Water it's beached —
+    it can't move until it changes form (core.battle's _in_water)."""
 
     def __init__(
         self,
@@ -43,12 +45,15 @@ class Shapeshift:
         movement: str = WALK,
         affinities: dict = None,
         aliases: list[str] = None,
+        needs_water: bool = False,
     ):
         if kind not in KINDS:
             raise ValueError(f"kind must be one of {KINDS}, not {kind!r}")
         size = checked_size(size)
         if movement not in MOVEMENTS:
             raise ValueError(f"movement must be one of {MOVEMENTS}, not {movement!r}")
+        if not isinstance(needs_water, bool):
+            raise ValueError(f"needs_water must be true or false, not {needs_water!r}")
         if not attacks:
             raise ValueError("a shapeshift needs at least one attack")
         affinities = dict(affinities or {})
@@ -66,6 +71,7 @@ class Shapeshift:
         self.movement = movement
         self.affinities = affinities
         self.aliases = list(aliases or [])
+        self.needs_water = needs_water
 
     @property
     def dimensions(self) -> tuple[int, int, int]:

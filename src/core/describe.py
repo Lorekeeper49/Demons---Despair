@@ -70,6 +70,8 @@ def shapeshift_summary(shape) -> str:
         bits.append("flies")
     elif shape.movement == "burrow":
         bits.append("burrows")
+    if getattr(shape, "needs_water", False):
+        bits.append("needs water")
     bits.append("attacks: " + ", ".join(a.name + (f" ({a.element})" if a.element else "") for a in shape.attacks))
     return "; ".join(bits)
 

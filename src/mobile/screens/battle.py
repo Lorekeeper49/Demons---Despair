@@ -521,6 +521,8 @@ class BattleScreen(Page):
                                 if outcome.success else [refusal_message(outcome.reason)])
 
         body.add_widget(Btn("Shapeshift", lambda: self.run(shift())).set_enabled(available))
+        if battle.is_beached(current):
+            body.add_widget(hint("Beached: out of the water, you can't move until you change form."))
         body.add_widget(hint(("Once per turn; costs nothing and doesn't end your turn. A bigger body needs room "
                               "around you. " if available else "Already switched this turn. ")
                              + "You take on the shape's affinities when your turn ends."))
