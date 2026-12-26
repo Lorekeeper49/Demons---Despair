@@ -43,6 +43,14 @@ android.permissions = android.permission.INTERNET
 ios.kivy_ios_url = https://github.com/kivy/kivy-ios
 ios.kivy_ios_branch = master
 
+# python-for-android, pinned to a development commit: its 2026.05.09 release
+# (Buildozer's default, the master branch) resolves pure-Python packages for
+# the phone but installs them with the build machine's pip, which refuses an
+# Android-only wheel (charset_normalizer, from Kivy's requests). Fixed by
+# 5865575 on develop; move to the next release once it's out.
+p4a.branch = develop
+p4a.commit = bb42398b3eb7cf4d8c156b0612d98dd46e76e43b
+
 [buildozer]
 log_level = 2
 warn_on_root = 1

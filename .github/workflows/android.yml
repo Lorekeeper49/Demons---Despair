@@ -36,16 +36,23 @@ jobs:
           python -m pip install --upgrade pip
           pip install buildozer cython
 
-      # The Android SDK/NDK (~/.buildozer) and python-for-android's build
-      # folder (.buildozer) take most of the first build's time: keep them
-      # between runs. A changed buildozer.spec starts from scratch.
-      - uses: actions/cache@v4
+      # The Android SDK/NDK (~/.buildozer) is kept between runs, even failed
+      # ones (they're just downloads). python-for-android's build folder
+      # (.buildozer) is kept only after a successful build, so a half-done one
+      # is never reused; a changed buildozer.spec starts it from scratch.
+      - name: Restore the Android SDK/NDK
+        id: sdk-cache
+        uses: actions/cache/restore@v4
         with:
-          path: |
-            ~/.buildozer
-            .buildozer
-          key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
-          restore-keys: buildozer-${{ runner.os }}-
+          path: ~/.buildozer
+          key: buildozer-sdk-${{ runner.os }}-${{ github.run_id }}
+          restore-keys: buildozer-sdk-${{ runner.os }}-
+
+      - name: Restore python-for-android's build
+        uses: actions/cache/restore@v4
+        with:
+          path: .buildozer
+          key: buildozer-p4a-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
 
       # Buildozer 1.6 always asks for the newest build-tools, even a test
       # release (rc) its old sdkmanager can't install -- then "Aidl not found".
@@ -70,6 +77,20 @@ jobs:
 
       - name: Build APK
         run: buildozer -v android debug
+
+      - name: Save the Android SDK/NDK
+        if: always() && steps.sdk-cache.outputs.cache-matched-key == ''
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.buildozer
+          key: buildozer-sdk-${{ runner.os }}-${{ github.run_id }}
+
+      - name: Save python-for-android's build
+        if: success()
+        uses: actions/cache/save@v4
+        with:
+          path: .buildozer
+          key: buildozer-p4a-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
 
       # The game data (actions/, demons/, forms/, shapeshifts/, species/, translations.json -- core/paths.py's
       # DATA_FOLDERS and DATA_FILES) has to be inside the APK: python-for-android packs the app into
