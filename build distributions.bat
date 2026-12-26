@@ -30,7 +30,7 @@ echo %CHOICE% | findstr "4" > nul && set BUILD_WEB=1
 
 echo.
 
-:: ── Desktop (PyInstaller) ─────────────────────────────────────────────────────
+rem --- Desktop (PyInstaller) ---
 
 if "%BUILD_DESKTOP%"=="1" (
     echo [DESKTOP] Building with PyInstaller...
@@ -64,7 +64,7 @@ if "%BUILD_DESKTOP%"=="1" (
     echo.
 )
 
-:: ── Android (Buildozer via WSL) ───────────────────────────────────────────────
+rem --- Android (Buildozer via WSL) ---
 
 if "%BUILD_ANDROID%"=="1" (
     echo [ANDROID] Building with Buildozer via WSL...
@@ -78,7 +78,7 @@ if "%BUILD_ANDROID%"=="1" (
     echo.
 )
 
-:: ── iOS (kivy-ios -- macOS only) ──────────────────────────────────────────────
+rem --- iOS (kivy-ios -- macOS only) ---
 
 if "%BUILD_IOS%"=="1" (
     echo [iOS] iOS builds require macOS and kivy-ios -- skipping on Windows.
@@ -91,11 +91,11 @@ if "%BUILD_IOS%"=="1" (
     echo.
 )
 
-:: ── Web (browser build) ────────────────────────────────────────────────────────
-:: No compiled artifact -- this is the same NiceGUI app run with native=False
-:: instead of a pywebview window. This step just verifies dependencies install
-:: cleanly; deploy by pushing render.yaml's "demons-and-despair-app" service to
-:: Render, or run it yourself elsewhere with: py src\desktop\main.py --web
+rem --- Web (browser build) ---
+rem No compiled artifact -- this is the same NiceGUI app run with native=False
+rem instead of a pywebview window. This step just verifies dependencies install
+rem cleanly; deploy by pushing render.yaml's "demons-and-despair-app" service to
+rem Render, or run it yourself elsewhere with: py src\desktop\main.py --web
 
 if "%BUILD_WEB%"=="1" (
     echo [WEB] Verifying dependencies install...
