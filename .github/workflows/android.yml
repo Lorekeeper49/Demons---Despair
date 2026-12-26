@@ -98,7 +98,11 @@ jobs:
       - name: Check the game data is in the APK
         run: |
           apk=$(ls bin/*.apk | head -n 1)
-          unzip -p "$apk" assets/private.tar | tar -t > apk-contents.txt
+          # private.tar may be gzipped (newer python-for-android): tar only detects
+          # that on a file, not a pipe.
+          unzip -p "$apk" assets/private.tar > private.tar
+          tar -tf private.tar > apk-contents.txt
+          echo "$(wc -l < apk-contents.txt) files in assets/private.tar"
           missing=0
           for folder in actions demons forms shapeshifts species; do
             count=$(grep -cE "^(\./)?$folder/.+\.(json|md)$" apk-contents.txt || true)
