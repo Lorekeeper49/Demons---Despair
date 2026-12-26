@@ -1,7 +1,7 @@
 [app]
 
-# The phone app (src/mobile), built by Buildozer for Android — run by .github/workflows/release.yml on
-# every v* tag (`buildozer -v android debug`), or locally through WSL with `build distributions.bat`.
+# The phone app (src/mobile), built by Buildozer for Android — on GitHub by .github/workflows/android.yml
+# (on demand, and for every v* tag through release.yml), or locally through WSL with `build distributions.bat`.
 # The root main.py is the entry point; it starts src/mobile/main.py.
 
 # Written into Android's strings.xml unescaped, so the & has to be XML's &amp;

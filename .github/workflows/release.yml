@@ -3,8 +3,8 @@ name: Release
 # Push a tag like "v1.2.0" to trigger a release build. This builds a desktop
 # install archive for Windows, macOS, and Linux (PyInstaller, mirroring
 # "build distributions.bat"'s Desktop step, game data included and checked),
-# builds the Android APK from buildozer.spec (the Kivy app in src/mobile/; it
-# may fail without blocking the desktop release), and then commits
+# builds the Android APK from buildozer.spec through android.yml (the Kivy app
+# in src/mobile/; it may fail without blocking the desktop release), and then commits
 # everything into releases/<tag>/ on main, alongside an auto-generated
 # notes.md built from the commit log since the previous tag.
 #
@@ -129,78 +129,13 @@ jobs:
           path: demons-&-despair-*.zip
           if-no-files-found: error
 
+  # The same build as android.yml's (which you can also run on its own from
+  # the Actions tab), with the tag in the APK's name. If it fails, the desktop
+  # release still goes out: publish only needs build-desktop to succeed.
   build-android:
-    runs-on: ubuntu-latest
-    # Buildozer's Android SDK/NDK bootstrap is slow and can be flaky -- never
-    # let this block a desktop release while mobile is still catching up.
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Check whether buildozer.spec exists yet
-        id: check
-        run: |
-          if [ -f buildozer.spec ]; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::buildozer.spec doesn't exist yet -- skipping the Android build (see CLAUDE.md pending tasks)."
-          fi
-
-      - uses: actions/setup-python@v5
-        if: steps.check.outputs.ready == 'true'
-        with:
-          python-version: "3.11"
-
-      - uses: actions/setup-java@v4
-        if: steps.check.outputs.ready == 'true'
-        with:
-          distribution: temurin
-          java-version: "17"
-
-      - name: Install buildozer
-        if: steps.check.outputs.ready == 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential git zip unzip autoconf automake libtool pkg-config \
-            zlib1g-dev libncurses-dev cmake libffi-dev libssl-dev
-          python -m pip install --upgrade pip
-          pip install buildozer cython
-
-      - name: Build APK
-        if: steps.check.outputs.ready == 'true'
-        run: buildozer -v android debug
-
-      # The game data (actions/, demons/, forms/, shapeshifts/, species/, translations.json -- core/paths.py's
-      # DATA_FOLDERS and DATA_FILES) has to be inside the APK: python-for-android packs the app into
-      # assets/private.tar, so look there for every one of them.
-      - name: Check the game data is in the APK
-        if: steps.check.outputs.ready == 'true'
-        run: |
-          apk=$(ls bin/*.apk | head -n 1)
-          unzip -p "$apk" assets/private.tar | tar -t > apk-contents.txt
-          missing=0
-          for folder in actions demons forms shapeshifts species; do
-            count=$(grep -cE "^(\./)?$folder/.+\.(json|md)$" apk-contents.txt || true)
-            echo "$folder: $count file(s)"
-            [ "$count" -gt 0 ] || { echo "::error::$folder/ is missing from the APK"; missing=1; }
-          done
-          grep -qE "^(\./)?translations\.json$" apk-contents.txt || { echo "::error::translations.json is missing from the APK"; missing=1; }
-          grep -qE "^(\./)?main\.py[c]?$" apk-contents.txt || { echo "::error::main.py is missing from the APK"; missing=1; }
-          exit $missing
-
-      - name: Collect and rename APK
-        if: steps.check.outputs.ready == 'true'
-        run: |
-          mkdir -p out
-          cp bin/*.apk "out/demons-and-despair-${{ github.ref_name }}-android.apk"
-
-      - uses: actions/upload-artifact@v4
-        if: steps.check.outputs.ready == 'true'
-        with:
-          name: android-apk
-          path: out/*.apk
-          if-no-files-found: error
+    uses: ./.github/workflows/android.yml
+    with:
+      label: ${{ github.ref_name }}
 
   publish:
     needs: [build-desktop, build-android]

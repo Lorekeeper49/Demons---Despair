@@ -72,6 +72,7 @@ if "%BUILD_ANDROID%"=="1" (
     if errorlevel 1 (
         echo [ANDROID] FAILED. Check that WSL and Buildozer are installed,
         echo           and that buildozer.spec exists in the project root.
+        echo           Or build it on GitHub instead: gh workflow run android.yml
     ) else (
         echo [ANDROID] Done -- bin\
     )

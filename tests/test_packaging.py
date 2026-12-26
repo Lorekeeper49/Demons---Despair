@@ -26,6 +26,7 @@ from core.paths import DATA_FILES, DATA_FOLDERS
 SPEC = ROOT / "buildozer.spec"
 BAT = ROOT / "build distributions.bat"
 WORKFLOW = ROOT / ".github" / "workflows" / "release.yml"
+ANDROID_WORKFLOW = ROOT / ".github" / "workflows" / "android.yml"
 
 
 def _spec() -> configparser.SectionProxy:
@@ -134,7 +135,9 @@ class DesktopBuildTest(unittest.TestCase):
     def test_the_builds_run_the_self_check(self):
         self.assertIn("--self-check", BAT.read_text(encoding="utf-8"))
         self.assertIn("--self-check", WORKFLOW.read_text(encoding="utf-8"))
-        self.assertIn("assets/private.tar", WORKFLOW.read_text(encoding="utf-8"))  # the APK's data check
+        # The APK's data check is in android.yml, which the release runs.
+        self.assertIn("assets/private.tar", ANDROID_WORKFLOW.read_text(encoding="utf-8"))
+        self.assertIn("uses: ./.github/workflows/android.yml", WORKFLOW.read_text(encoding="utf-8"))
 
 
 def _run_python(code: str, env: dict) -> subprocess.CompletedProcess:

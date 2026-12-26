@@ -5,10 +5,17 @@ name: Android APK
 # repo's Actions tab ("Android APK" -> "Run workflow") or with:
 #     gh workflow run android.yml
 # The APK is attached to the run as a download ("android-apk"); nothing is
-# committed. Tagged releases still build their own APK in release.yml.
+# committed. release.yml runs this same workflow for a tagged release (with
+# the tag as the APK's label) and commits the APK into releases/<tag>/.
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      label:
+        description: "What the APK's file name says (default: the commit)"
+        type: string
+        required: false
 
 jobs:
   build:
@@ -114,9 +121,11 @@ jobs:
           exit $missing
 
       - name: Name the APK
+        env:
+          LABEL: ${{ inputs.label }}
         run: |
           mkdir -p out
-          cp bin/*.apk "out/demons-and-despair-${GITHUB_SHA::7}-android.apk"
+          cp bin/*.apk "out/demons-and-despair-${LABEL:-${GITHUB_SHA::7}}-android.apk"
 
       - uses: actions/upload-artifact@v4
         with:
