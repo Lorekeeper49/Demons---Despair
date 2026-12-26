@@ -4,7 +4,9 @@
 # every v* tag (`buildozer -v android debug`), or locally through WSL with `build distributions.bat`.
 # The root main.py is the entry point; it starts src/mobile/main.py.
 
-title = Demons & Despair
+# Written into Android's strings.xml unescaped, so the & has to be XML's &amp;
+# (the phone still shows "Demons & Despair"); a bare & fails the Gradle build.
+title = Demons &amp; Despair
 package.name = demonsanddespair
 package.domain = org.lorekeeper49
 version = 0.1.0
