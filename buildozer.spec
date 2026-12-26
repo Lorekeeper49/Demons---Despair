@@ -33,9 +33,6 @@ android.presplash_color = #000000
 
 android.api = 34
 android.minapi = 24
-# Pinned: left out, Buildozer asks for the newest build-tools, which can be a
-# test release (rc) its SDK manager can't install ("Aidl not found").
-android.build_tools_version = 34.0.0
 android.archs = arm64-v8a, armeabi-v7a
 android.accept_sdk_license = True
 # To join a table. (Characters are saved in the app's private storage, which needs none.)

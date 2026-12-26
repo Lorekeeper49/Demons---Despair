@@ -45,6 +45,27 @@ jobs:
           key: buildozer-${{ runner.os }}-${{ hashFiles('buildozer.spec') }}
           restore-keys: buildozer-${{ runner.os }}-
 
+      # Buildozer 1.6 always asks for the newest build-tools, even a test
+      # release (rc) its old sdkmanager can't install -- then "Aidl not found".
+      # It has no setting to pin them, but it only downloads the SDK when the
+      # folder is missing, shrugs off the failed rc install, and then uses the
+      # newest build-tools actually installed. So put the same SDK it would
+      # download (commandlinetools 6514223 = buildozer's DEFAULT_SDK_TAG) there
+      # first, with stable build-tools matching buildozer.spec's android.api.
+      - name: Prepare the Android SDK with stable build-tools
+        run: |
+          sdk="$HOME/.buildozer/android/platform/android-sdk"
+          if [ ! -x "$sdk/tools/bin/sdkmanager" ]; then
+            mkdir -p "$sdk"
+            cd "$sdk"
+            curl -sSLO https://dl.google.com/android/repository/commandlinetools-linux-6514223_latest.zip
+            unzip -q commandlinetools-linux-6514223_latest.zip
+          fi
+          if [ ! -d "$sdk/build-tools/34.0.0" ]; then
+            yes | "$sdk/tools/bin/sdkmanager" --sdk_root="$sdk" "build-tools;34.0.0" > /dev/null
+          fi
+          ls "$sdk/build-tools"
+
       - name: Build APK
         run: buildozer -v android debug
 
