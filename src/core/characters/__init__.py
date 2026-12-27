@@ -1,5 +1,6 @@
 """The character classes, one module each, and the pool of them. See DemonCharacter's docstring."""
 import json
+import re
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -44,6 +45,45 @@ def character_from_dict(data: dict) -> DemonCharacter:
         data["current_health"] = data.get("health")
         data["health"] = data.pop("max_health")
     return CHARACTER_TYPES[type_name](**data)
+
+
+def characters_from_json(text: str, *, file_id: str | None = None) -> tuple[list[DemonCharacter], list[str]]:
+    """Import what an Export wrote (or anything shaped like it): one character's JSON, or a list of them.
+    Each is built by character_from_dict, so it joins the roster and is saved. Returns (the characters
+    added, one message per one that couldn't be); a bad one is skipped and the rest still come in.
+    `file_id` (say, the file's name) is used for a lone character whose JSON doesn't give one. Both
+    apps' Import go through this."""
+    try:
+        loaded = json.loads(text.lstrip("\ufeff"))  # (a file saved by Notepad starts with a BOM)
+    except ValueError as exc:
+        return [], [f"that isn't JSON: {exc}"]
+    entries = loaded if isinstance(loaded, list) else [loaded]
+    added, problems = [], []
+    for n, entry in enumerate(entries, 1):
+        which = f"character {n}: " if len(entries) > 1 else ""
+        if not isinstance(entry, dict):
+            problems.append(f"{which}that isn't a character's JSON (an export is one {{...}} per character)")
+            continue
+        if file_id and len(entries) == 1:
+            entry = {"file_id": file_id, **entry}
+        try:
+            added.append(character_from_dict(entry))
+        except Exception as exc:  # (it's someone's file: whatever's wrong with it, say so and go on)
+            problems.append(f"{which}{_in_plain_words(exc)}")
+    if not entries:
+        problems.append("there's no character in it")
+    return added, problems
+
+
+def _in_plain_words(exc: Exception) -> str:
+    """What's wrong with a character's JSON, said without Python's words for it."""
+    text = str(exc)
+    if isinstance(exc, TypeError):
+        if (found := re.search(r"unexpected keyword argument '(\w+)'", text)):
+            return f"it has a \"{found[1]}\", which no character has (is it a character's export?)"
+        if (found := re.search(r"missing \d+ required [\w-]+ arguments?: (.+)", text)):
+            return f"it's missing {found[1]}"
+    return text
 
 
 def export_character(character: DemonCharacter, path) -> Path:

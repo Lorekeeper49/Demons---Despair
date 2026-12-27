@@ -37,6 +37,9 @@ android.api = 34
 android.minapi = 24
 android.archs = arm64-v8a, armeabi-v7a
 android.accept_sdk_license = True
+# A release build (`buildozer android release`, what .github/workflows/android.yml runs when the repo has
+# a signing key) makes an APK people install themselves, not a Play Store bundle (.aab).
+android.release_artifact = apk
 # To join a table. (Characters are saved in the app's private storage, which needs none.)
 android.permissions = android.permission.INTERNET
 

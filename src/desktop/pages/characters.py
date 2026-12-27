@@ -1,11 +1,11 @@
-import json
 import asyncio
 from pathlib import Path
 from nicegui import ui
 
 import desktop.state as state
 from core.i18n import options, t
-from core.models import DemonCharacter, _animate_word, character_from_dict
+from core.characters import characters_from_json
+from core.models import DemonCharacter, _animate_word
 from core.store import characters, delete_character, ensure_loaded, save_characters
 from desktop.exporting import export_all, export_one
 from desktop.lifecycle import cancel_on_unmount
@@ -232,10 +232,13 @@ def _pick_and_import(grid_container: ui.element) -> None:
         return
 
     try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        data.setdefault("file_id", Path(path).stem)
-        character_from_dict(data)  # registers and saves it, like any new character
-        _rebuild_grid(grid_container)
-    except Exception as exc:
+        text = Path(path).read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
         ui.notify(f"{t('error')}: {exc}", type="negative")
+        return
+    # One character or a list of them; each registers and saves, like any new character.
+    added, problems = characters_from_json(text, file_id=Path(path).stem)
+    if added:
+        _rebuild_grid(grid_container)
+    for problem in problems:
+        ui.notify(f"{t('error')}: {problem}", type="negative", multi_line=True)

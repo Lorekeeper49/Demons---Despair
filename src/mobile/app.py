@@ -1,5 +1,7 @@
-"""The Kivy app: a stack of screens (title, roster, character sheet, battle setup, battle, the table's chat) over one
-asyncio loop — the battle engine is async (dice prompts are awaited) — plus toast notifications.
+"""The Kivy app: a stack of screens (title, roster, character sheet, battle setup, battle, the table's chat,
+importing characters) over one asyncio loop — the battle engine is async (dice prompts are awaited) — plus
+toast notifications, and answering the rolls the DM calls for while at a table (core/roll_answers.py), on
+whatever screen is showing.
 See src/mobile/main.py for how it's started."""
 from __future__ import annotations
 
@@ -15,6 +17,8 @@ from kivy.uix.screenmanager import NoTransition, ScreenManager
 
 from core.models import set_roll_prompt
 from core.network import network
+from core.roll_answers import RollAnswers
+from core.roll_call import perform
 from core.store import load_characters
 from mobile import theme
 from mobile.roll_popup import kivy_roll_prompt
@@ -41,6 +45,7 @@ class DemonsApp(App):
 
         from mobile.screens.battle import BattleScreen
         from mobile.screens.battle_setup import BattleSetupScreen
+        from mobile.screens.importing import ImportScreen
         from mobile.screens.roster import RosterScreen
         from mobile.screens.sheet import SheetScreen
         from mobile.screens.tables import TablesScreen
@@ -49,10 +54,12 @@ class DemonsApp(App):
         self.screens = ScreenManager(transition=NoTransition())
         for screen in (TitleScreen(name="title"), RosterScreen(name="roster"), SheetScreen(name="sheet"),
                        BattleSetupScreen(name="battle_setup"), BattleScreen(name="battle"),
-                       TablesScreen(name="tables")):
+                       TablesScreen(name="tables"), ImportScreen(name="import")):
             self.screens.add_widget(screen)
         self.history: list[str] = []
         network.watchers.append(self.show_unread)
+        # The rolls the DM calls for while this phone is at a table: rolled in the same popup as a battle's.
+        self.roll_answers = RollAnswers(network, perform, self.notify)
 
         root = paint(FloatLayout(), theme.BACKGROUND)
         root.add_widget(self.screens)

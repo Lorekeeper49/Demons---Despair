@@ -1,4 +1,5 @@
-"""The character roster: every saved character; tap one to open its sheet."""
+"""The character roster: every saved character; tap one to open its sheet. Characters come onto the phone
+through Import (mobile/screens/importing.py): the JSON the desktop exports."""
 from __future__ import annotations
 
 from kivy.metrics import dp
@@ -15,9 +16,10 @@ class RosterScreen(Page):
     title_text = "CHARACTERS"
 
     def build_body(self, body: Column) -> None:
+        body.add_widget(Btn("Import characters…", lambda: self.app.go("import")))
         if not characters:
-            body.add_widget(hint("No characters yet. Make them in the desktop app's character creator "
-                                 "or import them there; they're saved in characters.pkl."))
+            body.add_widget(hint("No characters yet. Make yours in the desktop app's character creator, "
+                                 "press Export on its sheet, and import the file here."))
         for character in characters:
             entry = card(padding=dp(4))
             entry.add_widget(Btn(display_name(character), lambda c=character: self.app.go("sheet", character=c)))

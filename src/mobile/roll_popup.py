@@ -83,6 +83,14 @@ class RollPopup(ModalView):
             open_popups.remove(self)
         asyncio.ensure_future(self._close_after_showing(value))
 
+    def call_off(self) -> None:
+        """Nobody needs this roll any more (the DM called it off, or left the table): close it unrolled."""
+        self._stopped = True
+        self._spin.cancel()
+        if self in open_popups:
+            open_popups.remove(self)
+        self.dismiss()
+
     async def _close_after_showing(self, value: int) -> None:
         """Hold the result on screen, then hand it back -- the battle goes on only once it closes."""
         await asyncio.sleep(RESULT_HOLD_SECONDS)
@@ -95,4 +103,8 @@ async def kivy_roll_prompt(sides: int, bonus: int, names: str, title_suffix: str
     popup = RollPopup(sides, bonus, names, title_suffix, describe)
     open_popups.append(popup)
     popup.open()
-    return await popup.result
+    try:
+        return await popup.result
+    except asyncio.CancelledError:  # the roll was called off while it was showing
+        popup.call_off()
+        raise

@@ -7,6 +7,13 @@ name: Android APK
 # The APK is attached to the run as a download ("android-apk"); nothing is
 # committed. release.yml runs this same workflow for a tagged release (with
 # the tag as the APK's label) and commits the APK into releases/<tag>/.
+#
+# Signing: with the repo secrets ANDROID_KEYSTORE_BASE64 (the keystore file,
+# base64) and ANDROID_KEYSTORE_PASSWORD set, it's a release APK signed with
+# that key (alias "demonsanddespair"), so each new one installs over the last
+# as an update. Without them it's a debug APK, signed with a throwaway key made
+# for that run: a newer one can't be installed over it without uninstalling
+# first, which deletes the characters saved on the phone. See buildozer.spec.
 
 on:
   workflow_dispatch:
@@ -82,8 +89,39 @@ jobs:
           fi
           ls "$sdk/build-tools"
 
-      - name: Build APK
+      - name: Signed release, or debug?
+        id: kind
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "A release APK, signed with the repo's key."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::No signing key in the repo's secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD): a debug APK, which won't install over an earlier one."
+          fi
+
+      - name: Build APK (debug)
+        if: steps.kind.outputs.signed != 'true'
         run: buildozer -v android debug
+
+      # Buildozer signs when all four P4A_RELEASE_* are set (and makes an APK,
+      # not a Play Store bundle, because of buildozer.spec's android.release_artifact).
+      - name: Build APK (signed release)
+        if: steps.kind.outputs.signed == 'true'
+        env:
+          P4A_RELEASE_KEYSTORE: ${{ runner.temp }}/release.keystore
+          P4A_RELEASE_KEYSTORE_PASSWD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          P4A_RELEASE_KEYALIAS: demonsanddespair
+          P4A_RELEASE_KEYALIAS_PASSWD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: buildozer -v android release
+
+      - name: Forget the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
 
       - name: Save the Android SDK/NDK
         if: always() && steps.sdk-cache.outputs.cache-matched-key == ''
@@ -123,9 +161,10 @@ jobs:
       - name: Name the APK
         env:
           LABEL: ${{ inputs.label }}
+          KIND: ${{ steps.kind.outputs.signed == 'true' && 'android' || 'android-debug' }}
         run: |
           mkdir -p out
-          cp bin/*.apk "out/demons-and-despair-${LABEL:-${GITHUB_SHA::7}}-android.apk"
+          cp bin/*.apk "out/demons-and-despair-${LABEL:-${GITHUB_SHA::7}}-$KIND.apk"
 
       - uses: actions/upload-artifact@v4
         with:

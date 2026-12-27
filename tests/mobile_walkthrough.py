@@ -2,7 +2,8 @@
 Opens the mobile app (a real Kivy window) on a throwaway save folder and plays through it the way a
 person would: the roster, a character sheet (tabs, a DM-locked tab, the shapeshift search and picker), a
 Demon's sheet (its type and Actions), a test battle on a map (initiative rolls in the roll popup, moving,
-an Action, the CPU's turn) and a CPU-vs-CPU Strategy battle played out to the end. Prints "WALKTHROUGH OK" when everything worked.
+an Action, the CPU's turn), a CPU-vs-CPU Strategy battle played out to the end, importing characters (pasted
+and from a file) and a table: its chat, and rolls the DM calls for. Prints "WALKTHROUGH OK" when everything worked.
 
 Run by tests/test_mobile.py; or by hand, with somewhere to put screenshots of each step:
     py -3.11 tests/mobile_walkthrough.py <save folder> [screenshot folder]
@@ -286,8 +287,12 @@ async def chat_steps() -> None:
             await ws.send(json.dumps({"type": "error", "content": refusal}))
             return
         try:
-            async for raw in ws:
-                await manager.chat(hello["name"], json.loads(raw))
+            async for raw in ws:  # (what src/server/main.py does with each message)
+                msg = json.loads(raw)
+                if msg.get("type") == "chat":
+                    await manager.chat(hello["name"], msg)
+                elif msg.get("type") in ("roll_request", "roll_cancel", "roll_ack", "roll_result") and msg.get("to"):
+                    await manager.route(hello["name"], msg)
         finally:
             await manager.unregister(hello["name"])
 
@@ -352,6 +357,8 @@ async def chat_steps() -> None:
         press(title, "Chat")
         await settle()
         assert app.screens.current == "tables" and network.unread == 0 and view.chat_button.disabled
+        await roll_call_steps(dm)
+
         press(view, "Leave the table")
         await settle()
         assert not network.connected and buttons(view, "Connect", exact=True)
@@ -362,6 +369,91 @@ async def chat_steps() -> None:
     print("Chat OK")
 
 
+async def roll_call_steps(dm) -> None:
+    """The DM (on another computer) calls for a roll from this phone: its popup comes up on whatever screen
+    is showing, and the result goes back. Then one called off, whose popup has to go away unrolled."""
+    from core.models import roulette_values
+    from core.roll_call import build_request
+
+    got = []
+    dm.handlers.update(roll_ack=got.append, roll_result=got.append)
+    request = build_request(saved("WalkHuman"), "WalkHuman", "skill:History")
+    await dm.send({"type": "roll_request", "to": ["Phone"], "id": "r1", "request": request.to_message()})
+    await settle(0.6)
+    assert open_popups, "no roll popup for the DM's call"
+    shot("roll_call")
+    assert [m["type"] for m in got] == ["roll_ack"], got
+    open_popups[0].roll_for_me()
+    await settle(0.6)
+    assert [m["type"] for m in got] == ["roll_ack", "roll_result"], got
+    assert got[1]["id"] == "r1" and got[1]["value"] in roulette_values(20, request.bonus), got[1]
+    assert not open_popups and app.roll_answers.waiting == 0
+
+    await dm.send({"type": "roll_request", "to": ["Phone"], "id": "r2", "request": request.to_message()})
+    await settle(0.6)
+    popup = open_popups[0]
+    await dm.send({"type": "roll_cancel", "to": ["Phone"], "id": "r2"})
+    await settle(0.6)
+    assert not open_popups and popup.parent is None, "a called-off roll's popup stayed up"
+    assert [m["type"] for m in got] == ["roll_ack", "roll_result", "roll_ack"], got  # nothing went back for r2
+    assert app.roll_answers.waiting == 0
+    print("Roll calls OK")
+
+
+async def import_steps() -> None:
+    """Characters onto the phone: a pasted export, a bad paste, and a file picked in the file browser."""
+    import json
+
+    from core.characters import unregistered
+
+    def export(name: str) -> dict:
+        with unregistered():
+            return DemonCharacter(names={"English": name}, species="Human", health=50, strength=9, defense=0,
+                                  speed=4, technique=5, support=5).to_dict()
+
+    press(screen("title"), "Characters")
+    await settle()
+    press(screen("roster"), "Import characters")
+    await settle()
+    view = screen("import")
+    assert app.screens.current == "import"
+    before = len(characters)
+
+    view.paste_box.text = json.dumps(export("WalkPasted"))
+    press(view, "Import what's pasted")
+    await settle()
+    assert saved("WalkPasted").strength == 9 and len(characters) == before + 1
+    assert view.paste_box.text == "" and any(text == "Imported WalkPasted." for text, _ in view.results)
+    shot("import_pasted")
+
+    view.paste_box.text = '{"species": "Human", "nonsense": true}'
+    press(view, "Import what's pasted")
+    await settle()
+    assert len(characters) == before + 1 and view.results and view.results[0][1] == "negative", view.results
+    assert view.paste_box.text != "", "a paste that didn't import was thrown away"
+    view.paste_box.text = ""
+
+    folder = USER / "from_the_computer"
+    folder.mkdir()
+    (folder / "walk_file.json").write_text(json.dumps([export("WalkFile1"), export("WalkFile2")]), encoding="utf-8")
+    press(view, "Choose a file")
+    await settle()
+    view.browser.path = str(folder)
+    await settle()
+    shot("import_file_list")
+    view.browser.dispatch("on_submit", [str(folder / "walk_file.json")], None)
+    await settle()
+    assert saved("WalkFile1") and saved("WalkFile2") and len(characters) == before + 3
+    assert not view.browsing
+    app.back()
+    await settle()
+    roster = screen("roster")
+    assert buttons(roster, "WalkFile2"), "an imported character isn't on the roster"
+    app.back()
+    await settle()
+    print("Import OK")
+
+
 async def walk_through() -> None:
     try:
         await settle(1.0)
@@ -369,6 +461,7 @@ async def walk_through() -> None:
         await sheet_steps()
         await map_battle_steps()
         await cpu_battle_steps()
+        await import_steps()
         await chat_steps()
     except BaseException:
         failures.append(traceback.format_exc())

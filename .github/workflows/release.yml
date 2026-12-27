@@ -134,6 +134,7 @@ jobs:
   # release still goes out: publish only needs build-desktop to succeed.
   build-android:
     uses: ./.github/workflows/android.yml
+    secrets: inherit  # the signing key, if the repo has one (see android.yml)
     with:
       label: ${{ github.ref_name }}
 

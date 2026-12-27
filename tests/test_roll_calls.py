@@ -1,5 +1,6 @@
 """Rolls the DM calls for: what each character adds (core/roll_call.py), and the whole trip through the
-real table server from the DM's app to a player's and back (desktop/network.py, desktop/roll_calls.py)."""
+real table server from the DM's app to a player's and back (desktop/network.py, desktop/roll_calls.py,
+and the player's side both apps share, core/roll_answers.py)."""
 import contextlib
 import asyncio
 import json
@@ -10,6 +11,7 @@ from tests.support import make
 import core.party as party
 import core.store as store
 from core.models import CPUEnemy, DemonCharacter, DemonEnemy, roulette_values, set_roll_prompt
+from core.roll_answers import RollAnswers
 from core.roll_call import CHECKS, RollRequest, build_request, passes, perform, request_from_message
 from desktop import roll_calls, roll_panel
 from desktop.network import NetworkClient, network
@@ -104,7 +106,9 @@ class Player(NetworkClient):
             self.handlers[kind] = self.got.append
 
 
-class OverTheServer(unittest.IsolatedAsyncioTestCase):
+class Table(unittest.IsolatedAsyncioTestCase):
+    """A real table server with the DM (this app) and Justo's app at it. No tests of its own."""
+
     async def asyncSetUp(self):
         import uvicorn
         store.characters.clear()
@@ -134,6 +138,8 @@ class OverTheServer(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.01)
         self.fail("it never happened")
 
+
+class OverTheServer(Table):
     async def ask(self, **options):
         call = await roll_calls.call_roll([(self.hero, "Justo Makidolo", 0, "Justo")], "skill:History", **options)
         await self.until(lambda: self.player.got)
@@ -222,6 +228,107 @@ class OverTheServer(unittest.IsolatedAsyncioTestCase):
             await self.player.send_chat("one")
             await self.until(lambda: any(m.get("content") == "one" for m in network.messages))
         self.assertTrue(network.connected)
+
+
+class AnsweringPlayer(Table):
+    """A player's app answering for real, through core/roll_answers.py (what the phone and a desktop
+    player both run), with a stand-in for its roll prompt."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        await self.player.disconnect()
+        self.player = NetworkClient()
+        self.told, self.asked, self.reply = [], [], asyncio.Queue()
+        self.answers = RollAnswers(self.player, self.prompt, lambda text, kind: self.told.append(text))
+        self.assertIsNone(await self.player.connect(self.url, "Justo"))
+        await self.until(lambda: network.available_clients == ["Justo"])
+
+    async def prompt(self, request):
+        self.asked.append(request)
+        return await self.reply.get()
+
+    async def call(self):
+        call = await roll_calls.call_roll([(self.hero, "Justo Makidolo", 0, "Justo")], "skill:History")
+        return call.entries[0]
+
+    async def test_the_player_rolls_it_and_the_dm_gets_it(self):
+        entry = await self.call()
+        await self.until(lambda: self.asked)
+        self.assertEqual((self.asked[0].name, self.asked[0].what), ("Justo Makidolo", "History check"))
+        self.assertEqual(self.asked[0].parts, entry.request.parts)
+        await self.until(lambda: entry.status == roll_calls.ROLLING)  # the player's app said it has it
+        self.assertTrue(any("calls for a roll" in line for line in self.told))
+        value = roulette_values(20, entry.request.bonus)[5]
+        await self.reply.put(value)
+        await self.until(lambda: entry.status == roll_calls.DONE)
+        self.assertEqual(entry.value, value)
+        await self.until(lambda: self.answers.waiting == 0)
+
+    async def test_calling_it_off_closes_the_players_prompt(self):
+        entry = await self.call()
+        await self.until(lambda: self.asked)
+        task = next(iter(self.answers.tasks.values()))
+        await roll_calls.cancel(entry)
+        await self.until(task.done)
+        self.assertTrue(task.cancelled())
+        self.assertTrue(any("called off" in line for line in self.told))
+        self.assertEqual(self.answers.waiting, 0)
+
+    async def test_the_dm_leaving_closes_it_too(self):
+        await self.call()
+        await self.until(lambda: self.asked)
+        task = next(iter(self.answers.tasks.values()))
+        await network.disconnect()
+        await self.until(task.done)
+        self.assertTrue(task.cancelled())
+
+    async def test_one_prompt_at_a_time(self):
+        first, second = await self.call(), await self.call()
+        await self.until(lambda: self.asked)
+        await asyncio.sleep(0.1)
+        self.assertEqual(len(self.asked), 1)  # the second waits its turn
+        await self.reply.put(roulette_values(20, first.request.bonus)[0])
+        await self.until(lambda: len(self.asked) == 2)
+        await self.reply.put(roulette_values(20, second.request.bonus)[1])
+        await self.until(lambda: first.status == second.status == roll_calls.DONE)
+
+    async def test_a_prompt_that_fails_tells_the_dm(self):
+        async def broken(request):
+            raise RuntimeError("no prompt here")
+
+        self.answers.prompt = broken
+        with self.assertLogs("core.roll_answers", "ERROR"):
+            entry = await self.call()
+            await self.until(lambda: entry.status == roll_calls.STOPPED)
+        self.assertIn("no prompt here", entry.note)
+
+
+class AnsweringABadRequest(unittest.IsolatedAsyncioTestCase):
+    async def test_a_bad_request_is_answered_with_what_was_wrong(self):
+        sent = []
+
+        class Wire:
+            handlers, watchers, available_clients = {}, [], ["DM"]
+
+            async def send(self, msg):
+                sent.append(msg)
+
+        async def never(request):
+            raise AssertionError("a bad request mustn't be rolled")
+
+        answers = RollAnswers(Wire(), never, lambda text, kind: None)
+        with self.assertLogs("core.roll_answers", "ERROR"):
+            Wire.handlers["roll_request"]({"type": "roll_request", "from": "DM", "id": "1", "request": {"sides": 7}})
+            Wire.handlers["roll_request"]({"type": "roll_request", "from": "DM", "id": "1", "request": {"sides": 7}})
+            for _ in range(100):
+                if sent:
+                    break
+                await asyncio.sleep(0.01)
+        self.assertEqual(len(sent), 1)  # the same request twice is answered once
+        self.assertEqual((sent[0]["type"], sent[0]["to"], sent[0]["id"]), ("roll_result", ["DM"], "1"))
+        self.assertIn("not a roll request", sent[0]["error"])
+        self.assertNotIn("value", sent[0])
+        self.assertEqual(answers.waiting, 0)
 
 
 class Page:

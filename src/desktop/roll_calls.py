@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 
 from nicegui import ui
 
-from core.roll_call import RollRequest, build_request, passes, perform, request_from_message, roll_silently
+from core.roll_answers import RollAnswers
+from core.roll_call import RollRequest, build_request, passes, perform, roll_silently
 from desktop.network import network
 from desktop.roll_dialog import call_off
 
@@ -59,8 +60,9 @@ class Call:
 calls: list[Call] = []        # newest first
 on_change = None              # the panel on show redraws itself through this
 _clients: list = []           # every page of the app that's been opened, oldest first
-# The prompts showing (or queued) here: by entry id, or ("from", who asked, their id) for another app's.
-_tasks: dict[str | tuple, asyncio.Task] = {}
+# The prompts this screen's own calls are showing (or have queued), by entry id. Another app's requests
+# are answered by `answers` (core/roll_answers.py) at the bottom.
+_tasks: dict[str, asyncio.Task] = {}
 _screen_lock = asyncio.Lock()             # one prompt at a time
 
 
@@ -156,7 +158,7 @@ async def _ask(entry: Entry) -> None:
             _start(entry.id, _watch_for_ack(entry))
 
 
-def _start(key: str | tuple, coroutine) -> None:
+def _start(key: str, coroutine) -> None:
     task = _tasks[key] = asyncio.create_task(coroutine)
     task.add_done_callback(lambda done: _tasks.pop(key, None) if _tasks.get(key) is done else None)
 
@@ -248,43 +250,16 @@ def _on_connections() -> None:
                 entry.status = STOPPED
                 entry.note = f"{entry.via} disconnected" if network.connected else "you're disconnected"
                 gone = True
-    for key in [key for key in _tasks if isinstance(key, tuple)]:
-        if key[1] not in network.available_clients:  # the DM who asked is gone
-            _tasks.pop(key).cancel()
     _changed()
     if gone:
         _notify("A roll you called for won't be answered: see the roll panel.", "warning")
 
 
 # ── The player's side ─────────────────────────────────────────────────────────────
+# A DM's request for a roll from this app (core/roll_answers.py, which the phone shares), rolled on
+# whichever page is open.
+answers = RollAnswers(network, _prompt_here, _notify)
 
-def _on_request(msg: dict) -> None:
-    sender = str(msg.get("from"))
-    _start(("from", sender, str(msg.get("id"))), _answer(sender, msg))
-
-
-async def _answer(sender: str, msg: dict) -> None:
-    reply = {"type": "roll_result", "to": [sender], "id": msg.get("id")}
-    try:
-        request = request_from_message(msg.get("request"))
-        await network.send({"type": "roll_ack", "to": [sender], "id": msg.get("id")})
-        _notify(f"{sender} calls for a roll: {request.name}, {request.what}")
-        reply["value"] = await _prompt_here(request)
-    except Exception as exc:
-        _log.exception("couldn't roll what %s asked for", sender)
-        reply["error"] = str(exc)
-    error = await network.send(reply)
-    if error and "value" in reply:
-        _notify(f"Couldn't send your roll ({reply['value']}): {error}. Tell the DM.", "negative")
-
-
-def _on_cancel(msg: dict) -> None:
-    task = _tasks.pop(("from", str(msg.get("from")), str(msg.get("id"))), None)
-    if task is not None:
-        task.cancel()
-        _notify(f"{msg.get('from')} called off the roll.")
-
-
-network.handlers.update(roll_request=_on_request, roll_ack=_on_ack, roll_result=_on_result, roll_cancel=_on_cancel)
+network.handlers.update(roll_ack=_on_ack, roll_result=_on_result)
 network.watchers.append(_on_connections)
 __all__ = ["Call", "Entry", "call_roll", "calls", "cancel", "passes", "register_client", "roll_here"]

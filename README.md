@@ -136,14 +136,18 @@ for a touch screen:
   targets, items, traversal forms, shapeshifts, taking control, sprinting and flying, guarding;
   CPU turns play out step by step, and every person's roll comes up in a roulette popup you can
   answer with a physical die.
-- **Tables & chat** — join a table by its address and chat with everyone in it.
+- **Tables & chat** — join a table by its address and chat with everyone in it. When the DM calls for
+  a roll, its prompt comes up on the phone, whatever screen is showing.
+- **Importing characters** — on the computer, press *Export* on a character's sheet and send the
+  `.json` file to the phone (email, a chat app, a cloud drive). Then, on the phone, go to *Characters*,
+  then *Import characters*, and pick the file or paste what's in it.
 - Characters are kept in the phone's own storage for the app.
 
 ## What's not built yet
 
-- **The rest of the phone app** — it has the roster, sheets, battles and table chat; the DM
-  Operator, the character creator, answering the DM's roll calls and music are desktop-only for now. Characters can't yet be moved
-  between a phone and a computer from inside the app.
+- **The rest of the phone app** — it has the roster, sheets, battles, importing characters, table
+  chat and the DM's roll calls; the DM Operator, the character creator and music are desktop-only for
+  now. Characters go from a computer to a phone through an exported file, but not back yet.
 - See [`CLAUDE.md`](CLAUDE.md)'s "Pending tasks" for the full up-to-date list.
 
 ## Downloading a release
