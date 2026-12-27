@@ -2,6 +2,5 @@ Place your background video file here as:
 
     background.mp4
 
-Then in title.py:
-  1. Uncomment: # import flet_video as fv
-  2. Uncomment the fv.Video(...) block inside the Stack
+Then in src/desktop/pages/title.py, uncomment the ui.add_body_html(...) block under
+"Commented-out video background scaffold": it plays the video muted and looping behind the title.

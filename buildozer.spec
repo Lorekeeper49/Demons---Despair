@@ -29,6 +29,8 @@ requirements = python3,kivy,websockets,certifi
 
 orientation = portrait
 fullscreen = 0
+# PLACEHOLDERS until the real art: plain red Cinzel on black (the old ones were Flet's logo). Replace the
+# files, keeping their names: the icon square (1024x1024), the splash centred on presplash_color.
 icon.filename = %(source.dir)s/src/assets/images/icon.png
 presplash.filename = %(source.dir)s/src/assets/images/splash_android.png
 android.presplash_color = #000000
