@@ -30,7 +30,12 @@ class Page(Screen):
         self.title_label.size_hint_y = 1
         self.top_bar.add_widget(self.title_label)
         self.chat_button = Btn("Chat", lambda: self.app.go("tables"), primary=False, width=0, color=theme.GOLD)
+        self.chat_button.size_hint_x = None  # (width=0 alone would make it share the title's room)
         self.top_bar.add_widget(self.chat_button)
+        # The whole page as a picture: Android's own scrolling screenshot can't see past a Kivy window.
+        self.screenshot_button = Btn("Shot", self.save_screenshot, primary=False, width=dp(52), color=theme.DIM)
+        self.screenshot_button.font_size = theme.SMALL
+        self.top_bar.add_widget(self.screenshot_button)
         self.show_unread()
         outer.add_widget(self.top_bar)
         self.scroll = ScrollView(do_scroll_x=False, bar_width=dp(4))
@@ -45,6 +50,17 @@ class Page(Screen):
 
     def go_back(self) -> None:
         self.app.back()
+
+    def save_screenshot(self) -> str | None:
+        """Save the whole scrolling body as a PNG (the phone's gallery on Android); returns where."""
+        from mobile.screenshots import save_page
+        try:
+            where = save_page(self.body, self.name or "page")
+        except Exception as exc:  # (a graphics or Android error: say so, don't crash the app)
+            self.app.notify(f"Couldn't save the screenshot: {exc or type(exc).__name__}", "negative")
+            return None
+        self.app.notify(f"Screenshot saved: {where}", "positive")
+        return where
 
     def show_unread(self) -> None:
         """The way to the table's chat, on every other screen while at a table."""

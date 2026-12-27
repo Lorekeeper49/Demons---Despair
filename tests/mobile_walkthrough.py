@@ -2,7 +2,7 @@
 Opens the mobile app (a real Kivy window) on a throwaway save folder and plays through it the way a
 person would: the roster, a character sheet (tabs, a DM-locked tab, the shapeshift search and picker), a
 Demon's sheet (its type and Actions), a test battle on a map (initiative rolls in the roll popup, moving,
-an Action, the CPU's turn), a CPU-vs-CPU Strategy battle played out to the end, importing characters (pasted
+an Action, a whole-page screenshot, the CPU's turn), a CPU-vs-CPU Strategy battle played out to the end, importing characters (pasted
 and from a file) and a table: its chat, and rolls the DM calls for. Prints "WALKTHROUGH OK" when everything worked.
 
 Run by tests/test_mobile.py; or by hand, with somewhere to put screenshots of each step:
@@ -330,6 +330,7 @@ async def map_battle_steps() -> None:
     assert any("Double Cut" in line for line in battle.log), battle.log[-5:]
     assert view.popups_shown, "nothing floated over the target"
     print(f"Double Cut: {health} -> {them.health} HP, pop-ups: {view.popups_shown}")
+    await screenshot_steps(view)
 
     for _ in range(40):  # if the Action ended the turn, the CPU's plays itself: wait for it to come back
         if battle.current.character is me or battle.is_over():
@@ -349,6 +350,23 @@ async def map_battle_steps() -> None:
     view.end_battle()
     await settle()
     assert app.battle is None and app.screens.current == "battle_setup"
+
+
+async def screenshot_steps(view) -> None:
+    """The top bar's Shot button saves the whole page, taller than the window, on a black background."""
+    folder = USER / "screenshots"
+    before = set(folder.glob("*.png")) if folder.exists() else set()
+    assert view.body.height > Window.height, f"the battle page fits the window ({view.body.height}px)"
+    press(view.top_bar, "Shot", exact=True)
+    await settle()
+    new = sorted(set(folder.glob("*.png")) - before)
+    assert len(new) == 1, f"the Shot button saved {len(new)} pictures"
+    from kivy.core.image import Image as CoreImage
+    picture = CoreImage(str(new[0]))
+    assert picture.height > Window.height, f"the screenshot is {picture.height}px tall, the window {Window.height}"
+    corner = picture.texture.pixels[:4]  # the top-left pixel (or bottom-left): the page's padding, black
+    assert corner[3] == 255 and max(corner[:3]) < 30, f"the screenshot's background isn't black: {list(corner)}"
+    print(f"Screenshot: {picture.width}x{picture.height} ({new[0].name})")
 
 
 async def cpu_battle_steps() -> None:
