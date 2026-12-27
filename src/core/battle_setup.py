@@ -1,17 +1,19 @@
 """What both front ends (desktop/pages/battle.py and mobile/screens/battle.py) need to set up a battle
 and say what happened in it, without any UI: names in the chosen language, the map's terrain colours
-and labels, building and placing a battle, and the one-line messages after a hit or an Action."""
+and labels, building and placing a battle, the one-line messages after a hit or an Action, what the
+person whose turn it is is setting up (the turn pick: Attack/Action, targets, aim), everyone's
+affinities as far as the party knows them, and the pop-ups over whoever just got hit."""
 from __future__ import annotations
 
 from collections import Counter
 
 from core.battle import Battle, BattleType, HitResult, MultiHitOutcome
+from core.constants import ALL_ELEMENTS
 from core.grid import DANGEROUS_DAMAGE_FRACTION, TERRAIN_MOVE_COST, Grid, SquareType
 from core.i18n import options
 
 from core.maps import MAX_MAP_SIZE as MAX_GRID_SIZE, MIN_MAP_SIZE as MIN_GRID_SIZE  # noqa: E402
-CPU_STEP_DELAY = 1.0      # the phone's: seconds to wait after each thing a CPU does (a move, an attack...)
-# The desktop's enemy speed setting (options["enemy_speed"]): its name, and the seconds to wait after each
+# The enemy speed setting (both apps') (options["enemy_speed"]): its name, and the seconds to wait after each
 # thing a CPU does. None waits for a click on Next.
 DEFAULT_ENEMY_SPEED = "normal"
 ENEMY_SPEEDS: dict[str, tuple[str, float | None]] = {
@@ -226,3 +228,108 @@ def action_messages(action, outcome: MultiHitOutcome) -> list[tuple[str, str]]:
 def first_elements(action) -> list:
     """An Action's per-hit elements before anything's picked: its first element on every hit."""
     return [next(iter(action.available_elements), None)] * action.hits
+
+
+# ── What the person whose turn it is sets up ──────────────────────────────────────
+# The "turn pick": a dict kept by the screen across redraws, for one person's turn. `mode` is which
+# panel is open ("attack", "action", "item", "control" or None); `form`/`element` the Attack's,
+# `action`/`elements` the Action's (None = its list is showing), `targets` who's picked, and
+# `center`/`aiming` where an area Action is aimed (aiming = the next tap on the map aims it).
+
+NO_ELEMENT = "— BASIC —"
+
+
+def turn_pick_for(pick: dict | None, current) -> dict:
+    """`pick` if it's `current`'s, otherwise a fresh one for them."""
+    if pick is not None and pick["user"] is current:
+        return pick
+    form = current.attack_forms[0] if current.attack_forms else None
+    return {"user": current, "mode": None, "form": form, "element": NO_ELEMENT,
+            "action": None, "elements": [], "targets": [], "center": None, "aiming": False}
+
+
+def picked_targets(battle: Battle, pick: dict | None) -> list:
+    """Who's picked, dropping anyone no longer in the fight."""
+    if pick is None:
+        return []
+    pick["targets"] = [t for t in pick["targets"] if battle.in_fight(t)]
+    return pick["targets"]
+
+
+def target_limit(battle: Battle, pick: dict) -> int:
+    """How many targets the Attack/Action being set up takes (0 = it's aimed on the map instead)."""
+    if pick["mode"] == "action" and pick["action"] is not None:
+        action = pick["action"]
+        if action.area and battle.battle_type is BattleType.TACTICS:
+            return 0
+        return action.target_limit
+    return 1
+
+
+def toggle_target(battle: Battle, pick: dict, character) -> str | None:
+    """Someone tapped or clicked on the map: pick them, or unpick them if they're picked. Doing it
+    before choosing Attack or Action starts an attack on them. Returns what to tell the person when
+    nothing changed (None when it did)."""
+    if pick["mode"] == "action" and pick["action"] is None:
+        return "Pick an Action first."
+    if pick["mode"] not in ("attack", "action"):
+        pick["mode"] = "attack"
+    limit = target_limit(battle, pick)
+    if limit == 0:
+        return "This Action is aimed at a spot: use Aim on the map."
+    targets = picked_targets(battle, pick)
+    if character in targets:
+        targets.remove(character)
+    elif limit == 1:
+        pick["targets"] = [character]
+    elif len(targets) < limit:
+        targets.append(character)
+    else:
+        return f"Up to {limit} targets: unpick one first."
+    return None
+
+
+def area_summary(battle: Battle, current, action, center) -> str:
+    """ "3m around you: catches 2. ..." — what an area Action, aimed (or around its user), catches."""
+    caught = battle.area_targets(current, action, center)
+    where = ("around you" if action.area == "user" else "along your rush" if action.area == "path"
+             else f"around row {center[0] + 1}, column {center[1] + 1}")
+    return (f"{action.radius:g}m {where}: catches " + (str(len(caught)) if caught else "nobody")
+            + ". Teammates get its support, enemies its damage.")
+
+
+# ── Affinities and hit pop-ups ─────────────────────────────────────────────────────
+
+AFFINITY_COLORS = {"weak": "#ff6666", "resist": "#66aadd", "immune": "#aaaaaa", "absorb": "#66dd88",
+                   "reflect": "#cc88ee", "normal": "#888888", "?": "#666666"}
+
+
+def affinities(battle: Battle, character) -> list[tuple[str, str]]:
+    """(element, affinity) for every element: the party's in full, an opponent's only for the elements
+    it's been hit with this battle ("?" for the rest) — finding a foe's weakness is part of the fight."""
+    if character.ally:
+        return [(e, "normal" if e == "BASIC" and character.affinity_to(e) == "weak" else character.affinity_to(e))
+                for e in ALL_ELEMENTS]
+    return list(battle.element_report(character).items())
+
+
+def take_popups(battle: Battle) -> list[dict]:
+    """Empty battle.events into what to float over whoever each happened to: dicts of `who`, `kind`,
+    `text` and `color` (a hex string). An ailment from the same hit joins its damage's pop-up."""
+    events = list(battle.events)
+    battle.events.clear()
+    items: list[dict] = []
+    for event in events:
+        who, kind = event["who"], event["kind"]
+        if kind == "ailment" and items and items[-1]["who"] is who and items[-1]["kind"] == "damage":
+            items[-1]["text"] += f" · {event['label']}"
+            continue
+        if kind in ("damage", "heal"):
+            text = f"{event['amount']:+.0f}" + (f" {event['label']}" if event["label"] else "")
+            color = "#ff5555" if kind == "damage" else "#66dd66"
+        elif kind == "ailment":
+            text, color = event["label"], "#ddaa44"
+        else:
+            text, color = "MISS", "#bbbbbb"
+        items.append({"who": who, "kind": kind, "text": text, "color": color})
+    return items

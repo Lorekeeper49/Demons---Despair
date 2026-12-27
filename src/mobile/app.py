@@ -36,6 +36,8 @@ class DemonsApp(App):
         self.battle_is_test = False
         self.cpu_loop: asyncio.Task | None = None  # plays the CPU's turns (mobile/screens/battle.py)
         self.cpu_stalled = False                 # the CPU turns stopped getting anywhere: handed back
+        self.cpu_report = None                   # what the last CPU step did: (battle, who, lines, log length)
+        self.cpu_waiting = False                 # the CPU loop was waiting out a step when the screen was left
 
     def build(self):
         theme.register_fonts()

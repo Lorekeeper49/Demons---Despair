@@ -95,8 +95,10 @@ def fit_width(button: Button) -> Button:
 class Chip(Button):
     """A tap-to-toggle chip, like the desktop's element/form chips."""
 
-    def __init__(self, text: str, *, active: bool, on_press=None, **kw):
-        super().__init__(text=text, size_hint=(None, None), height=dp(36), font_size=theme.SMALL + 1,
+    def __init__(self, text: str, *, active: bool, on_press=None, tall: bool = False, **kw):
+        # tall: a full tap target, for the battle screen's Attack / Action / ... buttons.
+        super().__init__(text=text, size_hint=(None, None), height=theme.ROW if tall else dp(36),
+                         font_size=theme.BODY if tall else theme.SMALL + 1,
                          background_normal="", background_down="",
                          background_color=theme.RED_DARK if active else theme.CARD,
                          color=theme.TEXT if active else theme.DIM, **kw)
@@ -110,6 +112,47 @@ class Chip(Button):
 
     def _draw_edge(self, *_):
         self._edge.rounded_rectangle = (*self.pos, *self.size, dp(6))
+
+
+class CardButton(Button):
+    """A whole card that's one button: lines of [markup] text, left-aligned, as tall as they are (the
+    battle screen's list of Actions). Start the text with something plain, so it can be found by it."""
+
+    def __init__(self, text: str, on_press=None, *, dim: bool = False, **kw):
+        super().__init__(text=text, markup=True, halign="left", valign="middle", size_hint=(1, None),
+                         background_normal="", background_down="", background_color=theme.CARD,
+                         color=theme.TEXT, font_size=theme.SMALL + 1, **kw)
+        self.opacity = 0.5 if dim else 1
+        with self.canvas.after:
+            Color(*theme.BORDER_LIGHT)
+            self._edge = Line(width=1)
+        self.bind(pos=self._draw_edge, size=self._draw_edge,
+                  width=lambda *_: setattr(self, "text_size", (self.width - dp(20), None)),
+                  texture_size=lambda *_: setattr(self, "height", self.texture_size[1] + dp(16)))
+        if on_press is not None:
+            self.bind(on_release=lambda *_: on_press())
+
+    def _draw_edge(self, *_):
+        self._edge.rounded_rectangle = (*self.pos, *self.size, dp(8))
+
+
+class Tag(Label):
+    """A small outlined word, like the desktop's affinity chips ("Fire weak")."""
+
+    def __init__(self, text: str, color, **kw):
+        super().__init__(text=text, color=color, font_size=theme.SMALL, size_hint=(None, None), **kw)
+        with self.canvas.after:
+            Color(*color[:3], 0.45)
+            self._edge = Line(width=1)
+        self.bind(texture_size=self._fit, pos=self._draw_edge, size=self._draw_edge)
+        self.texture_update()
+        self._fit()
+
+    def _fit(self, *_):
+        self.size = (self.texture_size[0] + dp(10), self.texture_size[1] + dp(4))
+
+    def _draw_edge(self, *_):
+        self._edge.rounded_rectangle = (*self.pos, *self.size, dp(4))
 
 
 class _Option(SpinnerOption):

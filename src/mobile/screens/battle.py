@@ -1,39 +1,61 @@
-"""A battle in progress — the phone version of desktop/pages/battle.py, over the same core.battle.Battle:
-the turn header, everyone's health, the map (Tactics: tap Move, then a highlighted tile), the Attack /
-Action / Item / traversal / shapeshift / take-control / movement / Guard panels, End Turn and the log.
+"""A battle in progress — the phone version of desktop/pages/battle.py, laid out the same way over the same
+core.battle.Battle: the turn header and turn order, everyone's card (tap one for its affinities), the map,
+what the CPU just did, then one button per kind of thing to do — Attack / Action / Item / Take control /
+Guard — each opening its own panel, the traversal / shapeshift / movement panels, and the log.
 
-CPU turns are played by one asyncio loop (DemonsApp.cpu_loop), one visible step at a time, while the
-controls stay hidden; it pauses when this screen isn't showing and picks up when it is again. A
-person's dice — including a counter during a CPU's turn — come up in the roll popup (mobile/roll_popup)."""
+The map (Tactics) always shows where the person whose turn it is can move: tap a lit tile to go there,
+free until they act (Battle.reposition — the move counts when they attack, use an Action or end the
+turn), and tap the dashed tile to go back. Tapping someone picks them as the target of the Attack or
+Action being set up (before either is open, it starts an attack on them); a long press on anyone shows
+their affinities, as hovering does on the desktop. An area Action is aimed by "Aim on the map", then a
+tap. What a hit, heal, ailment or miss did floats over whoever it happened to for a few seconds.
+
+CPU turns are played by one asyncio loop (DemonsApp.cpu_loop), one visible step at a time, waiting as long
+as the enemy speed says (or for Next) while the controls stay hidden; it pauses when this screen isn't
+showing and picks up when it is again. A person's dice — including a counter during a CPU's turn — come
+up in the roll popup (mobile/roll_popup)."""
 from __future__ import annotations
 
 import asyncio
+import time
 
+from kivy.clock import Clock
 from kivy.core.text import Label as CoreLabel
 from kivy.graphics import Color, Ellipse, Line, Rectangle, RoundedRectangle
 from kivy.metrics import dp, sp
+from kivy.uix.behaviors import ButtonBehavior
+from kivy.uix.label import Label
+from kivy.uix.modalview import ModalView
 from kivy.uix.widget import Widget
 from kivy.utils import escape_markup
 
 from core.attack_forms import FLY
 from core.battle import Battle, BattleType
 from core.battle_setup import (
-    CPU_STEP_DELAY, FACING_ARROWS, MAX_QUIET_CPU_TURNS, TERRAIN_COLORS, action_messages, display_name,
-    first_elements, hit_messages, refusal_message,
+    AFFINITY_COLORS, ENEMY_SPEEDS, FACING_ARROWS, MAX_QUIET_CPU_TURNS, NO_ELEMENT, TERRAIN_COLORS,
+    action_messages, affinities, area_summary, display_name, enemy_speed, enemy_step_delay, first_elements,
+    hit_messages, picked_targets, refusal_message, step_report, take_popups, target_limit, toggle_target,
+    turn_pick_for,
 )
 from core.cpu.levels import level_for
 from core.describe import (
-    action_hit_badges, ailments_text, area_text, attacks_text, form_hit_badges, shapeshift_summary,
-    traversal_effects,
+    action_hit_badges, action_reach_badges, ailments_text, area_text, attack_cost_note, attacks_text,
+    form_hit_badges, shapeshift_summary, traversal_effects,
 )
-from core.grid import MAX_ALTITUDE, SPRINT_AP_COST, TAKEOFF_SPEED
+from core.grid import MAX_ALTITUDE, SPRINT_AP_COST, SPRINT_SPEED_MULTIPLIER, TAKEOFF_SPEED
+from core.i18n import options, save_options
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
 from mobile import theme
 from mobile.screens.base import Page
-from mobile.widgets import Bar, Btn, Chip, Column, Flow, Picker, Row, Text, card, heading, hint
+from mobile.widgets import (
+    Bar, Btn, CardButton, Chip, Column, Flow, Picker, Row, Tag, Text, card, heading, hint, paint,
+)
 
-NO_ELEMENT = "— BASIC —"
 LOG_LINES = 30
+LONG_PRESS = 0.45   # seconds held on the map before it shows who's there instead of tapping
+WAIT_TICK = 0.1     # how often a CPU wait looks at Next and the speed setting
+POPUP_DELAY = 0.15  # after a redraw, before the pop-ups go up
+POPUP_RISE, POPUP_SECONDS = 2.4, 3.1  # how long one rises, and how long it stays (fading for the last 0.4 s)
 
 
 class _ScreenGone(Exception):
@@ -47,13 +69,27 @@ def _glyph(text: str, size: float, color, *, font: str | None = None):
     return label.texture
 
 
+def _hex(color: str) -> str:
+    return color.lstrip("#")
+
+
+def _side_color(character) -> str:
+    return "77dd77" if character.ally else "ff8888"
+
+
+class TapCard(ButtonBehavior, Column):
+    """A card that does something when tapped (everyone's card: shows their affinities)."""
+
+
 class Board(Widget):
     """The battle map: terrain, everyone's body (a big one covers all its tiles; a flyer is drawn
-    nudged up-right with its height), which way they face, and — while moving — where they can reach."""
+    nudged up-right with its height), which way they face, picked targets (gold), the movement ring
+    (blue) with where the move started (dashed), and an area Action's circle (gold)."""
 
-    def __init__(self, screen: "BattleScreen", **kw):
+    def __init__(self, screen: "BattleScreen", *, interactive: bool, **kw):
         super().__init__(size_hint_y=None, **kw)
         self.screen = screen
+        self.interactive = interactive
         self.bind(width=self.redraw, pos=self.redraw)
 
     @property
@@ -63,23 +99,18 @@ class Board(Widget):
     def tile_size(self) -> float:
         return min(dp(44), self.width / max(self.battle.grid.cols, 1))
 
-    def reachable(self) -> set:
-        battle = self.battle
-        current = battle.current.character
-        combatant = battle._combatant_for(current)
-        if combatant.position is None:
-            return set()
-        left = battle.movement_remaining(current)
-        return {spot for spot, route in battle.routes(combatant.position, current).items()
-                if route.cost <= left and spot != combatant.position}
-
     def redraw(self, *_):
-        battle = self.app_battle()
+        battle = self.screen.app.battle if self.screen.app else None
         if battle is None or battle.grid is None:
             return
         grid, size = battle.grid, self.tile_size()
         self.height = grid.rows * size
-        reachable = self.reachable() if self.screen.moving else set()
+        current = battle.current.character
+        pick = self.screen.pick if self.interactive else None
+        aiming = bool(pick and pick["aiming"] and pick["action"] is not None)
+        ring = set(battle.reposition_routes(current)) if self.interactive and not aiming else set()
+        start = battle.move_start(current) if self.interactive else None
+        targets = set(map(id, picked_targets(battle, pick))) if pick else set()
         in_area = self.screen.area_preview(battle)
         self.canvas.clear()
         with self.canvas:
@@ -88,37 +119,52 @@ class Board(Widget):
                     x, y = self.x + c * size, self.top - (r + 1) * size
                     Color(*theme.rgba(TERRAIN_COLORS.get(grid.get(r, c), "#1a1a1a")))
                     Rectangle(pos=(x + 1, y + 1), size=(size - 2, size - 2))
-                    if (r, c) in reachable:
-                        Color(*theme.rgba("#4488cc", 0.35))
+                    if (r, c) in ring:
+                        Color(*theme.rgba("#468cdc", 0.32))
                         Rectangle(pos=(x + 1, y + 1), size=(size - 2, size - 2))
-                    if (r, c) in in_area:  # the picked area Action's circle
-                        Color(*theme.rgba("#ddaa44", 0.35))
+                    if (r, c) in in_area:
+                        Color(*theme.rgba("#ddaa44", 0.25))
                         Rectangle(pos=(x + 1, y + 1), size=(size - 2, size - 2))
+                        Color(*theme.rgba("#ddaa44"))
+                        Line(rectangle=(x + 1, y + 1, size - 2, size - 2), width=dp(1))
+                    if (r, c) == start:
+                        Color(*theme.SKY)
+                        Line(rectangle=(x + 2, y + 2, size - 4, size - 4), dash_length=dp(4), dash_offset=dp(3))
             for combatant in sorted((c for c in battle.combatants if c.position is not None and battle.in_fight(c.character)),
                                     key=lambda c: c.altitude):
-                self._draw_body(battle, combatant, size)
+                self._draw_body(battle, combatant, size, targeted=id(combatant.character) in targets)
 
-    def app_battle(self):
-        return self.screen.app.battle if self.screen.app else None
-
-    def _draw_body(self, battle: Battle, combatant, size: float) -> None:
-        character = combatant.character
+    def _box(self, battle: Battle, character, size: float):
+        """Where `character`'s token is drawn: (x, y, width, height, top), in this widget's coordinates."""
         body = battle.body_of(character)
         nudge = dp(5) if body.altitude else 0
         x = self.x + body.col * size + dp(4) + nudge
         top = self.top - body.row * size - dp(4) + nudge
         w, h = body.cols * size - dp(8), body.rows * size - dp(8)
-        y = top - h
+        return x, top - h, w, h, top
+
+    def _draw_body(self, battle: Battle, combatant, size: float, *, targeted: bool) -> None:
+        character = combatant.character
+        body = battle.body_of(character)
+        x, y, w, h, top = self._box(battle, character, size)
+        round_ = (body.rows, body.cols) == (1, 1)
         knocked_out = battle.is_knocked_out(character)  # still there, still targetable: drawn dark
         Color(*(theme.rgba("#2a4a2a") if knocked_out else theme.rgba("#3c9d3c") if character.ally else theme.RED))
-        if (body.rows, body.cols) == (1, 1):
+        if round_:
             Ellipse(pos=(x, y), size=(w, h))
         else:
             RoundedRectangle(pos=(x, y), size=(w, h), radius=[dp(8)])
-        if character is battle.current.character:
-            Color(*theme.TEXT)
-            Line(ellipse=(x, y, w, h), width=dp(1.5)) if (body.rows, body.cols) == (1, 1) else \
-                Line(rounded_rectangle=(x, y, w, h, dp(8)), width=dp(1.5))
+        edge = None
+        if targeted:
+            edge = (theme.rgba("#ffd54a"), dp(2.5))
+        elif battle.started and character is battle.current.character:
+            edge = (theme.TEXT, dp(1.5))
+        if edge is not None:
+            Color(*edge[0])
+            if round_:
+                Line(ellipse=(x, y, w, h), width=edge[1])
+            else:
+                Line(rounded_rectangle=(x, y, w, h, dp(8)), width=edge[1])
         letter = _glyph(display_name(character)[:1].upper(), sp(12 + 3 * (min(body.rows, body.cols) - 1)), theme.TEXT)
         Color(1, 1, 1, 1)
         Rectangle(texture=letter, pos=(x + (w - letter.width) / 2, y + (h - letter.height) / 2), size=letter.size)
@@ -132,14 +178,47 @@ class Board(Widget):
             up = _glyph(f"↑{body.altitude}", sp(9), theme.SKY, font=theme.SYMBOL_FONT)
             Rectangle(texture=up, pos=(x + w - up.width / 2, y - up.height / 2), size=up.size)
 
-    def on_touch_down(self, touch):
-        aiming = self.screen.aiming()
-        if not self.collide_point(*touch.pos) or not (self.screen.moving or aiming):
-            return super().on_touch_down(touch)
+    def token_top(self, character) -> tuple[float, float] | None:
+        """The middle of the top of `character`'s token, in window coordinates (None if it's not on the map)."""
+        battle = self.battle
+        if battle is None or battle._combatant_for(character).position is None or not battle.in_fight(character):
+            return None
+        x, _y, w, _h, top = self._box(battle, character, self.tile_size())
+        return self.to_window(x + w / 2, top)
+
+    def tile_at(self, pos) -> tuple[int, int] | None:
         size = self.tile_size()
-        col, row = int((touch.x - self.x) // size), int((self.top - touch.y) // size)
-        if 0 <= row < self.battle.grid.rows and 0 <= col < self.battle.grid.cols:
-            self.screen.aim_at((row, col)) if aiming else self.screen.move_to((row, col))
+        col, row = int((pos[0] - self.x) // size), int((self.top - pos[1]) // size)
+        grid = self.battle.grid
+        return (row, col) if 0 <= row < grid.rows and 0 <= col < grid.cols else None
+
+    # A tap does what clicking does on the desktop; holding shows who's there. Taps are handled when the
+    # finger comes up, so a long press can be told apart (and a drag is the scroll view's, not ours).
+    def on_touch_down(self, touch):
+        if not self.collide_point(*touch.pos) or self.battle is None:
+            return super().on_touch_down(touch)
+        tile = self.tile_at(touch.pos)
+        if tile is None:
+            return super().on_touch_down(touch)
+        touch.grab(self)
+        touch.ud["board_tile"] = tile
+        touch.ud["board_hold"] = Clock.schedule_once(lambda *_: self._held(touch, tile), LONG_PRESS)
+        return True
+
+    def _held(self, touch, tile) -> None:
+        touch.ud["board_held"] = True
+        self.screen.show_info_at(tile)
+
+    def on_touch_up(self, touch):
+        if touch.grab_current is not self:
+            return super().on_touch_up(touch)
+        touch.ungrab(self)
+        hold = touch.ud.pop("board_hold", None)
+        if hold is not None:
+            hold.cancel()
+        tile = touch.ud.pop("board_tile", None)
+        if tile is not None and self.interactive and not touch.ud.get("board_held"):
+            self.screen.tap_tile(tile)
         return True
 
 
@@ -148,22 +227,53 @@ class BattleScreen(Page):
 
     def __init__(self, **kw):
         super().__init__(**kw)
-        self.moving = False
-        self.busy = False  # an action is waiting on dice: don't start another
+        self.busy = False          # an action is waiting on dice: don't start another
+        self.pick: dict | None = None  # what the person whose turn it is is setting up (core.battle_setup)
+        self.cpu_next = False      # Next was tapped: the CPU's wait is over
+        self.board: Board | None = None
+        self.cards: dict = {}      # id(character) -> their card, for pop-ups when there's no map
+        self.popups_shown: list[str] = []  # every pop-up's text (the walkthrough checks them)
+        self._shown_battle = None
+        self._held_offset = None
 
     # ── Screen ───────────────────────────────────────────────────────────────────
 
     def refresh(self) -> None:
+        """Rebuild, keeping the same distance scrolled from the top (the screen's length changes as
+        panels open and close; a new battle starts at the top)."""
         app = self.app
         self.title_text = "TEST BATTLE" if app.battle_is_test else "BATTLE"
         self.title_label.color = theme.GOLD if app.battle_is_test else theme.RED
+        scrollable = self.body.height - self.scroll.height
+        offset = (1 - self.scroll.scroll_y) * scrollable if scrollable > 0 and self._shown_battle is app.battle else 0
+        self._shown_battle = app.battle
         super().refresh()
+        self._keep_offset(offset)
+
+    def _keep_offset(self, offset: float) -> None:
+        if self._held_offset is not None:
+            apply, release = self._held_offset
+            self.body.unbind(height=apply)
+            release.cancel()
+
+        def apply(*_):
+            scrollable = self.body.height - self.scroll.height
+            self.scroll.scroll_y = 1 if scrollable <= 0 else max(0.0, min(1.0, 1 - offset / scrollable))
+
+        def stop(*_):
+            self.body.unbind(height=apply)
+            self._held_offset = None
+
+        apply()
+        self.body.bind(height=apply)  # the new body's height settles over the next frames
+        self._held_offset = (apply, Clock.schedule_once(stop, 0.4))
 
     def on_enter(self, *_):
         self.refresh()  # also restarts a CPU loop paused by leaving
 
     def build_body(self, body: Column) -> None:
         app, battle = self.app, self.app.battle
+        self.board, self.cards = None, {}
         if battle is None:
             body.add_widget(hint("No battle in progress."))
             return
@@ -176,6 +286,7 @@ class BattleScreen(Page):
                                  font=theme.TITLE_FONT))
             body.add_widget(Btn("End Battle", self.end_battle))
             self.log_panel(body, battle)
+            self.show_popups(battle)
             return
 
         current = battle.current.character
@@ -183,58 +294,52 @@ class BattleScreen(Page):
             app.cpu_stalled = False
         cpu_acting = battle.current_is_ai and not app.cpu_stalled
         if cpu_acting:
-            self.moving = False
             self.ensure_cpu_loop()
 
         self.header(body, battle, current, cpu_acting)
+        self.turn_order(body, battle)
         cards = Flow(spacing=dp(6))
         for combatant in battle.combatants:
             cards.add_widget(self.combatant_card(battle, combatant.character, combatant.character is current))
         body.add_widget(cards)
         if battle.battle_type is BattleType.TACTICS:
-            self.map_panel(body, battle, current, can_move=not cpu_acting)
+            self.pick = turn_pick_for(self.pick, current) if not cpu_acting else self.pick
+            self.map_panel(body, battle, current, interactive=not cpu_acting)
+        self.report_panel(body, battle, cpu_acting=cpu_acting)
         if cpu_acting:
             self.log_panel(body, battle)  # the controls come back when it's a person's turn
+            self.show_popups(battle)
             return
 
         # Anyone still in the fight, knocked-out party members included (to heal them up, or finish them).
         others = [c.character for c in battle.combatants if c.character is not current and battle.in_fight(c.character)]
-        if not others:
-            body.add_widget(hint("No valid targets remain."))
-        else:
-            if current.attack_forms:
-                self.attack_panel(body, battle, current, others)
-            if current.actions:
-                self.action_panel(body, battle, current, others)
-            if current.locker:
-                self.item_panel(body, battle, current, others)
+        self.pick = turn_pick_for(self.pick, current)
+        self.turn_controls(body, battle, current, others)
         if current.traversal_forms:
             self.traversal_panel(body, battle, current)
         species = current.species_data
         if species and species.collects_shapeshifts and current.shapeshift_forms:
             self.shapeshift_panel(body, battle, current)
-        if species and species.can_puppeteer:
-            self.control_panel(body, battle, current)
         if battle.battle_type is BattleType.TACTICS:
             self.movement_panel(body, battle, current)
-        body.add_widget(Btn("Guard", lambda: self.run(self.guard(battle, current)), primary=False, color=theme.BLUE))
         self.log_panel(body, battle)
+        self.show_popups(battle)
 
     def header(self, body: Column, battle: Battle, current, cpu_acting: bool) -> None:
         name = escape_markup(display_name(current))
-        body.add_widget(Text(f"Round {battle.round} — [b]{name}'s turn[/b]", color=theme.RED, size=theme.BODY + 2,
-                             markup=True))
+        body.add_widget(Text(f"[color=888888]Round {battle.round}[/color]   [b]{name}'s turn[/b]", color=theme.RED,
+                             size=theme.BODY + 2, markup=True, font=theme.TITLE_FONT))
         puppeteer = battle.controller_of(current)
         facts = []
         if puppeteer is not None:
             facts.append(f"[color=aa66cc]controlled by {escape_markup(display_name(puppeteer))}[/color]")
         facts += [f"Attacks: {current.attacks_remaining}", f"AP: {current.action_points}",
-                  f"Meter: {current.action_meter:.0f}%"]
+                  f"[color=666666]Meter: {current.action_meter:.0f}%[/color]"]
         if battle.battle_type is BattleType.TACTICS:
             altitude = battle.altitude_of(current)
-            facts.append(f"[color=66aadd]Altitude: {altitude} m[/color]" if altitude else "On the ground")
+            facts.append(f"[color=66aadd]Altitude: {altitude} m[/color]" if altitude else "[color=666666]On the ground[/color]")
             if battle._combatant_for(current).sprinting:
-                facts.append("[color=ddaa44]Sprinting[/color]")
+                facts.append("[color=ddaa44][b]Sprinting[/b][/color]")
         body.add_widget(Text("   ".join(facts), color=theme.rgba("#aaaaaa"), size=theme.SMALL + 1, markup=True))
         if cpu_acting:
             level = level_for((puppeteer or current).CPU_diff)
@@ -247,11 +352,35 @@ class BattleScreen(Page):
         buttons.add_widget(Btn("End Turn", lambda: self.run(self.end_turn(battle))))
         body.add_widget(buttons)
 
+    def turn_order(self, body: Column, battle: Battle) -> None:
+        """Who goes when: from the current turn round to it again, with where the next round starts.
+        Anyone at 0 health is left out (their turns are skipped)."""
+        order = battle.turn_order
+        if not order:
+            return
+        parts, shown = [], 0
+        for step in range(len(order)):
+            index = (battle.turn_index + step) % len(order)
+            character = order[index].character
+            if character.health <= 0:
+                continue
+            if step and index == 0:
+                parts.append(f"[color=555555]| Round {battle.round + 1}[/color]")
+            elif shown:
+                parts.append(f"[color=555555][font={theme.SYMBOL_FONT}]›[/font][/color]")
+            name = escape_markup(display_name(character))
+            parts.append(f"[color={_side_color(character)}]" + (f"[b][u]{name}[/u][/b]" if step == 0 else name) + "[/color]")
+            shown += 1
+        body.add_widget(Text("[b][color=888888]Turn order:[/color][/b]  " + " ".join(parts), size=theme.SMALL + 1,
+                             markup=True))
+
     def combatant_card(self, battle: Battle, c, is_current: bool) -> Column:
         alive = c.health > 0
         standing = battle.standing_of(c)
         status = {"knocked_out": "  (knocked out)", "out": "  (out)", "dead": "  (dead)"}.get(standing, "")
-        entry = card(padding=dp(8), spacing=dp(2), border=theme.RED if is_current else theme.BORDER_LIGHT)
+        entry = paint(TapCard(padding=dp(8), spacing=dp(2)), theme.CARD, radius=dp(8),
+                      border=theme.RED if is_current else theme.BORDER_LIGHT)
+        entry.bind(on_release=lambda *_: self.show_info([c]))
         entry.size_hint_x = None
         entry.width = dp(150)
         entry.opacity = 1.0 if alive else 0.6 if standing == "knocked_out" else 0.35
@@ -271,201 +400,416 @@ class BattleScreen(Page):
             entry.add_widget(Text(f"{battle.altitude_of(c)} m up", color=theme.SKY, size=theme.SMALL))
         if c.ailments:
             entry.add_widget(Text(ailments_text(c.ailments), color=theme.AMBER, size=theme.SMALL))
+        self.cards[id(c)] = entry
         return entry
 
-    # ── Map & movement ───────────────────────────────────────────────────────────
+    def character_card(self, battle: Battle, current, target, *, reach: float | None = None,
+                       picked: bool = False) -> Column:
+        """Someone in full: health, ailments, distance (and whether `reach` gets there), affinities —
+        a picked target, someone an area Action catches, or who a long press found."""
+        box = card(padding=dp(8), spacing=dp(3), border=theme.rgba("#ffd54a", 0.4) if picked else theme.BORDER_LIGHT)
+        facts = [f"[b][color={_side_color(target)}]{escape_markup(display_name(target))}[/color][/b]"]
+        if target.guarding:
+            facts.append("[color=4488cc]guarding[/color]")
+        if battle.battle_type is BattleType.TACTICS and reach is not None and target is not current:
+            distance = battle.distance(current, target)
+            if distance is not None:
+                facts.append(f"[color=888888]{distance}m away[/color]" if distance <= reach
+                             else f"[color=ff6666]{distance}m away, out of range ({reach:g}m)[/color]")
+        if battle.battle_type is BattleType.TACTICS and battle.altitude_of(target):
+            facts.append(f"[color=66aadd]{battle.altitude_of(target)} m up[/color]")
+        box.add_widget(Text("   ".join(facts), size=theme.BODY, markup=True))
+        box.add_widget(Bar((max(0, target.health) / target.max_health) if target.max_health else 0))
+        box.add_widget(Text(f"{max(0, target.health):.0f}/{target.max_health} HP"
+                            + (f" · {ailments_text(target.ailments)}" if target.ailments else ""),
+                            color=theme.DIM, size=theme.SMALL))
+        tags = Flow(spacing=dp(4))
+        for element, affinity in affinities(battle, target):
+            tags.add_widget(Tag(f"{element.title()} {affinity}", theme.rgba(AFFINITY_COLORS.get(affinity, "#888888"))))
+        box.add_widget(tags)
+        return box
 
-    def map_panel(self, body: Column, battle: Battle, current, *, can_move: bool) -> None:
+    # ── Map ──────────────────────────────────────────────────────────────────────
+
+    def map_panel(self, body: Column, battle: Battle, current, *, interactive: bool) -> None:
         body.add_widget(heading("Map"))
-        row = Row()
-        if can_move:
-            row.add_widget(Btn("Cancel move" if self.moving else "Move", self.toggle_moving))
-        row.add_widget(Text(f"{battle.movement_remaining(current):.1f}m left this turn", color=theme.DIM,
-                            size=theme.SMALL + 1))
-        body.add_widget(row)
-        if self.aiming():
-            body.add_widget(hint(f"Tap a tile to aim {self._action_pick['action'].name} "
-                                 f"(up to {self._action_pick['action'].range} away)."))
-        elif self.moving:
-            body.add_widget(hint("Tap a highlighted tile to move there."))
-        body.add_widget(Board(self))
-
-    def aiming(self) -> bool:
-        """Whether the next tap on the map aims the picked area Action."""
-        pick = getattr(self, "_action_pick", None)
-        return bool(pick and pick.get("aiming"))
-
-    def aim_at(self, position) -> None:
-        self._action_pick.update(center=position, aiming=False)
-        self.refresh()
+        if interactive:
+            pick = self.pick
+            aiming = pick["aiming"] and pick["action"] is not None
+            left = battle.movement_remaining(current)
+            start = battle.move_start(current)
+            if aiming:
+                text = f"Tap a tile to aim {pick['action'].name} (up to {pick['action'].range} away)."
+            elif start is not None:
+                text = (f"Moved, not counted yet: it counts when you attack, use an Action or end your turn. "
+                        f"Tap the dashed tile to go back. ({left:.0f}m of movement)")
+            elif battle.reposition_routes(current):
+                text = f"Tap a lit tile to move ({left:.0f}m of movement). It counts when you act."
+            else:
+                text = "No movement left this turn." if not left else "Nowhere to move."
+            body.add_widget(Text(text, color=theme.rgba("#ddaa44") if aiming or start is not None else theme.DIM,
+                                 size=theme.SMALL))
+            body.add_widget(hint("Tap someone to pick them as your target; hold on anyone to see their affinities."))
+        else:
+            body.add_widget(hint("Hold on anyone to see their affinities."))
+        self.board = Board(self, interactive=interactive)
+        body.add_widget(self.board)
 
     def area_preview(self, battle: Battle) -> set:
-        """The tiles the picked area Action would cover (none if it isn't one, or isn't aimed yet)."""
-        pick = getattr(self, "_action_pick", None)
-        current = battle.current.character
-        if not pick or pick["user"] is not current or not pick["action"].area:
+        """The tiles the Action being set up would cover (none if it isn't an area one, or isn't aimed yet)."""
+        pick, current = self.pick, battle.current.character
+        if pick is None or pick["user"] is not current or pick["mode"] != "action":
             return set()
-        return battle.area_tiles(current, pick["action"], pick.get("center"))
+        action = pick["action"]
+        if action is None or not action.area:
+            return set()
+        return battle.area_tiles(current, action, pick["center"])
 
-    def toggle_moving(self) -> None:
-        self.moving = not self.moving
-        self.refresh()
+    def covering(self, battle: Battle, tile) -> list:
+        """Everyone whose body covers `tile`, the highest first."""
+        found = [c for c in battle.combatants if c.position is not None and battle.in_fight(c.character)
+                 and tile in battle.tiles_of(c.character)]
+        return [c.character for c in sorted(found, key=lambda c: c.altitude, reverse=True)]
 
-    def move_to(self, position) -> None:
+    def tap_tile(self, tile) -> None:
+        """A tap on the map: aim the area Action being aimed, pick (or unpick) whoever's there, or move there."""
         battle = self.app.battle
-        if self.busy or battle is None:
+        if self.busy or battle is None or battle.is_over() or (battle.current_is_ai and not self.app.cpu_stalled):
             return
-        outcome = battle.move(battle.current.character, position)
-        if not outcome.success:
-            self.app.notify(f"Can't move there ({outcome.reason.replace('_', ' ')}).", "negative")
+        current = battle.current.character
+        pick = self.pick = turn_pick_for(self.pick, current)
+        if pick["aiming"] and pick["action"] is not None:
+            pick.update(center=tile, aiming=False)
+            self.refresh()
             return
-        self.moving = False
-        self.refresh()
-
-    def movement_panel(self, body: Column, battle: Battle, current) -> None:
-        body.add_widget(heading("Movement"))
-        sprint = Btn(f"Sprint ({SPRINT_AP_COST} AP)", lambda: self.outcome(battle.sprint(current)), primary=False)
-        body.add_widget(sprint.set_enabled(battle.sprint_refusal(current) is None))
-        if battle.movement_mode(current) != FLY:
+        someone = next((c for c in self.covering(battle, tile) if c is not current), None)
+        if someone is not None:
+            refused = toggle_target(battle, pick, someone)
+            if refused:
+                self.app.notify(refused, "info")
+            self.refresh()
             return
-        heights = {n: f"{n} m" for n in range(0, MAX_ALTITUDE + 1)}
-        row = Row()
-        altitude = Picker(heights, battle.altitude_of(current), label="Altitude")
-        row.add_widget(altitude)
-        row.add_widget(Btn("Fly", lambda: self.outcome(battle.change_altitude(current, altitude.value))))
-        body.add_widget(row)
-        can_now = ""
-        if not battle.altitude_of(current) and battle.can_take_off(current):
-            can_now = " You can take off now."
-        body.add_widget(hint(f"Each meter up or down costs 1 movement. Taking off needs {TAKEOFF_SPEED} speed "
-                             f"(yours: {battle.base_speed_of(current)}) or a sprint.{can_now}"))
-
-    # ── Panels ───────────────────────────────────────────────────────────────────
-
-    def attack_panel(self, body: Column, battle: Battle, current, others: list) -> None:
-        body.add_widget(heading("Attack"))
-        tactics = battle.battle_type is BattleType.TACTICS
-        details = Text("", color=theme.rgba("#aaaaaa"), size=theme.SMALL)
-
-        def show_details(chosen) -> None:  # its multipliers and what it costs, for the form picked
-            left = current.attacks_remaining
-            details.text = ("   ".join(form_hit_badges(chosen, tactics=tactics))
-                            + f"\nUses {attacks_text(chosen.cost)} ({left} left this turn)")
-
-        form = Picker({f: f.name + (f" ({f.element})" if f.element else "") + f" · {attacks_text(f.cost)}"
-                       for f in current.attack_forms}, current.attack_forms[0], show_details)
-        show_details(current.attack_forms[0])
-        target = Picker({c: display_name(c) for c in others}, others[0], label="Target")
-        body.add_widget(form)
-        body.add_widget(details)
-        body.add_widget(target)
-        element = None
-        # A form with an element of its own (a Dragonborn's) is never imbued.
-        if current.known_elements and any(f.element is None for f in current.attack_forms):
-            element = Picker({NO_ELEMENT: NO_ELEMENT, **{e: e for e in current.known_elements}}, NO_ELEMENT,
-                             label="Imbue (3 AP)")
-            body.add_widget(element)
-
-        async def attack() -> None:
-            chosen = None if element is None or element.value == NO_ELEMENT or form.value.element else element.value
-            result = await battle.attack(current, target.value, form.value, element=chosen)
-            self.app.notify_all(hit_messages("Attack", result))
-
-        body.add_widget(Btn("Attack", lambda: self.run(attack())))
-
-    def action_panel(self, body: Column, battle: Battle, current, others: list) -> None:
-        body.add_widget(heading("Actions"))
-        state = getattr(self, "_action_pick", None)
-        if state is None or state["user"] is not current or state["action"] not in current.actions:
-            action = current.actions[0]
-            state = self._action_pick = {"user": current, "action": action, "targets": [others[0]],
-                                         "elements": first_elements(action), "center": None, "aiming": False}
-        action = state["action"]
-        state["targets"] = [t for t in state["targets"] if t in others]
-        on_map = bool(action.area) and battle.battle_type is BattleType.TACTICS
-        limit = action.target_limit
-
-        def pick_action(chosen) -> None:
-            state.update(action=chosen, targets=[], elements=first_elements(chosen), center=None, aiming=False)
+        if tile in battle.reposition_routes(current) or tile == battle.move_start(current):
+            outcome = battle.reposition(current, tile)
+            if not outcome.success:
+                self.app.notify(*refusal_message(outcome.reason))
             self.refresh()
 
-        body.add_widget(Picker({a: a.name for a in current.actions}, action, pick_action))
-        body.add_widget(Text("   ".join(action_hit_badges(action)), color=theme.rgba("#aaaaaa"), size=theme.SMALL))
-        if action.description:
-            body.add_widget(Text(action.description, color=theme.rgba("#666666"), size=theme.SMALL))
-        badges = [*([area_text(action)] if action.area else [f"up to {action.targets} target(s)"]),
-                  *([] if action.area in ("user", "path") else [f"range {action.range}"]), f"{action.hits} hit(s)",
-                  *([f"needs {action.requires_form}"] if action.requires_form else []),
-                  *([f"ends in {action.end_form}"] if action.end_form else [])]
-        body.add_widget(Text("   ".join(badges), color=theme.DIMMER, size=theme.SMALL))
+    def show_info_at(self, tile) -> None:
+        battle = self.app.battle
+        if battle is not None:
+            found = self.covering(battle, tile)
+            if found:
+                self.show_info(found)
 
-        if on_map:
-            if action.area == "target":
-                body.add_widget(Btn("Cancel aiming" if state["aiming"] else
-                                    ("Re-aim" if state["center"] else "Aim on the map"),
-                                    lambda: (state.update(aiming=not state["aiming"]), self.refresh())))
-            if action.area == "target" and state["center"] is None:
-                body.add_widget(hint("Not aimed yet: tap Aim on the map, then a tile."))
-            else:
-                caught = battle.area_targets(current, action, state["center"])
-                body.add_widget(hint("Catches: " + (", ".join(display_name(c) for c in caught) or "nobody")
-                                     + ". Teammates get its support, enemies its damage."))
+    def show_info(self, characters: list) -> None:
+        """A pop-up card for each of `characters` (tap anywhere to close it): what hovering shows on the desktop."""
+        battle = self.app.battle
+        if battle is None:
+            return
+        current = battle.current.character
+        view = ModalView(size_hint=(0.92, None), background_color=(0, 0, 0, 0), overlay_color=(0, 0, 0, 0.55))
+        stack = Column(spacing=dp(6))
+        for character in characters:
+            reach = None
+            if self.pick and self.pick["user"] is current and character is not current:
+                if self.pick["mode"] == "attack" and self.pick["form"] is not None:
+                    reach = self.pick["form"].range
+                elif self.pick["mode"] == "action" and self.pick["action"] is not None:
+                    reach = self.pick["action"].reach
+            stack.add_widget(self.character_card(battle, current, character, reach=reach))
+        view.add_widget(stack)
+        stack.bind(height=lambda *_: setattr(view, "height", stack.height))
+        view.open()
+
+    # ── Hit pop-ups ──────────────────────────────────────────────────────────────
+
+    def show_popups(self, battle: Battle) -> None:
+        items = take_popups(battle)
+        if items:
+            Clock.schedule_once(lambda *_: self._float_popups(items), POPUP_DELAY)
+
+    def _anchor(self, character):
+        """Where a pop-up over `character` starts, in window coordinates: over their token, or their card."""
+        if self.board is not None and self.board.parent is not None:
+            spot = self.board.token_top(character)
+            if spot is not None:
+                return spot
+        entry = self.cards.get(id(character))
+        if entry is not None and entry.parent is not None:
+            return entry.to_window(entry.center_x, entry.top)
+        return None
+
+    def _float_popups(self, items: list[dict]) -> None:
+        """Float each over whoever it happened to, for a few seconds; several on one come one after another."""
+        root = self.app.root
+        seen: dict = {}
+        for item in items:
+            n = seen[id(item["who"])] = seen.get(id(item["who"]), 0) + 1
+            Clock.schedule_once(lambda _dt, item=item: self._float_one(root, item), (n - 1) * 0.5)
+
+    def _float_one(self, root, item: dict) -> None:
+        """One pop-up: it rises and fades over POPUP_SECONDS, following its token every frame (the screen
+        redraws, lays itself out again and scrolls under it)."""
+        spot = self._anchor(item["who"])
+        if spot is None or root is None:
+            return
+        label = Label(text=item["text"], color=theme.rgba(item["color"]), bold=True, font_size=sp(17),
+                      outline_width=2, outline_color=(0, 0, 0, 1), size_hint=(None, None))
+        label.texture_update()
+        label.size = label.texture_size
+        root.add_widget(label)
+        self.popups_shown.append(item["text"])
+        started, where = time.monotonic(), [spot]
+
+        def follow(_dt) -> bool:
+            elapsed = time.monotonic() - started
+            if elapsed >= POPUP_SECONDS:
+                root.remove_widget(label)
+                return False
+            where[0] = self._anchor(item["who"]) or where[0]
+            rise = min(1.0, elapsed / POPUP_RISE)
+            label.center_x = where[0][0]
+            label.y = where[0][1] + dp(2) + dp(40) * (1 - (1 - rise) ** 2)
+            label.opacity = 1 - max(0.0, elapsed - (POPUP_SECONDS - 0.4)) / 0.4
+            return True
+
+        follow(0)
+        Clock.schedule_interval(follow, 0)
+
+    # ── What the CPU just did ────────────────────────────────────────────────────
+
+    def report_panel(self, body: Column, battle: Battle, *, cpu_acting: bool) -> None:
+        """What the CPU just did, in plain sight until anything else happens, with Next (on to the next
+        thing it does without waiting) and the enemy speed while it's acting."""
+        who, lines = None, []
+        report = getattr(self.app, "cpu_report", None)
+        if report is not None:
+            reported, name, said, length = report
+            if reported is battle and length == len(battle.log):
+                who, lines = name, said
+        if not lines and not cpu_acting:
+            return
+        box = card(padding=dp(10), spacing=dp(4), color=theme.rgba("#1c1412"), border=theme.AMBER)
+        if cpu_acting:
+            row = Row()
+            row.add_widget(Btn("Next", lambda: setattr(self, "cpu_next", True), width=dp(90)))
+
+            def set_speed(value) -> None:
+                options["enemy_speed"] = value
+                save_options()
+
+            row.add_widget(Picker({key: label for key, (label, _) in ENEMY_SPEEDS.items()}, enemy_speed(), set_speed,
+                                  label="Speed"))
+            box.add_widget(row)
+        if lines:
+            box.add_widget(Text(f"{escape_markup(who)} just acted", color=theme.AMBER, size=theme.SMALL + 1, bold=True,
+                                markup=True))
+            for line in lines:
+                box.add_widget(Text(line, size=theme.BODY))
+        body.add_widget(box)
+
+    # ── The person's turn ────────────────────────────────────────────────────────
+
+    def turn_controls(self, body: Column, battle: Battle, current, others: list) -> None:
+        """A button for each kind of thing they can do, then that one's panel."""
+        pick = self.pick
+
+        def choose(mode: str) -> None:
+            pick.update(mode=None if pick["mode"] == mode else mode, aiming=False)
+            self.refresh()
+
+        modes = []
+        if others and current.attack_forms:
+            modes.append(("attack", "Attack"))
+        if others and current.actions:
+            modes.append(("action", "Action"))
+        if current.locker:
+            modes.append(("item", "Item"))
+        if current.species_data and current.species_data.can_puppeteer:
+            modes.append(("control", "Take control"))
+        body.add_widget(heading("Your turn"))
+        row = Flow()
+        for mode, label in modes:
+            row.add_widget(Chip(label, active=pick["mode"] == mode, tall=True, on_press=lambda m=mode: choose(m)))
+        row.add_widget(Btn("Guard", lambda: self.run(self.guard(battle, current)), primary=False, color=theme.BLUE,
+                           width=dp(90)))
+        body.add_widget(row)
+        if not others:
+            body.add_widget(hint("No valid targets remain."))
+
+        mode = pick["mode"]
+        if mode == "attack" and others and current.attack_forms:
+            self.attack_panel(body, battle, current, others)
+        elif mode == "action" and others and current.actions:
+            self.action_panel(body, battle, current, others)
+        elif mode == "item" and current.locker:
+            self.item_panel(body, battle, current, others)
+        elif mode == "control":
+            self.control_panel(body, battle, current)
+
+    def target_section(self, body: Column, battle: Battle, current, others: list, reach: float) -> None:
+        """Pick targets from a list or by tapping them on the map; each picked one's card underneath."""
+        pick = self.pick
+        limit = target_limit(battle, pick)
+        targets = picked_targets(battle, pick)[:limit]
+        pick["targets"] = targets
+        body.add_widget(heading("Targets" if limit > 1 else "Target"))
+        if limit == 1:
+            def set_target(value) -> None:
+                pick["targets"] = [] if value is None else [value]
+                self.refresh()
+
+            body.add_widget(Picker({None: "— pick a target —", **{c: display_name(c) for c in others}},
+                                   targets[0] if targets else None, set_target, label="Target"))
         else:
-            body.add_widget(hint(f"Targets (up to {limit}):"))
+            body.add_widget(hint(f"Up to {limit}:"))
             chips = Flow()
             for c in others:
                 def toggle(c=c) -> None:
-                    targets = state["targets"]
-                    if c in targets:
-                        targets.remove(c)
-                    elif limit == 1:
-                        targets[:] = [c]
-                    elif len(targets) < limit:
-                        targets.append(c)
-                    else:
-                        self.app.notify(f"{action.name} hits at most {limit} targets.", "warning")
+                    refused = toggle_target(battle, pick, c)
+                    if refused:
+                        self.app.notify(refused, "info")
                     self.refresh()
 
-                chips.add_widget(Chip(display_name(c), active=c in state["targets"], on_press=toggle))
+                chips.add_widget(Chip(display_name(c), active=c in targets, on_press=toggle))
             body.add_widget(chips)
+        if battle.battle_type is BattleType.TACTICS:
+            body.add_widget(hint("…or tap " + ("them" if limit > 1 else "one") + " on the map."))
+        for target in targets:
+            body.add_widget(self.character_card(battle, current, target, reach=reach, picked=True))
 
-        # Every Action has an element (never BASIC); a multi-hit one with several can have one per hit —
-        # the first is free, each other different one costs 1 more AP.
-        per_hit = action.hits > 1 and len(action.available_elements) > 1
+    def attack_panel(self, body: Column, battle: Battle, current, others: list) -> None:
+        pick = self.pick
+        if pick["form"] not in current.attack_forms:
+            pick["form"] = current.attack_forms[0]
+        form = pick["form"]
+        body.add_widget(heading("Attack with"))
+        forms = Flow()
+        for option in current.attack_forms:
+            forms.add_widget(Chip(option.name + (f" ({option.element})" if option.element else "")
+                                  + f" · {attacks_text(option.cost)}", active=option is form,
+                                  on_press=lambda o=option: (pick.update(form=o), self.refresh())))
+        body.add_widget(forms)
+        # A form with an element of its own (a Dragonborn's) is never imbued.
+        if current.known_elements and form.element is None:
+            body.add_widget(Picker({NO_ELEMENT: NO_ELEMENT, **{e: e for e in current.known_elements}}, pick["element"],
+                                   lambda value: pick.__setitem__("element", value), label="Element (imbuing: 3 AP)"))
+        body.add_widget(Text("   ".join(form_hit_badges(form, tactics=battle.battle_type is BattleType.TACTICS)),
+                             color=theme.rgba("#aaaaaa"), size=theme.SMALL))
+        body.add_widget(Text(attack_cost_note(current, form.cost), size=theme.SMALL,
+                             color=theme.rgba("#ddaa44") if form.cost >= current.attacks_remaining else theme.DIM))
+        self.target_section(body, battle, current, others, form.range)
+        body.add_widget(Btn("Attack", lambda: self.run(self.do_attack(battle, current))))
+
+    async def do_attack(self, battle: Battle, user) -> None:
+        pick = self.pick
+        targets = picked_targets(battle, pick)
+        if not targets:
+            self.app.notify("Pick a target first: from the list, or tap them on the map.", "negative")
+            return
+        form = pick["form"]
+        element = None if pick["element"] == NO_ELEMENT or form.element else pick["element"]
+        result = await battle.attack(user, targets[0], form, element=element)
+        self.app.notify_all(hit_messages("Attack", result))
+
+    def action_panel(self, body: Column, battle: Battle, current, others: list) -> None:
+        """The list of Actions until one's picked; then that one, its elements and its targets (or, for an
+        area one on the map, where it's aimed). ← Actions shows the list again."""
+        pick = self.pick
+        action = pick["action"]
+        if action is not None and action not in current.actions:
+            action = pick["action"] = None
+        on_map = battle.battle_type is BattleType.TACTICS
+
+        if action is None:
+            body.add_widget(heading("Pick an Action"))
+
+            def choose(chosen) -> None:
+                pick.update(action=chosen, elements=first_elements(chosen), center=None, aiming=False)
+                self.refresh()
+
+            for option in current.actions:
+                affordable = option.cost <= current.action_points and option.attacks <= current.attacks_remaining
+                where = area_text(option) if option.area else f"range {option.range}"
+                body.add_widget(CardButton(
+                    f"{escape_markup(option.name)}   [color=aaaaaa]{option.cost} AP · {attacks_text(option.attacks)}[/color]\n"
+                    f"[color=999999]{escape_markup(' · '.join(action_hit_badges(option)))}[/color]\n"
+                    f"[color=777777]{escape_markup(', '.join(option.available_elements) + ' · ' + where)}[/color]",
+                    lambda o=option: choose(o), dim=not affordable))
+            return
+
+        top = Row()
+        top.add_widget(Btn("← Actions", lambda: (pick.update(action=None, aiming=False), self.refresh()),
+                           primary=False, width=dp(120), font_name=theme.SYMBOL_FONT))
+        title = Text(action.name, size=theme.BODY + 1, bold=True, font=theme.TITLE_FONT)
+        title.size_hint_y = 1
+        top.add_widget(title)
+        body.add_widget(top)
         cost = Text("", color=theme.rgba("#aaaaaa"), size=theme.SMALL + 1)
 
         def show_cost() -> None:
-            total = battle.action_cost(action, elements=state["elements"])
+            total = battle.action_cost(action, elements=pick["elements"])
             extra = total - action.cost
             cost.text = (f"{total} AP" + (f" (+{extra} for elements)" if extra else "")
-                         + f" · {attacks_text(action.attacks)} ({current.attacks_remaining} left this turn)")
+                         + f" · {attacks_text(action.attacks)}")
 
-        def set_element(hit, value) -> None:
-            state["elements"] = [value] * len(state["elements"]) if hit is None else [
-                value if i == hit else e for i, e in enumerate(state["elements"])]
-            show_cost()
-
-        for hit in (range(action.hits) if per_hit else [None]):
-            body.add_widget(Picker({e: e for e in action.available_elements}, state["elements"][hit or 0],
-                                   lambda value, hit=hit: set_element(hit, value),
-                                   label=f"Hit {hit + 1}" if per_hit else "Element"))
         show_cost()
         body.add_widget(cost)
+        body.add_widget(Text("   ".join(action_hit_badges(action)), color=theme.rgba("#aaaaaa"), size=theme.SMALL))
+        body.add_widget(Text("   ".join(action_reach_badges(action)), color=theme.rgba("#777777"), size=theme.SMALL))
+        if action.description:
+            body.add_widget(Text(action.description, color=theme.rgba("#777777"), size=theme.SMALL))
+        body.add_widget(Text(attack_cost_note(current, action.attacks), size=theme.SMALL,
+                             color=theme.rgba("#ddaa44") if action.attacks >= current.attacks_remaining else theme.DIM))
 
-        async def use() -> None:
-            if not on_map and not state["targets"]:
-                self.app.notify("Pick at least one target.", "negative")
-                return
-            if on_map and action.area == "target" and state["center"] is None:
-                self.app.notify("Aim it first: tap Aim on the map, then a tile.", "negative")
-                return
-            outcome = await battle.use_action(current, [] if on_map else list(state["targets"]), action,
-                                              elements=state["elements"], center=state["center"])
-            self.app.notify_all(action_messages(action, outcome))
-            if outcome.success:
-                self._action_pick = None
+        # Every Action has an element (never BASIC). A multi-hit one with several can have a different one
+        # per hit: the first is free, each other different one costs 1 more AP.
+        def set_element(hit, value) -> None:
+            elements = pick["elements"]
+            pick["elements"] = [value] * len(elements) if hit is None else [
+                value if i == hit else e for i, e in enumerate(elements)]
+            show_cost()
 
-        body.add_widget(Btn("Use Action", lambda: self.run(use())))
+        per_hit = action.hits > 1 and len(action.available_elements) > 1
+        for hit in (range(action.hits) if per_hit else [None]):
+            body.add_widget(Picker({e: e for e in action.available_elements}, pick["elements"][hit or 0],
+                                   lambda value, hit=hit: set_element(hit, value),
+                                   label=f"Hit {hit + 1}" if per_hit else "Element"))
+
+        if action.area and on_map:
+            body.add_widget(heading("Aim"))
+            if action.area == "target":
+                body.add_widget(Btn("Cancel aiming" if pick["aiming"] else ("Re-aim" if pick["center"] else "Aim on the map"),
+                                    lambda: (pick.update(aiming=not pick["aiming"]), self.refresh()),
+                                    primary=pick["aiming"]))
+            if action.area == "target" and pick["center"] is None:
+                body.add_widget(Text("Not aimed yet: tap Aim on the map, then a tile.", color=theme.rgba("#ddaa44"),
+                                     size=theme.SMALL))
+            else:
+                body.add_widget(Text(area_summary(battle, current, action, pick["center"]),
+                                     color=theme.rgba("#ddaa44"), size=theme.SMALL))
+                for target in battle.area_targets(current, action, pick["center"]):
+                    body.add_widget(self.character_card(battle, current, target))
+        else:
+            self.target_section(body, battle, current, others, action.reach)
+        body.add_widget(Btn("Use Action", lambda: self.run(self.do_action(battle, current))))
+
+    async def do_action(self, battle: Battle, user) -> None:
+        pick = self.pick
+        action = pick["action"]
+        on_map = bool(action.area) and battle.battle_type is BattleType.TACTICS
+        targets = [] if on_map else picked_targets(battle, pick)
+        if not on_map and not targets:
+            self.app.notify("Pick at least one target: from the list, or tap them on the map.", "negative")
+            return
+        if on_map and action.area == "target" and pick["center"] is None:
+            self.app.notify("Aim it first: tap Aim on the map, then a tile.", "negative")
+            return
+        outcome = await battle.use_action(user, targets, action, elements=pick["elements"], center=pick["center"])
+        self.app.notify_all(action_messages(action, outcome))
+        if outcome.success:
+            pick.update(action=None, center=None, aiming=False)  # back to the list for the next one
 
     def item_panel(self, body: Column, battle: Battle, current, others: list) -> None:
         body.add_widget(heading("Items"))
@@ -481,6 +825,31 @@ class BattleScreen(Page):
                                 else [refusal_message(outcome.reason)])
 
         body.add_widget(Btn("Use Item", lambda: self.run(use())))
+
+    def control_panel(self, body: Column, battle: Battle, current) -> None:
+        body.add_widget(heading("Take control"))
+        targets = battle.control_targets(current)
+        if not targets:
+            body.add_widget(hint("Nothing here can be taken over."))
+            return
+        target = Picker({c: f"{display_name(c)} ({c.control_cost} AP, difficulty {c.puppet_difficulty:g})"
+                         for c in targets}, targets[0])
+        body.add_widget(target)
+
+        async def take() -> None:
+            outcome = await battle.take_control(current, target.value)
+            who, whom = display_name(current), display_name(target.value)
+            if outcome.success:
+                roll = f"(Charisma {outcome.roll} vs {outcome.difficulty:g})"
+                self.app.notify(f"{who} takes control of {whom} {roll}." if outcome.controlled
+                                else f"{who} fails to take control of {whom} {roll}.",
+                                "info" if outcome.controlled else "warning")
+            else:
+                self.app.notify(*refusal_message(outcome.reason))
+
+        body.add_widget(Btn("Take control", lambda: self.run(take())))
+        body.add_widget(hint("A full action: it ends your turn, and you roll Charisma against the difficulty — if "
+                             "you succeed, you play that character's next turn."))
 
     def traversal_panel(self, body: Column, battle: Battle, current) -> None:
         body.add_widget(heading("Traversal form"))
@@ -522,35 +891,32 @@ class BattleScreen(Page):
 
         body.add_widget(Btn("Shapeshift", lambda: self.run(shift())).set_enabled(available))
         if battle.is_beached(current):
-            body.add_widget(hint("Beached: out of the water, you can't move until you change form."))
+            body.add_widget(Text("Beached: out of the water, you can't move until you change form.",
+                                 color=theme.rgba("#e57373"), size=theme.SMALL + 1, bold=True))
         body.add_widget(hint(("Once per turn; costs nothing and doesn't end your turn. A bigger body needs room "
                               "around you. " if available else "Already switched this turn. ")
                              + "You take on the shape's affinities when your turn ends."))
 
-    def control_panel(self, body: Column, battle: Battle, current) -> None:
-        body.add_widget(heading("Take control"))
-        targets = battle.control_targets(current)
-        if not targets:
-            body.add_widget(hint("Nothing here can be taken over."))
+    def movement_panel(self, body: Column, battle: Battle, current) -> None:
+        """Sprinting, and for a flyer, going up and down. Moving itself is on the map."""
+        body.add_widget(heading("Movement"))
+        sprint = Btn(f"Sprint ({SPRINT_AP_COST} AP)", lambda: self.outcome(battle.sprint(current)), primary=False)
+        body.add_widget(sprint.set_enabled(battle.sprint_refusal(current) is None))
+        body.add_widget(hint(f"Speed ×{SPRINT_SPEED_MULTIPLIER} for the rest of the turn, and you can take off however "
+                             "slow you are. You can't guard after sprinting."))
+        if battle.movement_mode(current) != FLY:
             return
-        target = Picker({c: f"{display_name(c)} ({c.control_cost} AP, difficulty {c.puppet_difficulty:g})"
-                         for c in targets}, targets[0])
-        body.add_widget(target)
-
-        async def take() -> None:
-            outcome = await battle.take_control(current, target.value)
-            who, whom = display_name(current), display_name(target.value)
-            if outcome.success:
-                roll = f"(Charisma {outcome.roll} vs {outcome.difficulty:g})"
-                self.app.notify(f"{who} takes control of {whom} {roll}." if outcome.controlled
-                                else f"{who} fails to take control of {whom} {roll}.",
-                                "info" if outcome.controlled else "warning")
-            else:
-                self.app.notify(*refusal_message(outcome.reason))
-
-        body.add_widget(Btn("Take control", lambda: self.run(take())))
-        body.add_widget(hint("A full action: it ends your turn, and you roll Charisma against the difficulty — if "
-                             "you succeed, you play that character's next turn."))
+        heights = {n: f"{n} m" for n in range(0, MAX_ALTITUDE + 1)}
+        row = Row()
+        altitude = Picker(heights, battle.altitude_of(current), label="Altitude")
+        row.add_widget(altitude)
+        row.add_widget(Btn("Fly", lambda: self.outcome(battle.change_altitude(current, altitude.value)), width=dp(90)))
+        body.add_widget(row)
+        can_now = ""
+        if not battle.altitude_of(current) and battle.can_take_off(current):
+            can_now = " You can take off now."
+        body.add_widget(hint(f"Each meter up or down costs 1 movement. Taking off needs {TAKEOFF_SPEED} speed "
+                             f"(yours: {battle.base_speed_of(current)}) or a sprint.{can_now}"))
 
     def log_panel(self, body: Column, battle: Battle) -> None:
         body.add_widget(heading("Log"))
@@ -601,8 +967,8 @@ class BattleScreen(Page):
             app.cpu_loop.cancel()
             app.cpu_loop = None
         app.battle, app.battle_is_test, app.cpu_stalled = None, False, False
-        self.moving = False
-        self._action_pick = None
+        app.cpu_report, app.cpu_waiting = None, False
+        self.pick = None
         app.back()
 
     # ── The CPU loop ─────────────────────────────────────────────────────────────
@@ -612,10 +978,29 @@ class BattleScreen(Page):
         if app.cpu_loop is None or app.cpu_loop.done():
             app.cpu_loop = asyncio.ensure_future(self.run_cpu_turns(app.battle))
 
+    def showing(self, battle: Battle) -> bool:
+        return self.app.battle is battle and self.manager is not None and self.manager.current == self.name
+
     def redraw_for(self, battle: Battle) -> None:
-        if self.app.battle is not battle or self.manager is None or self.manager.current != self.name:
+        if not self.showing(battle):
             raise _ScreenGone
         self.refresh()
+
+    async def wait_for_next_step(self, battle: Battle) -> None:
+        """Wait as long as the enemy speed says, or until Next is tapped (the setting is read all along, so
+        changing it counts at once). No waiting once it's a person's turn. Leaving the screen stops the loop
+        here with app.cpu_waiting still on, so coming back waits again before anything else happens."""
+        app = self.app
+        app.cpu_waiting, self.cpu_next = True, False
+        started = time.monotonic()
+        while battle.current_is_ai and not battle.is_over() and not self.cpu_next:
+            delay = enemy_step_delay()
+            if delay is not None and time.monotonic() - started >= delay:
+                break
+            await asyncio.sleep(WAIT_TICK)
+            if not self.showing(battle):
+                raise _ScreenGone
+        app.cpu_waiting = self.cpu_next = False
 
     async def run_cpu_turns(self, battle: Battle) -> None:
         """Play out however many CPU turns come up in a row, redrawing and waiting after each thing they
@@ -625,12 +1010,18 @@ class BattleScreen(Page):
         def total_health() -> float:
             return sum(c.character.health for c in battle.combatants)
 
+        mark, actor = len(battle.log), battle.current.character
+
         async def after_step() -> None:
+            nonlocal mark, actor
+            app.cpu_report = (battle, display_name(actor), step_report(battle, mark), len(battle.log))
+            mark, actor = len(battle.log), battle.current.character
             self.redraw_for(battle)
-            await asyncio.sleep(CPU_STEP_DELAY)
-            self.redraw_for(battle)
+            await self.wait_for_next_step(battle)
 
         try:
+            if app.cpu_waiting:
+                await self.wait_for_next_step(battle)  # the screen was left during a wait
             quiet_turns, health = 0, total_health()
             while battle.current_is_ai and not battle.is_over():
                 await battle.take_ai_turn(after_step)

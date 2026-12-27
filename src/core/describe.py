@@ -179,3 +179,26 @@ def action_hit_badges(action) -> list[str]:
 def attacks_text(count: int) -> str:
     """ "1 attack" / "3 attacks": how many of a turn's attacks something uses."""
     return f"{count} attack" + ("" if count == 1 else "s")
+
+
+def action_reach_badges(action) -> list[str]:
+    """Where an Action reaches and what it does to where people stand: its area or range, the form it
+    needs or ends in, and its pushes — the battle screens' second line of badges for a picked one."""
+    return [
+        *([area_text(action)] if action.area else []),
+        *([] if action.area in ("user", "path") else [f"range {action.range}"]),
+        *([f"needs {action.requires_form}"] if action.requires_form else []),
+        *([f"ends in {action.end_form}"] if action.end_form else []),
+        *([f"pushes self {action.self_move[0]} {action.self_move[1]}"] if action.self_move else []),
+        *([f"pushes target {action.target_move[0]} {action.target_move[1]}"] if action.target_move else []),
+    ]
+
+
+def attack_cost_note(current, cost: int) -> str:
+    """What using something that costs `cost` attacks does to the rest of `current`'s turn."""
+    left = current.attacks_remaining
+    if cost > left:
+        return f"Uses {attacks_text(cost)}, but you have {left} left this turn."
+    if cost == left:
+        return f"Uses {attacks_text(cost)}: your last, so it ends your turn."
+    return f"Uses {attacks_text(cost)}: {attacks_text(left - cost)} left after it."

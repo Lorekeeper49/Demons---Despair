@@ -34,18 +34,21 @@ from nicegui import context, ui
 
 import desktop.state as state
 from core.battle import Battle, BattleType
-from core.constants import ALL_ELEMENTS
 from core.cpu.levels import level_for
 from core.attack_forms import FLY
 from core.grid import (
     MAX_ALTITUDE, SPRINT_AP_COST, SPRINT_SPEED_MULTIPLIER, TAKEOFF_SPEED, SquareType,
 )
 from core.battle_setup import (
-    ENEMY_SPEEDS, FACING_ARROWS, MAX_GRID_SIZE, MAX_QUIET_CPU_TURNS, MIN_GRID_SIZE, TERRAIN_COLORS, TERRAIN_LABELS,
-    action_messages, display_name, enemy_speed, enemy_step_delay, first_elements, hit_messages, new_battle, painted_grid, placement_message,
-    places_themselves, refusal_message, starting_spots, step_report,
+    AFFINITY_COLORS, ENEMY_SPEEDS, FACING_ARROWS, MAX_GRID_SIZE, MAX_QUIET_CPU_TURNS, MIN_GRID_SIZE, NO_ELEMENT,
+    TERRAIN_COLORS, TERRAIN_LABELS, action_messages, affinities, area_summary, display_name, enemy_speed,
+    enemy_step_delay, first_elements, hit_messages, new_battle, painted_grid, picked_targets, placement_message,
+    places_themselves, refusal_message, starting_spots, step_report, take_popups, target_limit, toggle_target,
+    turn_pick_for,
 )
-from core.describe import action_hit_badges, ailments_text, area_text, attacks_text, form_hit_badges
+from core.describe import (
+    action_hit_badges, action_reach_badges, ailments_text, area_text, attack_cost_note, attacks_text, form_hit_badges,
+)
 from core.shapeshifts import SHAPESHIFT_POOL, with_article
 from desktop.species_ui import shapeshift_summary, traversal_effects
 from core.i18n import options, save_options, t
@@ -58,7 +61,7 @@ from desktop.pages.dm_operator import _music_panel as music_panel
 _TERRAIN_COLORS, _TERRAIN_LABELS = TERRAIN_COLORS, TERRAIN_LABELS
 _MIN_GRID_SIZE, _MAX_GRID_SIZE = MIN_GRID_SIZE, MAX_GRID_SIZE
 _SELECT_STYLE = "background: #1e1e1e; color: white; min-width: 130px;"
-_NO_ELEMENT = "— BASIC —"
+_NO_ELEMENT = NO_ELEMENT
 _CHOSEN = " box-shadow: 0 0 0 2px #111, 0 0 0 4px #ffd54a;"  # the picked mode/form button
 
 _FACING_ARROWS = FACING_ARROWS
@@ -1012,17 +1015,8 @@ def _token(battle: Battle, occupant, *, targeted: bool = False) -> None:
 
 # ── Affinities, target cards, hit pop-ups ───────────────────────────────────────
 
-_AFFINITY_COLORS = {"weak": "#ff6666", "resist": "#66aadd", "immune": "#aaaaaa", "absorb": "#66dd88",
-                    "reflect": "#cc88ee", "normal": "#888888", "?": "#666666"}
-
-
-def _affinities(battle: Battle, character) -> list[tuple[str, str]]:
-    """(element, affinity) for every element: the party's in full, an opponent's only for the elements
-    it's been hit with this battle ("?" for the rest) — finding a foe's weakness is part of the fight."""
-    if character.ally:
-        return [(e, "normal" if e == "BASIC" and character.affinity_to(e) == "weak" else character.affinity_to(e))
-                for e in ALL_ELEMENTS]
-    return list(battle.element_report(character).items())
+_AFFINITY_COLORS = AFFINITY_COLORS
+_affinities = affinities
 
 
 def _affinity_chips(battle: Battle, character) -> None:
@@ -1072,23 +1066,7 @@ def _show_events(battle: Battle) -> None:
     """Float what just happened (damage, heals, ailments, misses) over whoever it happened to, for a
     few seconds — over their token on the map, or their card without one. Several on one character
     come one after another."""
-    events = list(battle.events)
-    battle.events.clear()
-    items: list[dict] = []
-    for event in events:
-        who, kind = event["who"], event["kind"]
-        cid = str(id(who))
-        if kind == "ailment" and items and items[-1]["cid"] == cid and items[-1]["kind"] == "damage":
-            items[-1]["text"] += f" · {event['label']}"
-            continue
-        if kind in ("damage", "heal"):
-            text = f"{event['amount']:+.0f}" + (f" {event['label']}" if event["label"] else "")
-            color = "#ff5555" if kind == "damage" else "#66dd66"
-        elif kind == "ailment":
-            text, color = event["label"], "#ddaa44"
-        else:
-            text, color = "MISS", "#bbbbbb"
-        items.append({"cid": cid, "kind": kind, "text": text, "color": color})
+    items = [{"cid": str(id(item.pop("who"))), **item} for item in take_popups(battle)]
     if items:
         ui.run_javascript(_POPUP_JS.replace("__ITEMS__", json.dumps(items)))
 
@@ -1128,53 +1106,19 @@ _POPUP_JS = """
 
 def _turn_pick(current) -> dict:
     """The Attack/Action being set up this turn (state.turn_pick), kept across redraws."""
-    pick = state.turn_pick
-    if pick is None or pick["user"] is not current:
-        form = current.attack_forms[0] if current.attack_forms else None
-        pick = state.turn_pick = {"user": current, "mode": None, "form": form, "element": _NO_ELEMENT,
-                                  "action": None, "elements": [], "targets": [], "center": None, "aiming": False}
+    pick = state.turn_pick = turn_pick_for(state.turn_pick, current)
     return pick
 
 
-def _picked_targets(battle: Battle, pick: dict | None) -> list:
-    """Who's picked, dropping anyone no longer in the fight."""
-    if pick is None:
-        return []
-    pick["targets"] = [t for t in pick["targets"] if battle.in_fight(t)]
-    return pick["targets"]
-
-
-def _target_limit(battle: Battle, pick: dict) -> int:
-    """How many targets the Attack/Action being set up takes (0 = it's aimed on the map instead)."""
-    if pick["mode"] == "action" and pick["action"] is not None:
-        action = pick["action"]
-        if action.area and battle.battle_type is BattleType.TACTICS:
-            return 0
-        return action.target_limit
-    return 1
+_picked_targets = picked_targets
+_target_limit = target_limit
 
 
 def _toggle_target(battle: Battle, pick: dict, character) -> None:
-    """A click on someone on the map: pick them, or unpick them if they're picked. Clicking someone
-    before choosing Attack or Action starts an attack on them."""
-    if pick["mode"] == "action" and pick["action"] is None:
-        ui.notify("Pick an Action first.", type="info")
-        return
-    if pick["mode"] not in ("attack", "action"):
-        pick["mode"] = "attack"
-    limit = _target_limit(battle, pick)
-    if limit == 0:
-        ui.notify("This Action is aimed at a spot: press Aim on the map.", type="info")
-        return
-    targets = _picked_targets(battle, pick)
-    if character in targets:
-        targets.remove(character)
-    elif limit == 1:
-        pick["targets"] = [character]
-    elif len(targets) < limit:
-        targets.append(character)
-    else:
-        ui.notify(f"Up to {limit} targets: click one to unpick it first.", type="info")
+    """A click on someone on the map (core.battle_setup.toggle_target)."""
+    refused = toggle_target(battle, pick, character)
+    if refused:
+        ui.notify(refused, type="info")
 
 
 def _turn_controls(battle: Battle, current, others: list, refresh_screen) -> None:
@@ -1284,14 +1228,7 @@ def _form_badges(battle: Battle, form) -> list[str]:
 _attacks_text = attacks_text
 
 
-def _attack_cost_note(current, cost: int) -> str:
-    """What using something that costs `cost` attacks does to the rest of this turn."""
-    left = current.attacks_remaining
-    if cost > left:
-        return f"Uses {_attacks_text(cost)}, but you have {left} left this turn."
-    if cost == left:
-        return f"Uses {_attacks_text(cost)}: your last, so it ends your turn."
-    return f"Uses {_attacks_text(cost)}: {_attacks_text(left - cost)} left after it."
+_attack_cost_note = attack_cost_note
 
 
 async def _do_attack(battle: Battle, user, pick: dict, refresh_screen) -> None:
@@ -1359,14 +1296,7 @@ def _action_panel(battle: Battle, current, others: list, pick: dict, refresh_scr
         for badge in _action_badges(action):
             ui.label(badge).style("color: #aaa; font-size: 11px;")
     with ui.row().style("gap: 10px; flex-wrap: wrap;"):
-        for badge in [
-            *([area_text(action)] if action.area else []),
-            *([] if action.area in ("user", "path") else [f"range {action.range}"]),
-            *([f"needs {action.requires_form}"] if action.requires_form else []),
-            *([f"ends in {action.end_form}"] if action.end_form else []),
-            *([f"pushes self {action.self_move[0]} {action.self_move[1]}"] if action.self_move else []),
-            *([f"pushes target {action.target_move[0]} {action.target_move[1]}"] if action.target_move else []),
-        ]:
+        for badge in action_reach_badges(action):
             ui.label(badge).style("color: #666; font-size: 10px;")
     if action.description:
         ui.label(action.description).style("color: #777; font-size: 11px;")
@@ -1401,10 +1331,7 @@ def _action_panel(battle: Battle, current, others: list, pick: dict, refresh_scr
             ui.label("Not aimed yet.").style("color: #ddaa44; font-size: 11px;")
         else:
             caught = battle.area_targets(current, action, pick["center"])
-            where = ("around you" if action.area == "user" else "along your rush" if action.area == "path"
-                     else f"around row {pick['center'][0] + 1}, column {pick['center'][1] + 1}")
-            ui.label(f"{action.radius:g}m {where}: catches " + (str(len(caught)) if caught else "nobody")
-                     + ". Teammates get its support, enemies its damage.").style("color: #ddaa44; font-size: 11px;")
+            ui.label(area_summary(battle, current, action, pick["center"])).style("color: #ddaa44; font-size: 11px;")
             if caught:
                 with ui.row().style("gap: 8px; flex-wrap: wrap; margin-top: 4px;"):
                     for target in caught:

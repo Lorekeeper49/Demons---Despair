@@ -30,7 +30,7 @@ from core.models import AttackForm, CPUEnemy, DemonCharacter  # noqa: E402
 
 hero = DemonCharacter(names={"English": "WalkHuman"}, species="Human", health=80, strength=14, technique=12,
                       support=10, speed=4, defense=0)
-for action in ("Double Cut", "Field Dressing"):
+for action in ("Double Cut", "Field Dressing", "Firebomb"):
     hero.learn_action(action)
 origin = DemonCharacter(names={"English": "WalkOrigin"}, species="Origin", health=80, strength=14, technique=12,
                         support=10, speed=4, defense=0)
@@ -58,6 +58,8 @@ imp = CPUEnemy(names={"English": "WalkDemon"}, species="Demon", health=60, stren
 
 from kivy.core.window import Window  # noqa: E402
 from kivy.uix.button import Button  # noqa: E402
+from kivy.base import EventLoop  # noqa: E402
+from kivy.input.motionevent import MotionEvent  # noqa: E402
 from kivy.uix.textinput import TextInput  # noqa: E402
 
 import mobile.screens.battle as battle_screen  # noqa: E402
@@ -68,7 +70,7 @@ import mobile.roll_popup  # noqa: E402
 
 mobile.roll_popup.RESULT_HOLD_SECONDS = 0  # answered at once, so a quiet spell means no more rolls
 
-battle_screen.CPU_STEP_DELAY = 0.05  # don't wait a second after everything the CPU does
+battle_screen.enemy_step_delay = lambda: 0.05  # don't wait seconds after everything the CPU does
 
 app = DemonsApp()
 shot_count = [0]
@@ -79,6 +81,15 @@ def shot(name: str) -> None:
     if SHOTS is not None:
         shot_count[0] += 1
         Window.screenshot(name=str(SHOTS / f"{shot_count[0]:02d}_{name}.png"))
+
+
+async def shot_whole(name: str) -> None:
+    """The whole of the current screen's body, top to bottom (more than the window shows)."""
+    if SHOTS is None:
+        return
+    await settle(0.3)
+    shot_count[0] += 1
+    app.screens.current_screen.body.export_to_png(str(SHOTS / f"{shot_count[0]:02d}_{name}_whole.png"))
 
 
 def screen(name: str):
@@ -181,6 +192,59 @@ async def sheet_steps() -> None:
     await settle()
 
 
+class Finger(MotionEvent):
+    """A touch, as a finger makes one (kivy.tests' UnitTestTouch, which needs pytest)."""
+
+    def __init__(self, x, y):
+        super().__init__("Finger", 99, {"x": x / (Window.width - 1.0), "y": y / (Window.height - 1.0)},
+                         is_touch=True, type_id="touch")
+        self.profile = ["pos"]
+
+    def depack(self, args):
+        self.sx, self.sy = args["x"], args["y"]
+        super().depack(args)
+
+    def touch_down(self):
+        EventLoop.post_dispatch_input("begin", self)
+
+    def touch_up(self):
+        EventLoop.post_dispatch_input("end", self)
+
+
+def board_touch(view, tile) -> Finger:
+    """A touch on the middle of `tile` of the battle map."""
+    board = view.board
+    size = board.tile_size()
+    return Finger(*board.to_window(board.x + (tile[1] + 0.5) * size, board.top - (tile[0] + 0.5) * size))
+
+
+async def tap_board(view, tile) -> None:
+    touch = board_touch(view, tile)
+    touch.touch_down()
+    await settle(0.05)
+    touch.touch_up()
+    await settle(0.4)  # the scroll view hands a quick tap on 0.2 s later
+
+
+async def hold_board(view, tile) -> None:
+    touch = board_touch(view, tile)
+    touch.touch_down()
+    await settle(battle_screen.LONG_PRESS + 0.5)
+    touch.touch_up()
+    await settle(0.3)
+
+
+def info_open():
+    from kivy.uix.modalview import ModalView
+    return next((w for w in Window.children if isinstance(w, ModalView)), None)
+
+
+def close_info() -> None:
+    view = info_open()
+    if view is not None:
+        view.dismiss(animation=False)
+
+
 async def map_battle_steps() -> None:
     press(screen("title"), "Test Battle")
     await settle()
@@ -205,23 +269,67 @@ async def map_battle_steps() -> None:
     view = screen("battle")
     me = battle.current.character
     them = next(c.character for c in battle.combatants if c.character is not me)
-    press(view, "Move")
-    await settle()
-    assert view.moving
-    shot("moving")
     mine, theirs = battle._combatant_for(me), battle._combatant_for(them)
-    reachable = {spot for spot, route in battle.routes(mine.position, me).items()
-                 if route.cost <= battle.movement_remaining(me)}
-    closest = min(reachable, key=lambda s: abs(s[0] - theirs.position[0]) + abs(s[1] - theirs.position[1]))
-    view.move_to(closest)
+    ring = battle.reposition_routes(me)
+    assert ring, "no movement ring on the map"
+    assert not buttons(view, "Move", exact=True), "moving still needs a button"
+    shot("turn_start")
+    # Tap the map, as a finger does (down, held a moment, up), on the lit tile nearest the foe.
+    start = mine.position
+    closest = min(ring, key=lambda s: abs(s[0] - theirs.position[0]) + abs(s[1] - theirs.position[1]))
+    await tap_board(view, closest)
+    assert mine.position == closest and battle.move_start(me) == start, "the tap didn't reposition"
+    spent = battle.movement_remaining(me)
+    shot("repositioned")
+    await tap_board(view, start)  # the dashed tile: back where the move started
+    assert mine.position == start and battle.move_start(me) is None
+    await tap_board(view, closest)
+
+    press(view, "Attack", exact=True)  # the mode button opens the Attack panel
     await settle()
-    assert mine.position == closest and not view.moving
+    assert view.pick["mode"] == "attack" and buttons(view, "Bare Hands"), "no Attack panel"
+    await tap_board(view, theirs.position)  # tapping them picks them
+    assert view.pick["targets"] == [them]
+    assert buttons(view, "— pick a target —") == [] and any(
+        isinstance(w, battle_screen.Tag) for w in view.body.walk()), "no target card with affinities"
+    await shot_whole("attack_panel")
+    await hold_board(view, theirs.position)  # a long press shows them
+    assert info_open(), "a long press didn't show who's there"
+    shot("long_press_info")
+    close_info()
+
+    press(view, "Action", exact=True)
+    await settle()
+    assert buttons(view, "Double Cut"), "no list of Actions"
+    await shot_whole("action_list")
+    press(view, "Firebomb")  # an area Action: aimed on the map
+    await settle()
+    press(view, "Aim on the map")
+    await settle()
+    assert view.pick["aiming"]
+    await tap_board(view, theirs.position)
+    assert view.pick["center"] == theirs.position and not view.pick["aiming"], "the tap didn't aim it"
+    assert theirs.position in view.area_preview(battle), "no circle on the map"
+    assert buttons(view, "Re-aim") and them in battle.area_targets(me, view.pick["action"], view.pick["center"])
+    await shot_whole("area_aimed")
+    press(view, "← Actions")
+    await settle()
+    press(view, "Double Cut")
+    await settle()
+    assert view.pick["action"].name == "Double Cut" and buttons(view, "← Actions"), "the Action didn't open"
+    assert view.pick["targets"] == [them], "the target was lost on the way"
+    await shot_whole("action_picked")
     health = them.health
+    view.popups_shown.clear()
     press(view, "Use Action")
+    await settle(0.2)  # its dice are up: the move counted as the Action began
+    assert battle.move_start(me) is None and battle.movement_remaining(me) < spent, "the move wasn't counted"
     await answer_rolls()
+    await settle(0.4)
     shot("after_action")
     assert any("Double Cut" in line for line in battle.log), battle.log[-5:]
-    print(f"Double Cut: {health} -> {them.health} HP")
+    assert view.popups_shown, "nothing floated over the target"
+    print(f"Double Cut: {health} -> {them.health} HP, pop-ups: {view.popups_shown}")
 
     for _ in range(40):  # if the Action ended the turn, the CPU's plays itself: wait for it to come back
         if battle.current.character is me or battle.is_over():

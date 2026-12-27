@@ -131,11 +131,16 @@ for a touch screen:
 - **Character roster** and **character sheets** — every tab (tabs the DM has locked stay locked),
   with the same pickers for weapons/forms, traversal form, known elements, shapeshifts (searchable)
   and Actions.
-- **Battles and test battles** — Tactics on a tappable map (paint the terrain when setting up; tap
-  Move, then a highlighted tile) or Strategy; attacks, Actions with per-hit elements and several
-  targets, items, traversal forms, shapeshifts, taking control, sprinting and flying, guarding;
-  CPU turns play out step by step, and every person's roll comes up in a roulette popup you can
-  answer with a physical die.
+- **Battles and test battles**, laid out like the desktop's: an Attack / Action / Item / Take control
+  / Guard button each opens its own panel; on a Tactics map (paint the terrain when setting up) your
+  movement ring is always lit, so tap a lit tile to move there (it only counts once you attack or use
+  an Action), tap someone to make them your target (their card, with the affinities you know, shows
+  under the panel) and hold on anyone to see their affinities. Hits, heals, ailments and misses float
+  over whoever they happen to. Strategy battles work the same without the map. Actions take per-hit
+  elements and several targets, area ones are aimed on the map, and items, traversal forms,
+  shapeshifts, taking control, sprinting, flying and guarding are all there. CPU turns play out step
+  by step at the enemy speed you pick (or tap Next), and every person's roll comes up in a roulette
+  popup you can answer with a physical die.
 - **Tables & chat** — join a table by its address and chat with everyone in it. When the DM calls for
   a roll, its prompt comes up on the phone, whatever screen is showing.
 - **Importing characters** — on the computer, press *Export* on a character's sheet and send the
