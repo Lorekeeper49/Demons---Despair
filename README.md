@@ -106,7 +106,8 @@ for the multiplayer chat/session features, and a phone app (Android/iOS) built w
   for the players to see.
 - **Tables (online sessions)** — connect to a multiplayer server by URL, see who else is
   connected (tick *I'm the DM* when joining if you are), and push content to any open DM Display
-  windows from here too. This is the foundation for the "play with friends
+  windows from here too. Once you're connected it shows a QR code: scan it with a phone's camera to
+  open the phone app with the table's address filled in. This is the foundation for the "play with friends
   (and strangers) online" side of the project.
 
 - **Chat** — while you're at a table, everyone in it can write to everyone else, from any screen:
@@ -141,7 +142,8 @@ for a touch screen:
   shapeshifts, taking control, sprinting, flying and guarding are all there. CPU turns play out step
   by step at the enemy speed you pick (or tap Next), and every person's roll comes up in a roulette
   popup you can answer with a physical die.
-- **Tables & chat** — join a table by its address and chat with everyone in it. When the DM calls for
+- **Tables & chat** — join a table by scanning the QR code on the DM's Tables screen with the phone's
+  camera (Android), or by its address, and chat with everyone in it. When the DM calls for
   a roll, its prompt comes up on the phone, whatever screen is showing.
 - **Importing characters** — on the computer, press *Export* on a character's sheet and send the
   `.json` file to the phone (email, a chat app, a cloud drive). Then, on the phone, go to *Characters*,
@@ -217,6 +219,29 @@ pip install -r requirements-server.txt
 python src/server/main.py
 ```
 
+**On your own Wi-Fi:** with that running, connect the desktop app to `localhost:8765` as the DM, and
+scan the QR code it shows with a phone on the same network (let Python through the Windows firewall
+on private networks if it asks).
+
+**On Render**, so people can join from anywhere:
+
+1. Push the project to GitHub, sign in at [render.com](https://render.com/) and choose *New → Web Service*,
+   then this repository (Render asks GitHub for access to it if it's private).
+2. Pick a name (it becomes the address), branch `main`, language *Python 3* and the *Free* instance type.
+   - Build command: `pip install -r requirements-server.txt`
+   - Start command: `python -m uvicorn server.main:app --host 0.0.0.0 --port $PORT`
+   - Environment variables: `PYTHON_VERSION` = `3.12.8`, `PYTHONPATH` = `src`
+3. Once it's live, opening its address shows `{"status":"ok","clients":[]}`. Type that address into
+   Tables, tick *I'm the DM*, and connect.
+
+A free server sleeps after 15 minutes with nobody connected and takes about a minute to wake: the apps
+keep trying for two minutes. While anyone's at the table it stays awake, though Render may restart a free
+one at any time, and then everyone has to connect again. **Anyone with the address can join**, and opening
+it shows the names of who's connected, so only give it to your players.
+
+`render.yaml` describes the same server for Render's Blueprints, along with a web build of the app. A
+Blueprint makes both, and they share one allowance of free hours.
+
 ### Tests
 
 ```bash
@@ -226,9 +251,6 @@ py -3.11 -m unittest tests.test_mobile
 
 The first runs everything except the phone app, which is skipped without Kivy; the second plays
 through the phone app in a real window (it never touches your saved characters).
-
-`render.yaml` describes deploying both the server and a web build of the app to
-[Render](https://render.com/).
 
 ## Credits
 

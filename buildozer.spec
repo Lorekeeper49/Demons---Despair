@@ -44,6 +44,10 @@ android.accept_sdk_license = True
 android.release_artifact = apk
 # To join a table. (Characters are saved in the app's private storage, which needs none.)
 android.permissions = android.permission.INTERNET
+# A table's QR code leads to a page whose button opens the app (core/table_link.py): which links are ours, and
+# that one opened while the app is running goes to it rather than starting a second copy.
+android.manifest.intent_filters = src/mobile/join_link.xml
+android.manifest.launch_mode = singleTask
 
 # iOS (kivy-ios, on a Mac): `toolchain build python3 kivy` and `toolchain pip install websockets certifi`, then `toolchain create DemonsAndDespair .`
 # from the project root; the same root main.py starts the app.

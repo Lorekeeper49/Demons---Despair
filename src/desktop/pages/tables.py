@@ -1,13 +1,27 @@
 from __future__ import annotations
 
+import socket
+
+import segno
 from nicegui import ui
 
-from core.i18n import t
+from core.i18n import options, save_options, t
+from core.table_link import join_page
 from desktop.chat import chat_panel
 from desktop.network import network
 from desktop.pages.dm_display import push_content, push_fields, display_client_count, open_display_window
 
 _RENDER_URL_PLACEHOLDER = "wss://your-app.onrender.com/ws"
+
+
+def _this_computer() -> str | None:
+    """This computer's address on its network. (Nothing's sent: it only asks which way out would be used.)"""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+            probe.connect(("192.0.2.1", 9))
+            return probe.getsockname()[0]
+    except OSError:
+        return None
 
 
 async def tables_view() -> None:
@@ -46,7 +60,7 @@ async def tables_view() -> None:
             with ui.row().classes("items-center gap-3 w-full").style("flex-wrap: wrap;"):
                 url_input = ui.input(
                     placeholder=_RENDER_URL_PLACEHOLDER,
-                    value=_RENDER_URL_PLACEHOLDER,
+                    value=options["table_url"],
                 ).style(
                     "background: #1e1e1e; color: white; border: 1px solid #333;"
                     "border-radius: 6px; padding: 6px 10px; font-size: 13px; flex: 1; min-width: 220px;"
@@ -63,6 +77,22 @@ async def tables_view() -> None:
                 connect_btn = ui.button("Connect", on_click=lambda: (
                     _do_connect(url_input.value, name_input.value, dm_box.value)
                 )).classes("dnd-btn").style("padding: 6px 18px;")
+
+        # ── The QR code to join with, once we're at a table ───────────────────
+
+        qr_card = ui.element("div").classes("dnd-card").style("padding: 16px; width: 100%;")
+        with qr_card:
+            ui.label("Join by phone").style(
+                "color: #888; font-size: 11px; font-weight: bold; letter-spacing: 0.1em; margin-bottom: 10px;"
+            )
+            with ui.row().classes("items-center w-full").style("gap: 20px;"):
+                qr_image = ui.element("img").props('alt="QR code to join this table"').style(
+                    "width: 220px; height: 220px; border-radius: 6px;")
+                with ui.column().style("gap: 6px; flex: 1; min-width: 220px;"):
+                    ui.label("Scan this with the phone's camera, open the link, then press Open the app.").style(
+                        "color: #ccc; font-size: 14px;")
+                    qr_link = ui.label().style(
+                        "color: #888; font-size: 12px; user-select: all; overflow-wrap: anywhere;")
 
         # ── DM Display card ──────────────────────────────────────────────────────
         # Desktop / DM only — NOT COMPATIBLE WITH MOBILE.
@@ -131,6 +161,13 @@ async def tables_view() -> None:
             status_dot.text = "●  disconnected"
             status_dot.style("color: #555; font-size: 12px; font-style: italic;")
         connect_btn.text = "Disconnect" if yes else "Connect"
+        qr_card.set_visibility(yes)
+        if yes:
+            link = join_page(network.url, this_computer=_this_computer())
+            qr_link.text = link
+            # Black on white with its blank border: cameras can't read one that's light on dark.
+            qr_image.props["src"] = segno.make(link, micro=False).svg_data_uri(scale=6, border=4, light="white")
+            qr_image.update()
 
     async def _do_connect(url: str, name: str, dm: bool) -> None:
         if network.connected:
@@ -138,13 +175,16 @@ async def tables_view() -> None:
             return
 
         name = (name or "").strip() or ("DM" if dm else "Player")
-        ui.notify(f"Connecting as {name}…", type="info")
+        ui.notify(f"Connecting as {name}… A server nobody has used for a while can take a minute to wake up.",
+                  type="info")
         connect_btn.disable()
         err = await network.connect(url.strip(), name, dm=dm)
         connect_btn.enable()
         if err:
             ui.notify(f"Connection failed: {err}", type="negative")
             return
+        url_input.value = options["table_url"] = network.url
+        save_options()
         ui.notify("Connected!", type="positive")
 
     def _on_connections() -> None:

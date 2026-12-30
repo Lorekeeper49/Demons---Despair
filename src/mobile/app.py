@@ -20,7 +20,8 @@ from core.network import network
 from core.roll_answers import RollAnswers
 from core.roll_call import perform
 from core.store import load_characters
-from mobile import theme
+from core.table_link import table_address
+from mobile import links, theme
 from mobile.roll_popup import kivy_roll_prompt
 from mobile.widgets import Column, Text, paint
 
@@ -73,6 +74,21 @@ class DemonsApp(App):
         if self.load_error:
             Clock.schedule_once(lambda *_: self.notify("Couldn't load the saved characters.", "negative"), 0)
         return root
+
+    def on_start(self):
+        links.listen(self.open_link)
+
+    def open_link(self, link: str) -> None:
+        """A table's QR code was scanned: show Tables with its address filled in. Joining is still up to them."""
+        address = table_address(link)
+        if address is None:
+            self.notify("That link isn't to a table.", "negative")
+            return
+        if not network.connected:
+            self.screens.get_screen("tables").url = address
+        elif network.url != address:
+            self.notify("You're at another table. Leave it, then open the link again.", "negative")
+        self.go("tables")
 
     # ── Navigation ──────────────────────────────────────────────────────────────
 

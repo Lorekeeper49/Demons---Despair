@@ -158,6 +158,13 @@ jobs:
           grep -qE "^(\./)?main\.py[c]?$" apk-contents.txt || { echo "::error::main.py is missing from the APK"; missing=1; }
           exit $missing
 
+      # The link behind a table's QR code (src/mobile/join_link.xml) has to be in the manifest.
+      - name: Check the app opens table links
+        run: |
+          sdk="$HOME/.buildozer/android/platform/android-sdk"
+          "$sdk/build-tools/34.0.0/aapt" dump xmltree "$(ls bin/*.apk | head -n 1)" AndroidManifest.xml > manifest.txt
+          grep -q '"demonsanddespair"' manifest.txt || { echo "::error::the join link isn't in the APK's manifest"; exit 1; }
+
       - name: Name the APK
         env:
           LABEL: ${{ inputs.label }}

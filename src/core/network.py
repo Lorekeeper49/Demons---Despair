@@ -29,14 +29,21 @@ import logging
 import os
 import ssl
 import sys
+import time
 from datetime import datetime
 from typing import Callable
+
+from core.table_link import table_address
 
 _log = logging.getLogger(__name__)
 # Kivy logs everything at debug level, to a file too, and this library would put every message in it.
 logging.getLogger("websockets").setLevel(logging.WARNING)
 
 _ANSWER_TIMEOUT = 10  # seconds the server gets to accept a name
+# A free Render server sleeps when nobody's on it, and takes about a minute to wake for whoever connects.
+_WAKE_TIME = 120      # seconds to keep trying one that might be waking up
+_WAKE_PAUSE = 3       # seconds between tries
+_WAKING = (200, 429, 500, 502, 503, 504)  # what its host may answer meanwhile, in place of the server
 MAX_CHAT = 2000       # characters in one chat message (the server refuses more)
 _MAX_LOG = 500        # how many lines of chat are kept
 
@@ -49,9 +56,28 @@ def _tls(url: str) -> dict:
     return {}
 
 
+async def _open(url: str):
+    """Open the connection. A server on the internet (wss) that doesn't answer yet may be waking up, so
+    that's tried again for a while; anything else wrong is raised at once."""
+    import websockets
+
+    waits = url.startswith("wss:")
+    give_up = time.monotonic() + _WAKE_TIME
+    while True:
+        try:
+            return await websockets.connect(url, open_timeout=60 if waits else 10, **_tls(url))
+        except Exception as exc:
+            status = getattr(getattr(exc, "response", None), "status_code", None)
+            waking = isinstance(exc, TimeoutError) or status in _WAKING
+            if not (waits and waking and time.monotonic() < give_up):
+                raise
+        await asyncio.sleep(_WAKE_PAUSE)
+
+
 class NetworkClient:
     def __init__(self) -> None:
         self.name: str = ""
+        self.url: str = ""                      # the address of the table we're at, or were last
         self.connected: bool = False
         self.available_clients: list[str] = []  # everyone else currently on the server
         self.dm: str | None = None              # which of the names at the table is the DM's, if one is
@@ -76,20 +102,25 @@ class NetworkClient:
     async def connect(self, url: str, name: str, *, dm: bool = False) -> str | None:
         """
         Connect to the game server. Returns an error string or None on success.
-        Accepts both ws:// (local dev) and wss:// (Render / TLS) URLs.
+        `url` is anything core.table_link.table_address understands: ws:// (local dev), wss:// (Render /
+        TLS), or the server's web address. A server that's asleep is given time to wake (_open).
         """
         try:
-            import websockets  # type: ignore
+            import websockets  # type: ignore  # noqa: F401
         except ImportError:
             return "the 'websockets' package isn't installed for this Python"
+
+        address = table_address(url)
+        if address is None:
+            return "that isn't a table's address. It looks like wss://your-app.onrender.com/ws"
 
         if self.connected:
             await self.disconnect()
 
         try:
-            self._ws = await websockets.connect(url, **_tls(url))
+            self._ws = await _open(address)
         except Exception as exc:
-            return str(exc)
+            return str(exc) or "the server didn't answer"
 
         self.name, self.is_dm = name, dm
         try:
@@ -103,7 +134,7 @@ class NetworkClient:
             await self._close()
             return str(first.get("content"))
 
-        self.connected = True
+        self.connected, self.url = True, address
         self._handle(first)
         self._listen_task = asyncio.create_task(self._listen())
         return None

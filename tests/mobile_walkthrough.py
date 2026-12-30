@@ -395,6 +395,7 @@ async def cpu_battle_steps() -> None:
 async def chat_steps() -> None:
     """Two people on other computers and this phone at one table (the server's own message routing)."""
     import json
+    from urllib.parse import quote
 
     import websockets
 
@@ -436,8 +437,18 @@ async def chat_steps() -> None:
         await settle()
         view = screen("tables")
         shot("table_join")
+        app.back()
+        await settle()
+        before = app.screens.current
+        app.open_link("demonsanddespair://join?nothing")
+        await settle()
+        assert app.screens.current == before != "tables", "a link to no table opened Tables"
+        app.open_link(f"demonsanddespair://join?table={quote(url + '/ws', safe='')}")  # the QR code's
+        await settle()
+        assert app.screens.current == "tables" and not network.connected, "a link joined by itself"
         fields = [w for w in view.body.walk() if isinstance(w, TextInput)]
-        fields[0].text, fields[1].text = url, "Sam"
+        assert fields[0].text == url + "/ws", fields[0].text
+        fields[1].text = "Sam"
         press(view, "Connect")
         await settle()
         assert not network.connected and fields[1].text == "Sam", "a taken name got in"
@@ -445,6 +456,8 @@ async def chat_steps() -> None:
         press(view, "Connect")
         await settle(0.6)
         assert network.connected
+        from core.i18n import options
+        assert options["table_url"] == url + "/ws", "the table's address wasn't kept"
         for name in ("[x] Everyone", "[x] Mara (DM)", "[x] Sam"):
             assert buttons(view, name, exact=True), f"no {name} chip"
 

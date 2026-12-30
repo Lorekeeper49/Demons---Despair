@@ -21,7 +21,9 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import uvicorn
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.responses import HTMLResponse
 
+from server.join_page import JOIN_PAGE
 from server.manager import ConnectionManager
 
 manager = ConnectionManager()
@@ -51,6 +53,12 @@ app = FastAPI(title="Demons & Despair Server", lifespan=lifespan)
 async def health() -> dict:
     """Health check endpoint — Render pings this to verify the service is up."""
     return {"status": "ok", "clients": manager.client_names}
+
+
+@app.get("/join", response_class=HTMLResponse)
+async def join() -> str:
+    """Where a table's QR code leads: opens the phone app with this server's address filled in."""
+    return JOIN_PAGE
 
 
 @app.websocket("/ws")

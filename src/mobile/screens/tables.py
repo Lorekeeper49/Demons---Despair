@@ -8,6 +8,7 @@ from kivy.metrics import dp
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 
+from core.i18n import options, save_options
 from core.network import network
 from mobile import theme
 from mobile.screens.base import Page
@@ -21,7 +22,7 @@ class TablesScreen(Page):
 
     def __init__(self, **kw):
         super().__init__(**kw)
-        self.url, self.name_text, self.dm = "wss://", "", False
+        self.url, self.name_text, self.dm = options["table_url"] or "wss://", "", False
         self.connecting = False
         # Who gets it stays put above the log, and the line to write in below it.
         self.people = Column(padding=(theme.PAD, 0, theme.PAD, theme.GAP), spacing=dp(6))
@@ -125,6 +126,8 @@ class TablesScreen(Page):
         if not network.connected:
             entry = card(spacing=theme.GAP)
             entry.add_widget(heading("Join a table"))
+            entry.add_widget(hint("Scan the QR code on the DM's Tables screen with this phone's camera, or type "
+                                  "the address."))
             for hint_text, value, keep in (("The table's address (wss://…)", self.url, "url"),
                                            ("Your name", self.name_text, "name_text")):
                 field = search_box(hint_text, lambda text, keep=keep: setattr(self, keep, text))
@@ -133,6 +136,8 @@ class TablesScreen(Page):
             chips = Flow()
             chips.add_widget(self._chip("I'm the DM", self.dm, self._toggle_dm))
             entry.add_widget(chips)
+            if self.connecting:
+                entry.add_widget(hint("A server nobody has used for a while can take a minute to wake up."))
             entry.add_widget(Btn("Connecting…" if self.connecting else "Connect", lambda: self.app.spawn(self.connect()))
                              .set_enabled(not self.connecting))
             body.add_widget(entry)
@@ -156,6 +161,9 @@ class TablesScreen(Page):
         self.changed()
         if error:
             self.app.notify(f"Couldn't join: {error}", "negative")
+        else:
+            self.url = options["table_url"] = network.url
+            save_options()
 
     # ── The log ─────────────────────────────────────────────────────────────────
 
