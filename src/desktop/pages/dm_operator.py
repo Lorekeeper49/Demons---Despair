@@ -2,15 +2,18 @@
 DM operator screen — the DM's private control panel (not player-facing).
 
 Grid layout:
-    | manuscript | call a roll | video | roster | display  |
-    |            |             |-------|--------|----------|
-    |------------|             | sfx   | voice  | ambience |
-    | music      |             |       |        |          |
+    | manuscript | call a roll | video   | at the table | enemies  |
+    |            |             |---------|              |          |
+    |------------|             | display |--------------|----------|
+    | music      |             |---------| party        | voice    |
+    |            |             | sfx     |              | ambience |
 
 Music/SFX/ambience/voice panels are fully wired to the existing desktop/audio.py
 channels. Manuscript (docx/markdown) and video are simple file-pickers with a
 basic viewer; both stay loaded while the DM is on another screen. "Call a Roll" is
-desktop/roll_panel.py. The roster panel is read-only, split by DemonCharacter.ally.
+desktop/roll_panel.py. "At the table" is there while this app is the DM of a table: the players and the
+characters they're using (core/table_party.py's DMTable), who are only in the party once the DM adds them.
+Without a table, the party is the DM's own party-side characters.
 The display-selector panel reuses dm_display.py's push_content() — the same
 mechanism tables.py's "DM Display" card uses.
 """
@@ -21,6 +24,7 @@ import desktop.state as state
 
 from core.i18n import options, save_options, t
 from core.audio import list_audio_files
+from core.battle_setup import display_name
 from core.constants import CHARACTER_SHEET_TABS
 from core.manuscript import load_manuscript
 from core.music_song import load_song
@@ -42,6 +46,8 @@ from desktop.pages.dm_display import push_content, push_fields, open_display_win
 from desktop.roll_panel import roll_panel
 from desktop.actions_editor import actions_editor
 from desktop.forms_editor import forms_editor
+from desktop.network import network
+from desktop.table import open_sheet, table, watch
 
 
 async def dm_operator_view() -> None:
@@ -63,27 +69,31 @@ async def dm_operator_view() -> None:
 
     with ui.element("div").style(
         "flex: 1; min-height: 0; padding: 12px; display: grid;"
-        "grid-template-columns: 2fr 1.8fr 1fr 1.3fr 1.1fr;"
-        "grid-template-rows: 1.25fr 1fr;"
+        "grid-template-columns: 1.5fr 1.8fr 0.95fr 1.6fr 1.15fr;"
+        "grid-template-rows: minmax(0, 1.25fr) minmax(0, 1fr);"
         "gap: 12px;"
     ):
+        column = "grid-row: 1 / span 2; min-height: 0; min-width: 0; gap: 12px; flex-wrap: nowrap;"
         _manuscript_panel(grid_style="grid-column: 1; grid-row: 1;")
+        _music_panel(client, grid_style="grid-column: 1; grid-row: 2;")
         with _panel("Call a Roll", grid_style="grid-column: 2; grid-row: 1 / span 2;"):
             roll_panel()
-        _video_panel(grid_style="grid-column: 3; grid-row: 1;")
-        _roster_panel(grid_style="grid-column: 4; grid-row: 1;")
-        _display_selector_panel(client, grid_style="grid-column: 5; grid-row: 1;")
-        _music_panel(client, grid_style="grid-column: 1; grid-row: 2;")
-        _sfx_panel(client, grid_style="grid-column: 3; grid-row: 2;")
-        _voice_panel(client, grid_style="grid-column: 4; grid-row: 2;")
-        _ambient_panel(client, grid_style="grid-column: 5; grid-row: 2;")
+        with ui.column().style(column):
+            _video_panel(grid_style=_STACKED)
+            _display_selector_panel(client, grid_style=_STACKED)
+            _sfx_panel(client, grid_style=_STACKED)
+        _people_column(_party_panels)
+        with ui.column().style(column):
+            _enemies_panel(grid_style=_STACKED + "flex-grow: 2;")
+            _voice_panel(client, grid_style=_STACKED)
+            _ambient_panel(client, grid_style=_STACKED)
 
 
 # ── Shared helpers ───────────────────────────────────────────────────────────────
 
 def _panel(title_text: str, *, grid_style: str) -> ui.column:
     col = ui.column().classes("dnd-card").style(
-        f"{grid_style} padding: 10px 12px; gap: 8px; overflow: hidden; min-height: 0; min-width: 0;"
+        f"padding: 10px 12px; gap: 8px; overflow: hidden auto; flex-wrap: nowrap; {grid_style} min-height: 0; min-width: 0;"
     )
     with col:
         ui.label(title_text.upper()).style(
@@ -221,8 +231,61 @@ def _voice_panel(client, *, grid_style: str) -> None:
 
 # ── Party / enemy roster ────────────────────────────────────────────────────────────
 
-def _roster_panel(*, grid_style: str) -> None:
-    with _panel("Party & Enemies", grid_style=grid_style):
+def _people_column(show) -> None:
+    """One column of the grid, redrawn whenever someone at the table (or one of their characters) changes."""
+    with ui.column().style("grid-row: 1 / span 2; min-height: 0; min-width: 0; gap: 12px; flex-wrap: nowrap;") as column:
+        panels = ui.refreshable(show)
+        panels()
+    watch(table, column, panels.refresh)
+
+
+_STACKED = "flex: 1; width: 100%;"
+_LIST = "flex: 1; min-height: 0; overflow-y: auto; width: 100%; gap: 10px; flex-wrap: nowrap;"
+
+
+def _party_panels() -> None:
+    if table.active:
+        _table_panel()
+    _party_panel()
+
+
+def _table_panel() -> None:
+    """The players at the DM's table and the characters each is using. Nobody's in the party until added."""
+    with _panel("At the table", grid_style=_STACKED):
+        if not network.connected:
+            ui.label("The connection's lost: join again in Tables.").style("color: #d4a017; font-size: 11px;")
+        with ui.column().style(_LIST):
+            players = sorted({*network.available_clients, *(g.player for g in table.guests)}, key=str.casefold)
+            if not players:
+                ui.label("No players yet.").style("color: #555; font-size: 12px; font-style: italic;")
+            for player in players:
+                guests = table.guests_by(player)
+                with ui.column().style("gap: 4px; width: 100%;"):
+                    away = "" if player in network.available_clients else "  (away)"
+                    ui.label(player + away).style("color: #d4af37; font-size: 12px; font-weight: bold;")
+                    if not guests and not table.problems.get(player):
+                        ui.label("No character ticked yet. They choose on their Tables screen (their app and the "
+                                 "server need to be up to date).").style("color: #666; font-size: 10px;")
+                    for problem in table.problems.get(player, ()):
+                        ui.label(f"A character couldn't be used: {problem}").style("color: #d4a017; font-size: 10px;")
+                    for guest in guests:
+                        _guest_row(guest.character)
+
+
+def _guest_row(c) -> None:
+    joined = table.in_party(c)
+    with ui.row().classes("items-center").style("gap: 6px; width: 100%; flex-wrap: nowrap;"):
+        _name_and_health(c)
+        ui.button("In party" if joined else "Add to party", on_click=lambda: (
+            table.remove_from_party(c) if joined else table.add_to_party(c))).classes(
+            "dnd-btn" if joined else "dnd-btn-ghost").style("font-size: 10px; padding: 1px 8px; flex-shrink: 0;").tooltip(
+            "Take them out of the party" if joined else "Put them in the party: battles and rolls use them")
+    if not joined:
+        _tab_lock_row(c)
+
+
+def _party_panel() -> None:
+    with _panel("Party", grid_style=_STACKED):
         with ui.row().style("gap: 6px; flex-shrink: 0; flex-wrap: wrap;"):
             ui.button("Start Battle…", on_click=lambda: ui.navigate.to("/battle")).classes(
                 "dnd-btn"
@@ -232,14 +295,33 @@ def _roster_panel(*, grid_style: str) -> None:
             ).style("font-size: 12px; padding: 4px 10px;").tooltip(
                 "Pick any characters for either team. Runs on copies, so nothing is saved."
             )
+            if table.active:
+                _add_own_button()
 
         _party_bonus_row()
 
-        with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; width: 100%; gap: 10px;"):
-            allies = [c for c in characters if c.ally]
-            enemies = [c for c in characters if not c.ally]
-            _roster_group("Party", allies)
-            _roster_group("Enemies", enemies)
+        with ui.column().style(_LIST):
+            if table.active:
+                _roster_group(table.party_members(), "Nobody's in the party yet: add them above.", in_party=True)
+            else:
+                _roster_group([c for c in characters if c.ally], "No party characters.")
+
+
+def _add_own_button() -> None:
+    """The DM's own party-side characters can join a table's party too: an ally they run, say."""
+    mine = [c for c in characters if c.ally and not table.in_party(c)]
+    with ui.button("Add one of yours").classes("dnd-btn-ghost").style("font-size: 12px; padding: 4px 10px;"):
+        with ui.menu():
+            for c in mine:
+                ui.menu_item(display_name(c), on_click=lambda c=c: table.add_to_party(c))
+            if not mine:
+                ui.menu_item("You have no other party characters")
+
+
+def _enemies_panel(*, grid_style: str) -> None:
+    with _panel("Enemies", grid_style=grid_style):
+        with ui.column().style(_LIST):
+            _roster_group([c for c in characters if not c.ally], "No enemies.")
 
 
 def _party_bonus_row() -> None:
@@ -263,23 +345,31 @@ def _party_bonus_row() -> None:
         )
 
 
-def _roster_group(label: str, chars: list) -> None:
-    ui.label(label.upper()).style("color: #555; font-size: 10px; font-weight: bold;")
+def _name_and_health(c) -> None:
+    name = display_name(c)
+    ui.label(name).style(
+        "color: white; font-size: 12px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden;"
+        "text-overflow: ellipsis; cursor: pointer;").on(
+        "click", lambda: open_sheet(c, "/dm_operator")).tooltip(f"Open {name}'s sheet")
+    ui.label("DEAD" if c.dead else f"{c.health}/{c.max_health} HP").style(
+        "color: #cc2222; font-size: 11px; flex-shrink: 0;")
+
+
+def _roster_group(chars: list, nobody: str, *, in_party: bool = False) -> None:
     if not chars:
-        ui.label("—").style("color: #444; font-size: 12px; font-style: italic;")
-        return
-    lang = options.get("language", "English")
+        ui.label(nobody).style("color: #555; font-size: 12px; font-style: italic;")
     for c in chars:
-        keys = list(c.names.keys())
-        name = c.names.get(lang, c.names[keys[0]] if keys else "—")
+        name = display_name(c)
         with ui.column().style("gap: 2px; width: 100%;"):
-            with ui.row().classes("items-center").style("gap: 8px; width: 100%;"):
-                ui.label(name).style("color: white; font-size: 12px; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;")
-                ui.label(f"{c.health}/{c.max_health} HP").style("color: #cc2222; font-size: 11px; flex-shrink: 0;")
+            with ui.row().classes("items-center").style("gap: 8px; width: 100%; flex-wrap: nowrap;"):
+                _name_and_health(c)
                 if c.current_demon_type is None:  # a demon's Actions are its type's
                     ui.button(icon="auto_fix_high", on_click=lambda c=c, name=name: _open_actions(c, name)).props(
                         "flat round dense size=sm").style("color: #aaa;").tooltip(
                         f"Give {name} Actions, or take them away (works even while their Actions are locked)")
+                if in_party:
+                    ui.button(icon="person_remove", on_click=lambda c=c: table.remove_from_party(c)).props(
+                        "flat round dense size=sm").style("color: #aaa;").tooltip(f"Take {name} out of the party")
             if c.controller == "player":
                 _tab_lock_row(c)
 

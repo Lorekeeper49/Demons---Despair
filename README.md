@@ -110,6 +110,12 @@ for the multiplayer chat/session features, and a phone app (Android/iOS) built w
   open the phone app with the table's address filled in. This is the foundation for the "play with friends
   (and strangers) online" side of the project.
 
+- **Your characters at a table** — on the Tables screen (computer or phone), players tick which of their
+  characters they're using, and can open each one's sheet from there. The DM Operator then lists them
+  under *At the table*. Nobody's in the party until the DM presses *Add to party*; battles and rolls use
+  that party. Tab locks, Action changes and what happens in a battle reach the player's own app and are
+  saved there, and the player makes their own rolls on it. (The DM still plays out the turns on their
+  screen: players can't take theirs from their own app yet.)
 - **Chat** — while you're at a table, everyone in it can write to everyone else, from any screen:
   press the chat button in the corner (on a phone, *Chat* at the top). The list shows the DM and all
   the players, each with a tick. Everyone is ticked to begin with; untick anyone, the DM included, and

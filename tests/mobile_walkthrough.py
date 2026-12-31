@@ -400,7 +400,7 @@ async def chat_steps() -> None:
     import websockets
 
     from core.network import NetworkClient, network
-    from server.manager import ConnectionManager
+    from server.manager import ROUTED_TYPES, ConnectionManager
 
     manager = ConnectionManager()
 
@@ -418,7 +418,7 @@ async def chat_steps() -> None:
                 msg = json.loads(raw)
                 if msg.get("type") == "chat":
                     await manager.chat(hello["name"], msg)
-                elif msg.get("type") in ("roll_request", "roll_cancel", "roll_ack", "roll_result") and msg.get("to"):
+                elif msg.get("type") in ROUTED_TYPES and msg.get("to"):
                     await manager.route(hello["name"], msg)
         finally:
             await manager.unregister(hello["name"])
@@ -460,6 +460,27 @@ async def chat_steps() -> None:
         assert options["table_url"] == url + "/ws", "the table's address wasn't kept"
         for name in ("[x] Everyone", "[x] Mara (DM)", "[x] Sam"):
             assert buttons(view, name, exact=True), f"no {name} chip"
+
+        # The character this player's using goes to the DM; the DM locks a tab, and hurts them.
+        from core.table_party import DMTable
+        table = DMTable(dm)
+        press(view, "[  ] WalkHuman")
+        await settle(0.6)
+        assert [g.character.names["English"] for g in table.guests] == ["WalkHuman"] and table.party == []
+        shot("table_characters")
+        copy = table.guests[0].character
+        press(view, "Sheet")  # (the first one's: WalkHuman)
+        await settle()
+        assert app.screens.current == "sheet" and screen("sheet").character is saved("WalkHuman")
+        object.__setattr__(copy, "locked_tabs", ["skills"])
+        object.__setattr__(copy, "health", 33)
+        table.touch()  # (this app's save doesn't tell the other computer's)
+        await settle(0.8)
+        assert saved("WalkHuman").locked_tabs == ["skills"] and saved("WalkHuman").health == 33
+        assert table.guests[0].token is None, "the DM never heard the change arrived"
+        assert any("[locked]" in b.text for b in buttons(screen("sheet"), "")), "the open sheet didn't show the lock"
+        app.back()
+        await settle()
 
         async def say(text: str) -> None:
             view.box.text = text

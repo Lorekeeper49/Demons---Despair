@@ -56,6 +56,7 @@ from core.store import characters, ensure_loaded
 # The DM Operator's Music panel, the same one: it follows whatever the music player is doing, so a
 # song started there keeps going here (the app is one page) and can be changed from either.
 from desktop.pages.dm_operator import _music_panel as music_panel
+from desktop.table import table
 
 # Shared with the mobile app (core/battle_setup.py).
 _TERRAIN_COLORS, _TERRAIN_LABELS = TERRAIN_COLORS, TERRAIN_LABELS
@@ -286,9 +287,24 @@ def _report_panel(battle: Battle, *, cpu_acting: bool) -> None:
 
 # ── Setup ─────────────────────────────────────────────────────────────────────────
 
+def _pool(test: bool) -> list:
+    """Who can be picked: the roster, or for the DM of a table, the party they've put together there and
+    their own enemies (in a test battle, everyone at the table and everyone in the roster)."""
+    if not table.active:
+        return list(characters)
+    if test:
+        there = table.everyone()
+        return there + [c for c in characters if not any(c is other for other in there)]
+    return table.party_members() + [c for c in characters if not c.ally]
+
+
 def _setup_screen(refresh_screen, test: bool = False) -> None:
     picks = {
-        "type": "TACTICS", "allies": set(), "enemies": set(), "rows": 6, "cols": 6,
+        "type": "TACTICS",
+        # At a table, the party the DM put together is who's fighting unless they say otherwise.
+        "allies": {c for c in table.party_members() if not c.dead} if table.active and not test else set(),
+        "enemies": set(), "rows": 6, "cols": 6,
+        "pool": lambda: _pool(test),
         "terrain": {}, "brush": SquareType.DIFFICULT,  # the painted tiles (the rest are Default)
         "fallen_leave": False,
         "tool": "terrain",   # what clicking the map does: "terrain", "zone" or "place"
@@ -368,10 +384,12 @@ def _setup_screen(refresh_screen, test: bool = False) -> None:
                     ui.label(title).style("color: #555; font-size: 10px; font-weight: bold;")
                     # A real battle's teams are fixed by each character's class; a test battle's aren't.
                     # The dead can't fight (not even in a test battle).
-                    on_side = [c for c in characters if not c.dead and (test or c.ally is side)]
+                    on_side = [c for c in _pool(test) if not c.dead and (test or c.ally is side)]
                     if not on_side:
                         ui.label(
                             "No saved characters." if test
+                            else "Nobody's in the party yet: add players' characters in the DM Operator."
+                            if side and table.active
                             else f"No saved {'party-side' if side else 'enemy'} characters."
                         ).style("color: #444; font-style: italic; font-size: 12px;")
                     for c in on_side:
@@ -406,8 +424,9 @@ async def _once(button: ui.button, starting) -> None:
 
 async def _start_battle(picks: dict, refresh_screen, test: bool = False) -> None:
     # In the roster's order, so who starts where doesn't depend on the order boxes were ticked.
-    allies = [c for c in characters if c in picks["allies"]]
-    enemies = [c for c in characters if c in picks["enemies"]]
+    pool = _pool(test)
+    allies = [c for c in pool if c in picks["allies"]]
+    enemies = [c for c in pool if c in picks["enemies"]]
     battle_type = BattleType.TACTICS if picks["type"] == "TACTICS" else BattleType.STRATEGY
     try:
         battle = new_battle(battle_type, allies, enemies, test=test, fallen_leave=picks["fallen_leave"],
@@ -504,10 +523,11 @@ def _map_painter(picks: dict, refresh_painter, refresh_form) -> None:
 
 
 def _placement_tools(picks: dict, refresh_painter) -> None:
+    pool = picks["pool"]()
     ui.label("Pick a character, then click the tile where it starts (its top-left tile, for a big body). "
              "Players place their own characters when the battle starts; anyone you don't place is "
              "placed automatically.").style("color: #888; font-size: 12px; max-width: 640px;")
-    mine = [(team, c) for team in ("enemies", "allies") for c in characters
+    mine = [(team, c) for team in ("enemies", "allies") for c in pool
             if c in picks[team] and _dm_places(team, c)]
     if not mine:
         ui.label("Tick some enemies (or DM-run party members) below first.").style(

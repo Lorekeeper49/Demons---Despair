@@ -7,6 +7,7 @@ from core.battle import Battle
 
 selected_character: DemonCharacter | None = None
 page_subroute: str = ""
+sheet_back: str = "/characters"  # where that sheet's back button leads (desktop/table.py's open_sheet)
 current_battle: Battle | None = None
 placement_facing: str = "right"  # the facing a player picks while placing their character (battle setup)
 current_battle_is_test: bool = False  # the battle in progress is a test battle (on copies — see battle_copy)

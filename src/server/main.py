@@ -24,12 +24,9 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import HTMLResponse
 
 from server.join_page import JOIN_PAGE
-from server.manager import ConnectionManager
+from server.manager import ROUTED_TYPES, ConnectionManager
 
 manager = ConnectionManager()
-
-# The DM calling for a player's roll, and the player's app answering (desktop/roll_calls.py).
-ROLL_TYPES = ("roll_request", "roll_cancel", "roll_ack", "roll_result")
 
 
 @asynccontextmanager
@@ -92,13 +89,11 @@ async def websocket_endpoint(ws: WebSocket) -> None:
             elif msg_type == "chat":
                 await manager.chat(name, msg)
 
-            elif msg_type in ROLL_TYPES and msg.get("to"):  # never a broadcast: each is one person's roll
+            elif msg_type in ROUTED_TYPES and msg.get("to"):  # never a broadcast
                 await manager.route(name, msg)
 
             # Future types — add routing here and handle in desktop/network.py:
             # elif msg_type == "show_image":
-            #     await manager.route(name, msg)
-            # elif msg_type in ("lock_tab", "unlock_tab"):
             #     await manager.route(name, msg)
 
     except WebSocketDisconnect:

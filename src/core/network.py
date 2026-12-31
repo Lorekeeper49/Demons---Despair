@@ -44,6 +44,7 @@ _ANSWER_TIMEOUT = 10  # seconds the server gets to accept a name
 _WAKE_TIME = 120      # seconds to keep trying one that might be waking up
 _WAKE_PAUSE = 3       # seconds between tries
 _WAKING = (200, 429, 500, 502, 503, 504)  # what its host may answer meanwhile, in place of the server
+_MAX_MESSAGE = 4 * 2 ** 20  # bytes in one message (a player's character sheets are the big ones)
 MAX_CHAT = 2000       # characters in one chat message (the server refuses more)
 _MAX_LOG = 500        # how many lines of chat are kept
 
@@ -65,7 +66,8 @@ async def _open(url: str):
     give_up = time.monotonic() + _WAKE_TIME
     while True:
         try:
-            return await websockets.connect(url, open_timeout=60 if waits else 10, **_tls(url))
+            return await websockets.connect(url, open_timeout=60 if waits else 10, max_size=_MAX_MESSAGE,
+                                            **_tls(url))
         except Exception as exc:
             status = getattr(getattr(exc, "response", None), "status_code", None)
             waking = isinstance(exc, TimeoutError) or status in _WAKING
@@ -79,6 +81,7 @@ class NetworkClient:
         self.name: str = ""
         self.url: str = ""                      # the address of the table we're at, or were last
         self.connected: bool = False
+        self.at_table: bool = False             # joined one and haven't left (True while the connection's lost)
         self.available_clients: list[str] = []  # everyone else currently on the server
         self.dm: str | None = None              # which of the names at the table is the DM's, if one is
         self.is_dm: bool = False                # whether that's us
@@ -134,7 +137,7 @@ class NetworkClient:
             await self._close()
             return str(first.get("content"))
 
-        self.connected, self.url = True, address
+        self.connected, self.at_table, self.url = True, True, address
         self._handle(first)
         self._listen_task = asyncio.create_task(self._listen())
         return None
@@ -142,6 +145,7 @@ class NetworkClient:
     async def disconnect(self) -> None:
         """Leave the table. (Losing the connection, or not getting back in, keeps who was ticked: a
         private conversation mustn't go to everyone because of a dropped connection.)"""
+        self.at_table = False
         await self._close()
         self.tick_everyone(True)
 

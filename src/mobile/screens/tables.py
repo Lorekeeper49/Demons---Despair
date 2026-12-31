@@ -8,6 +8,7 @@ from kivy.metrics import dp
 from kivy.uix.scrollview import ScrollView
 from kivy.uix.textinput import TextInput
 
+from core.battle_setup import display_name
 from core.i18n import options, save_options
 from core.network import network
 from mobile import theme
@@ -86,7 +87,7 @@ class TablesScreen(Page):
     # ── Who gets it ─────────────────────────────────────────────────────────────
 
     def _fit_people(self) -> None:
-        self.people_scroll.height = min(self.people.height, dp(210)) if network.connected else 0
+        self.people_scroll.height = min(self.people.height, dp(300)) if network.connected else 0
 
     def _build_people(self) -> None:
         self.people.clear_widgets()
@@ -112,6 +113,8 @@ class TablesScreen(Page):
             self.people.add_widget(hint(line))
             leave = Btn("Leave the table", lambda: self.app.spawn(network.disconnect()), primary=False)
             leave.height = dp(32)
+            if not network.is_dm:  # (below who gets the messages, which has to stay in sight)
+                self._your_characters(self.people)
             self.people.add_widget(leave)
         self._fit_people()
 
@@ -119,6 +122,33 @@ class TablesScreen(Page):
     def _chip(text: str, on: bool, press) -> Chip:
         chip = Chip(("[x] " if on else "[  ] ") + text, active=on, on_press=press)
         return chip
+
+    # ── Which characters this player is using ───────────────────────────────────
+
+    def _your_characters(self, box) -> None:
+        bringing = self.app.bringing
+        box.add_widget(heading("Your characters"))
+        box.add_widget(hint("Tick who you're using: the DM gets their sheets. Tap Sheet to open one."
+                            if bringing.candidates() else
+                            "No player characters on this phone yet: import one from Characters."))
+        for c in bringing.candidates():
+            on = bringing.is_brought(c)
+            row = Row(height=dp(40), spacing=dp(6))
+            health = "DEAD" if c.dead else f"{c.health:g}/{c.max_health:g} HP"
+            pick = Btn(f"{'[x]' if on else '[  ]'} {display_name(c)}  {health}",
+                       lambda c=c, on=on: self._bring(c, not on), primary=on)
+            pick.height = dp(40)
+            sheet = Btn("Sheet", lambda c=c: self.app.go("sheet", character=c), primary=False, width=dp(76))
+            sheet.height = dp(40)
+            row.add_widget(pick)
+            row.add_widget(sheet)
+            box.add_widget(row)
+
+    def _bring(self, character, on: bool) -> None:
+        try:
+            self.app.bringing.bring(character, on)
+        except ValueError as exc:
+            self.app.notify(str(exc), "warning")
 
     # ── Joining ─────────────────────────────────────────────────────────────────
 
@@ -141,6 +171,10 @@ class TablesScreen(Page):
             entry.add_widget(Btn("Connecting…" if self.connecting else "Connect", lambda: self.app.spawn(self.connect()))
                              .set_enabled(not self.connecting))
             body.add_widget(entry)
+            if not self.dm:
+                mine = card(spacing=theme.GAP)
+                self._your_characters(mine)
+                body.add_widget(mine)
         for msg in network.messages[-_SHOWN:]:
             body.add_widget(self._message(msg))
 

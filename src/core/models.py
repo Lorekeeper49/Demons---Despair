@@ -115,6 +115,17 @@ def set_roll_prompt(prompt: RollPrompt | None) -> None:
     _roll_prompt = prompt
 
 
+# Asked first for a player's roll: an async function (character, sides, bonus_parts, name, what, advantage) ->
+# the result, or None to roll it here. The desktop's sends it to the player at the table whose character it
+# is (desktop/roll_calls.py).
+_remote_roll: Callable[..., Awaitable[int | None]] | None = None
+
+
+def set_remote_roll(remote: Callable[..., Awaitable[int | None]] | None) -> None:
+    global _remote_roll
+    _remote_roll = remote
+
+
 async def _prompt_single_roll(sides: int, bonus: int, names: str, *, title_suffix: str = "",
                               describe: Callable[[int], str] | None = None) -> int:
     """One person's roll, through whichever roll prompt the front end set. See prompt_roll."""
@@ -195,6 +206,11 @@ async def prompt_roll(sides: int, bonus: int, *characters: DemonCharacter, advan
 
         name = character.names.get("English", next(iter(character.names.values()), "—"))
         parts = [(bonus_from or "bonus", base_bonus), ("party", bonus - base_bonus)]
+        if _remote_roll is not None and character.controller == "player":
+            value = await _remote_roll(character, sides, parts, name, bonus_from, advantage)
+            if value is not None:
+                results.append(value)
+                continue
         results.append(await roll_for_person(sides, parts, name, advantage=advantage, result_note=result_note))
     return results
 

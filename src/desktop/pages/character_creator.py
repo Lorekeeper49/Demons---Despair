@@ -446,4 +446,5 @@ def _create(form: dict) -> None:
     ui.notify(f"{name} created.", type="positive")
     state.selected_character = character
     state.page_subroute = ""
+    state.sheet_back = "/characters"
     ui.navigate.to("/character_detail")

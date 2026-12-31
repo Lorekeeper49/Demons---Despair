@@ -7,6 +7,9 @@ _SAVE_FILE = user_path("characters.pkl")
 
 characters: list = []
 
+# Told after every save, which is after every change to a character (core/table_party.py).
+save_watchers: list = []
+
 # Whether this run has read the save file yet (which one, in case it's pointed elsewhere), and what went
 # wrong if it couldn't. See ensure_loaded.
 _state: dict = {"loaded_from": None, "error": None}
@@ -23,6 +26,8 @@ def save_characters() -> None:
         _state["error"] = None
     with open(_SAVE_FILE, "wb") as f:
         pickle.dump(characters, f, protocol=pickle.HIGHEST_PROTOCOL)
+    for watcher in save_watchers:
+        watcher()
 
 
 def load_characters() -> str | None:

@@ -9,6 +9,7 @@ from core.models import DemonCharacter, _animate_word
 from core.store import characters, delete_character, ensure_loaded, save_characters
 from desktop.exporting import export_all, export_one
 from desktop.lifecycle import cancel_on_unmount
+from desktop.table import open_sheet
 
 
 def _char_name(character: DemonCharacter) -> str:
@@ -168,9 +169,7 @@ def _confirm_delete(character: DemonCharacter, on_deleted) -> None:
 
 def _make_card(character: DemonCharacter, on_deleted) -> None:
     def open_char():
-        state.selected_character = character
-        state.page_subroute = ""
-        ui.navigate.to("/character_detail")
+        open_sheet(character, "/characters")
 
     with ui.element("div").classes("dnd-card").style(
         "padding: 12px 14px; cursor: pointer; display: flex; flex-direction: column; position: relative;"

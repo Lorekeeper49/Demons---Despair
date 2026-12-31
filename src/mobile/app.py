@@ -21,6 +21,7 @@ from core.roll_answers import RollAnswers
 from core.roll_call import perform
 from core.store import load_characters
 from core.table_link import table_address
+from core.table_party import Bringing
 from mobile import links, theme
 from mobile.roll_popup import kivy_roll_prompt
 from mobile.widgets import Column, Text, paint
@@ -62,6 +63,8 @@ class DemonsApp(App):
         self.history: list[str] = []
         network.watchers.append(self.show_unread)
         # The rolls the DM calls for while this phone is at a table: rolled in the same popup as a battle's.
+        self.bringing = Bringing(network, self.notify)  # which of this phone's characters are at the table
+        self.bringing.watchers.append(self._characters_changed)
         self.roll_answers = RollAnswers(network, perform, self.notify)
 
         root = paint(FloatLayout(), theme.BACKGROUND)
@@ -89,6 +92,11 @@ class DemonsApp(App):
         elif network.url != address:
             self.notify("You're at another table. Leave it, then open the link again.", "negative")
         self.go("tables")
+
+    def _characters_changed(self) -> None:
+        """The DM changed one of the characters at the table (or someone was ticked): show it as it is now."""
+        if self.screens.current in ("sheet", "tables", "roster"):
+            self.screens.current_screen.refresh()
 
     # ── Navigation ──────────────────────────────────────────────────────────────
 

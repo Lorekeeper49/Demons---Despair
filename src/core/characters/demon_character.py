@@ -7,6 +7,7 @@ import copy
 import math
 from contextvars import ContextVar
 import re
+import uuid
 
 from core.actions import ACTION_POOL, Action, action_from_dict, check_action_details
 from core.attack_forms import (
@@ -253,6 +254,8 @@ class DemonCharacter:
 
         _set("names", dict(names))
         _set("file_id", file_id or _default_file_id(names))
+        # Tells it apart from every other character, whatever they're called; saved, but an export is a new one.
+        _set("uid", uuid.uuid4().hex)
         _set("species", canonical_species_name(species))
         _set("secondary_species", canonical_species_name(secondary_species) or None)
         _set("background", background)
@@ -405,6 +408,7 @@ class DemonCharacter:
         for key, default in _base_state_defaults().items():
             state.setdefault(key, default)
         state.setdefault("file_id", _default_file_id(state.get("names", {})))
+        state.setdefault("uid", uuid.uuid4().hex)
 
         state["species"] = canonical_species_name(state.get("species"))  # "humans" -> "Human"
         state["secondary_species"] = canonical_species_name(state.get("secondary_species")) or None
@@ -817,8 +821,8 @@ class DemonCharacter:
     def set_tab_locked(self, tab: str, locked: bool = True) -> None:
         """Lock or unlock one tab (a constants.CHARACTER_SHEET_TABS name) of this character's
         sheet. Locking is the DM's power over the players, never the player's own: only DM-side
-        code (the DM Operator screen, or a future network handler for the server's lock_tab /
-        unlock_tab messages) should call this. The sheet itself only reads `locked_tabs`."""
+        code (the DM Operator screen) should call this; at a table it reaches the player's own app
+        through core/table_party.py. The sheet itself only reads `locked_tabs`."""
         if tab not in CHARACTER_SHEET_TABS:
             raise ValueError(f"unknown sheet tab: {tab!r}")
         tabs = [t for t in self.locked_tabs if t != tab]

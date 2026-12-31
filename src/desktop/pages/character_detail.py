@@ -13,6 +13,7 @@ from desktop.cpu_level_picker import cpu_level_picker
 from desktop.actions_editor import actions_editor
 from desktop.forms_editor import forms_editor
 from desktop.exporting import export_one
+from desktop.table import bringing, table, watch
 from core.demons import DEMON_TYPES
 from core.describe import AFFINITY_COLORS, AFFINITY_EFFECTS, action_badges, affinity_note, affinity_rows, demon_type_summary
 from desktop.species_ui import (
@@ -44,8 +45,11 @@ def character_detail_view() -> None:
     # Tabs are locked and unlocked by the DM (DM Operator screen -> DemonCharacter.set_tab_locked),
     # never from here: this sheet only shows what's locked.
 
+    # A player's character on the DM's own screen: the locks are the DM's, so they don't stop them.
+    for_dm = table.guest_of(character) is not None
+
     def is_locked(tab: str) -> bool:
-        return tab in character.locked_tabs
+        return tab in character.locked_tabs and not for_dm
 
     def select_tab(tab: str) -> None:
         # Switching tabs stays on "/character_detail", and ui.sub_pages()
@@ -63,7 +67,7 @@ def character_detail_view() -> None:
     with ui.row().classes("w-full items-center").style(
         "padding: 8px 16px 8px 8px; gap: 4px;"
     ):
-        ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/characters")).props(
+        ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to(state.sheet_back)).props(
             "flat round"
         ).style("color: white;")
         ui.label(char_name).classes("cinzel").style(
@@ -100,8 +104,15 @@ def character_detail_view() -> None:
             return
         _render_content(state.page_subroute, character, content_ref.refresh)
 
-    with ui.scroll_area().style("flex: 1; padding: 16px 16px;"):
+    with ui.scroll_area().style("flex: 1; padding: 16px 16px;") as content:
         content_ref()
+
+    def redraw() -> None:
+        tab_bar_ref.refresh()
+        content_ref.refresh()
+
+    # At a table it can change from the other side: the DM's locks and battles, or the player's own edits.
+    watch(table if for_dm else bringing, content, redraw)
 
 
 def _make_tab(tab: str, active: str, is_locked_fn, select_tab_fn) -> None:

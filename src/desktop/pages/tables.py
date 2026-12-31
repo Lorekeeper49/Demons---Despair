@@ -5,10 +5,12 @@ import socket
 import segno
 from nicegui import ui
 
+from core.battle_setup import display_name
 from core.i18n import options, save_options, t
 from core.table_link import join_page
 from desktop.chat import chat_panel
 from desktop.network import network
+from desktop.table import bringing, open_sheet, watch
 from desktop.pages.dm_display import push_content, push_fields, display_client_count, open_display_window
 
 _RENDER_URL_PLACEHOLDER = "wss://your-app.onrender.com/ws"
@@ -22,6 +24,31 @@ def _this_computer() -> str | None:
             return probe.getsockname()[0]
     except OSError:
         return None
+
+
+def _your_characters() -> None:
+    """A tick for each of a player's characters: the ones they're using go to the DM. Each opens its sheet."""
+    ui.label("Tick who you're using at this table. The DM sees their sheets, and can lock tabs, change their "
+             "Actions and use them in battles; what happens to them is saved here.").style(
+        "color: #888; font-size: 12px; margin-bottom: 6px;")
+    if not bringing.candidates():
+        ui.label("You have no player characters yet: make or import one on the Characters screen.").style(
+            "color: #666; font-size: 12px; font-style: italic;")
+
+    def pick(event, character) -> None:
+        try:
+            bringing.bring(character, bool(event.value))
+        except ValueError as exc:
+            ui.notify(str(exc), type="warning")
+            event.sender.set_value(False)
+
+    for c in bringing.candidates():
+        with ui.row().classes("items-center").style("gap: 10px; width: 100%;"):
+            ui.checkbox(display_name(c), value=bringing.is_brought(c), on_change=lambda e, c=c: pick(e, c)).style(
+                "color: white;")
+            ui.label("DEAD" if c.dead else f"{c.health}/{c.max_health} HP").style("color: #cc2222; font-size: 12px;")
+            ui.button("Open sheet", on_click=lambda c=c: open_sheet(c, "/tables")).classes("dnd-btn-ghost").style(
+                "font-size: 11px; padding: 2px 10px;")
 
 
 async def tables_view() -> None:
@@ -77,6 +104,18 @@ async def tables_view() -> None:
                 connect_btn = ui.button("Connect", on_click=lambda: (
                     _do_connect(url_input.value, name_input.value, dm_box.value)
                 )).classes("dnd-btn").style("padding: 6px 18px;")
+
+        # ── Which characters a player is using ────────────────────────────────
+
+        mine_card = ui.element("div").classes("dnd-card").style("padding: 16px; width: 100%;")
+        with mine_card:
+            ui.label("Your characters").style(
+                "color: #888; font-size: 11px; font-weight: bold; letter-spacing: 0.1em; margin-bottom: 6px;"
+            )
+            mine = ui.refreshable(_your_characters)
+            mine()
+        watch(bringing, mine_card, mine.refresh)
+        dm_box.on_value_change(lambda e: network.at_table or mine_card.set_visibility(not e.value))
 
         # ── The QR code to join with, once we're at a table ───────────────────
 
@@ -162,6 +201,7 @@ async def tables_view() -> None:
             status_dot.style("color: #555; font-size: 12px; font-style: italic;")
         connect_btn.text = "Disconnect" if yes else "Connect"
         qr_card.set_visibility(yes)
+        mine_card.set_visibility(not network.is_dm)
         if yes:
             link = join_page(network.url, this_computer=_this_computer())
             qr_link.text = link

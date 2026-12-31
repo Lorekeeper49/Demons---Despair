@@ -38,6 +38,7 @@ class Entry:
     note: str = ""
     sent_at: float = 0.0
     character: object = None
+    settled: asyncio.Event = field(default_factory=asyncio.Event)  # set once it's not pending any more
 
     @property
     def pending(self) -> bool:
@@ -58,6 +59,7 @@ class Call:
 
 
 calls: list[Call] = []        # newest first
+_battle_rolls: list[Entry] = []  # sent to a player by a battle, not by the roll panel (roll_by_player)
 on_change = None              # the panel on show redraws itself through this
 _clients: list = []           # every page of the app that's been opened, oldest first
 # The prompts this screen's own calls are showing (or have queued), by entry id. Another app's requests
@@ -84,7 +86,7 @@ def _changed() -> None:
             _log.exception("couldn't redraw the roll panel")
 
 
-def _notify(text: str, kind: str = "info") -> None:
+def notify(text: str, kind: str = "info") -> None:
     client = live_client()
     if client is not None:
         with client.content:
@@ -188,11 +190,13 @@ async def _watch_for_ack(entry: Entry) -> None:
 
 def _finish(entry: Entry, value: int) -> None:
     entry.status, entry.value, entry.note = DONE, value, ""
+    entry.settled.set()
     _changed()
 
 
 def _stop(entry: Entry, note: str) -> None:
     entry.status, entry.note = STOPPED, note
+    entry.settled.set()
     _changed()
 
 
@@ -201,6 +205,7 @@ async def cancel(entry: Entry) -> None:
     if not entry.pending:
         return
     entry.status, entry.note = STOPPED, "called off"
+    entry.settled.set()
     task = _tasks.pop(entry.id, None)
     if task is not None:
         task.cancel()
@@ -216,10 +221,46 @@ async def roll_here(entry: Entry) -> None:
     await _ask(entry)
 
 
+async def roll_by_player(player: str, request: RollRequest) -> int | None:
+    """Have `player` make a battle's roll in their own app, with a note here that it's being waited for.
+    None if it has to be rolled here after all: the DM chose to, or the player's gone or can't answer."""
+    entry = Entry(request, player, sent_at=time.monotonic())
+    _battle_rolls.append(entry)
+    with ui.dialog().props("persistent") as dialog, ui.card().style(
+        "background: #111111; border: 1px solid #333; padding: 20px; align-items: center; max-width: 360px;"
+    ):
+        ui.label(f"Waiting for {player} to roll").classes("cinzel").style("color: #cc2222; font-size: 18px;")
+        ui.label(f"{request.name}: {request.what}").style("color: #ccc; font-size: 13px;")
+        late = ui.label(f"{player}'s app hasn't answered yet. You can roll it here instead.").style(
+            "color: #d4a017; font-size: 12px; text-align: center;")
+        late.set_visibility(False)
+        ui.button("Roll it here instead", on_click=lambda: cancel(entry)).classes("dnd-btn-ghost").style(
+            "font-size: 12px; padding: 4px 12px;")
+    dialog.open()
+    try:
+        error = await network.send({"type": "roll_request", "to": [player], "id": entry.id,
+                                    "request": request.to_message()})
+        if error:
+            return None
+        try:
+            await asyncio.wait_for(entry.settled.wait(), ACK_SECONDS)
+        except TimeoutError:
+            if entry.status == WAITING and not late.is_deleted:
+                late.set_visibility(True)
+            await entry.settled.wait()
+        return entry.value
+    finally:
+        _battle_rolls.remove(entry)
+        if entry.pending:  # (whatever was waiting for it was stopped)
+            await cancel(entry)
+        dialog.close()
+        dialog.delete()
+
+
 def _sent_entry(msg: dict) -> Entry | None:
     """The pending roll a player's message is about. Only the player it was sent to may answer it."""
-    for call in calls:
-        for entry in call.entries:
+    for entries in (_battle_rolls, *(call.entries for call in calls)):
+        for entry in entries:
             if entry.id == msg.get("id") and entry.via is not None and entry.via == msg.get("from") and entry.pending:
                 return entry
     return None
@@ -243,6 +284,9 @@ def _on_result(msg: dict) -> None:
 
 
 def _on_connections() -> None:
+    for entry in list(_battle_rolls):
+        if entry.pending and entry.via not in network.available_clients:
+            _stop(entry, f"{entry.via} disconnected")
     gone = False
     for call in calls:
         for entry in call.entries:
@@ -252,13 +296,13 @@ def _on_connections() -> None:
                 gone = True
     _changed()
     if gone:
-        _notify("A roll you called for won't be answered: see the roll panel.", "warning")
+        notify("A roll you called for won't be answered: see the roll panel.", "warning")
 
 
 # ── The player's side ─────────────────────────────────────────────────────────────
 # A DM's request for a roll from this app (core/roll_answers.py, which the phone shares), rolled on
 # whichever page is open.
-answers = RollAnswers(network, _prompt_here, _notify)
+answers = RollAnswers(network, _prompt_here, notify)
 
 network.handlers.update(roll_ack=_on_ack, roll_result=_on_result)
 network.watchers.append(_on_connections)

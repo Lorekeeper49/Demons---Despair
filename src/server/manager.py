@@ -12,11 +12,11 @@ Current message types (server → client):
   roll_ack     {"type": "roll_ack",     "to": [dm], "id": str}                         that player's app has it
   roll_result  {"type": "roll_result",  "to": [dm], "id": str, "value": int}
   roll_cancel  {"type": "roll_cancel",  "to": [player], "id": str}
+  sheets       {"type": "sheets",       "to": [dm], "characters": [...]}               the characters a player is using
+  sheet_change {"type": "sheet_change", "to": [player], "uid": str, "token": str, "changes": {...}}
 
 Future message types (add routing in websocket_endpoint, handle in desktop/network.py):
   show_image  {"type": "show_image", "to": [...], "url": str, "title": str}
-  lock_tab    {"type": "lock_tab",   "to": [...], "character_id": str, "tab": str}
-  unlock_tab  {"type": "unlock_tab", "to": [...], "character_id": str, "tab": str}
   play_sound  {"type": "play_sound", "to": [...], "src": str}
 """
 from __future__ import annotations
@@ -29,6 +29,9 @@ if TYPE_CHECKING:  # (only named in annotations)
     from fastapi import WebSocket
 
 MAX_NAME = 40
+# Passed on as they are, to the people they name and never to everyone: the DM calling for a player's roll and
+# their app answering (desktop/roll_calls.py), and the characters players bring (core/table_party.py).
+ROUTED_TYPES = ("roll_request", "roll_cancel", "roll_ack", "roll_result", "sheets", "sheet_change")
 MAX_CHAT = 2000  # as core/network.py's
 
 class ConnectionManager:

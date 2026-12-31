@@ -8,6 +8,7 @@ from core.roll_call import CHECKS, DICE, PLAIN, passes
 from core.store import characters
 from desktop import roll_calls
 from desktop.network import network
+from desktop.table import table, watch
 
 _HERE = ""  # the "where" pick for this screen (a player's connection name otherwise)
 _ADVANTAGE = {0: "Normal", 1: "Advantage", -1: "Disadv."}
@@ -35,11 +36,22 @@ def guess_player(character, players: list[str]) -> str:
     return found[0] if len(found) == 1 else _HERE
 
 
+def _people() -> list:
+    """Who can be called on: at the DM's table, everyone there (and the DM's enemies), otherwise the roster."""
+    return table.everyone() if table.active else list(characters)
+
+
+def _in_party(character) -> bool:
+    return not character.dead and (table.in_party(character) if table.active else character.ally)
+
+
 def _where(character) -> str:
     players = network.available_clients
     chosen = _setup["where"].get(character)
     if chosen is not None and (chosen == _HERE or chosen in players):
         return chosen
+    if table.guest_of(character) is not None:
+        return table.player_of(character) or _HERE
     return guess_player(character, players) if character.controller == "player" else _HERE
 
 
@@ -48,11 +60,11 @@ def _whole(value, default=0):
 
 
 def roll_panel() -> None:
-    _setup["picked"] = {c for c in _setup["picked"] if c in characters}  # (deleted since)
+    _setup["picked"] = {c for c in _setup["picked"] if c in _people()}  # (deleted since)
 
     async def call() -> None:
         targets = [(c, _name(c), _setup["advantage"].get(c, 0), _where(c) or None)
-                   for c in characters if c in _setup["picked"]]
+                   for c in _people() if c in _setup["picked"]]
         try:
             await roll_calls.call_roll(targets, _setup["check"], dc=_setup["dc"], extra=_setup["extra"],
                                        sides=_setup["sides"])
@@ -60,7 +72,7 @@ def roll_panel() -> None:
             ui.notify(str(exc), type="warning")
 
     def pick(who) -> None:
-        _setup["picked"] = {c for c in characters if who(c)}
+        _setup["picked"] = {c for c in _people() if who(c)}
         people.refresh()
 
     with ui.row().classes("items-center").style("gap: 6px; width: 100%; flex-wrap: nowrap; flex-shrink: 0;"):
@@ -92,13 +104,13 @@ def roll_panel() -> None:
         @ui.refreshable
         def people() -> None:
             with ui.row().classes("items-center").style("gap: 4px; margin-bottom: 2px;"):
-                for label, who in (("Players", lambda c: c.controller == "player" and c.ally and not c.dead),
-                                   ("Party", lambda c: c.ally and not c.dead), ("Nobody", lambda c: False)):
+                for label, who in (("Players", lambda c: c.controller == "player" and _in_party(c)),
+                                   ("Party", _in_party), ("Nobody", lambda c: False)):
                     ui.button(label, on_click=lambda who=who: pick(who)).classes("dnd-btn-ghost").props("dense").style(
                         "font-size: 10px; padding: 0 6px;")
-            for character in sorted(characters, key=lambda c: (c.controller != "player", not c.ally)):
+            for character in sorted(_people(), key=lambda c: (c.controller != "player", not c.ally)):
                 _person_row(character)
-            if not characters:
+            if not _people():
                 ui.label("No characters yet.").style("color: #555; font-size: 12px; font-style: italic;")
             elif not network.connected:
                 ui.label("Everyone rolls on this screen. To send rolls to players' own computers, connect in Tables.").style(
@@ -109,18 +121,22 @@ def roll_panel() -> None:
 
     # Redrawn as answers come in and players come and go. The player list only when it changes, so it
     # doesn't close a menu the DM has open.
-    shown = {"players": (network.connected, list(network.available_clients))}
+    def who() -> tuple:
+        return network.connected, list(network.available_clients), [(id(c), _in_party(c)) for c in _people()]
+
+    shown = {"players": who()}
 
     def redraw() -> None:
         if die.is_deleted:
             return
         results.refresh()
-        players = (network.connected, list(network.available_clients))
+        players = who()
         if players != shown["players"]:
             shown["players"] = players
             people.refresh()
 
     roll_calls.on_change = redraw
+    watch(table, die, redraw)
 
 
 def _person_row(character) -> None:
