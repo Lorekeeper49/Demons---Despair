@@ -31,11 +31,14 @@ echo %CHOICE% | findstr "4" > nul && set BUILD_WEB=1
 echo.
 
 rem --- Desktop (PyInstaller) ---
+rem PyInstaller deletes the folder it builds into, so it builds into build\desktop. Only the program itself
+rem (the .exe and _internal) is then copied into dist: the saves folder there is never touched.
 
 if "%BUILD_DESKTOP%"=="1" (
     echo [DESKTOP] Building with PyInstaller...
     py -m PyInstaller ^
         --noconfirm ^
+        --distpath "build\desktop" ^
         --name "Demons and Despair" ^
         --windowed ^
         --add-data "src\assets;assets" ^
@@ -51,15 +54,7 @@ if "%BUILD_DESKTOP%"=="1" (
     if errorlevel 1 (
         echo [DESKTOP] FAILED.
     ) else (
-        rem The game data ^(actions, demons, forms, shapeshifts, species, translations.json^) has to have come
-        rem along: the built app loads it and exits 1 if anything is missing ^(core/selfcheck.py^).
-        start "" /wait "dist\Demons and Despair\Demons and Despair.exe" --self-check
-        if errorlevel 1 (
-            echo [DESKTOP] FAILED -- the build is missing its game data ^(JSON^). To see what, run:
-            echo           "dist\Demons and Despair\Demons and Despair.exe" --self-check
-        ) else (
-            echo [DESKTOP] Done -- dist\Demons and Despair\  ^(game data checked^)
-        )
+        call :install_desktop
     )
     echo.
 )
@@ -116,3 +111,30 @@ if "%BUILD_WEB%"=="1" (
 
 echo Done.
 pause
+exit /b
+
+:install_desktop
+set "BUILT=build\desktop\Demons and Despair"
+set "APP=dist\Demons and Despair"
+if not exist "%APP%" mkdir "%APP%"
+rem The .exe goes first: if the app is open this fails, before anything has been changed.
+copy /y "%BUILT%\Demons and Despair.exe" "%APP%\" > nul
+if errorlevel 1 (
+    echo [DESKTOP] FAILED -- couldn't replace the app in %APP%\. Close it if it's open, then build again.
+    exit /b 1
+)
+robocopy "%BUILT%\_internal" "%APP%\_internal" /MIR /R:2 /W:1 /NFL /NDL /NJH /NJS /NP > nul
+if errorlevel 8 (
+    echo [DESKTOP] FAILED -- couldn't copy all of the app into %APP%\. Close it if it's open, then build again.
+    exit /b 1
+)
+rem The game data (actions, demons, forms, shapeshifts, species, translations.json) has to have come
+rem along: the built app loads it and exits 1 if anything is missing (core/selfcheck.py).
+start "" /wait "%APP%\Demons and Despair.exe" --self-check
+if errorlevel 1 (
+    echo [DESKTOP] FAILED -- the build is missing its game data (JSON^). To see what, run:
+    echo           "%APP%\Demons and Despair.exe" --self-check
+    exit /b 1
+)
+echo [DESKTOP] Done -- %APP%\  (game data checked, saves kept)
+exit /b 0

@@ -132,6 +132,12 @@ class DesktopBuildTest(unittest.TestCase):
             self.assertIn(f'--add-data "{name};."', workflow)
             self.assertIn(f'--add-data "{name}:."', workflow)
 
+    def test_a_rebuild_never_touches_the_built_apps_saves(self):
+        """PyInstaller deletes its output folder, so it mustn't be the one the app is used from."""
+        bat = BAT.read_text(encoding="utf-8")
+        self.assertIn('--distpath "build\\desktop"', bat)
+        self.assertNotRegex(bat, r'(?i)/MIR\b(?<!_internal" /MIR)|\brmdir\b|\brd\b')
+
     def test_the_builds_run_the_self_check(self):
         self.assertIn("--self-check", BAT.read_text(encoding="utf-8"))
         self.assertIn("--self-check", WORKFLOW.read_text(encoding="utf-8"))
