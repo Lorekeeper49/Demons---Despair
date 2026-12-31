@@ -3,11 +3,10 @@ Persisted list of previously-imported songs (their JSON file paths), so they
 reappear in a picker without re-browsing. Songs are referenced in place --
 nothing is copied into the project. See core.music_song for the song format.
 """
-import json
 from pathlib import Path
-from core.paths import user_path
+from core.saves import read_pickle, save_file, write_pickle
 
-_LIBRARY_FILE = user_path("music_library.json")
+_LIBRARY_FILE = save_file("music_library.pkl")
 
 _library: list[dict] = []  # [{"title": str, "json_path": str}, ...]
 
@@ -15,15 +14,13 @@ _library: list[dict] = []  # [{"title": str, "json_path": str}, ...]
 def _load() -> None:
     global _library
     try:
-        with open(_LIBRARY_FILE, "r", encoding="utf-8") as f:
-            _library = json.load(f)
-    except (FileNotFoundError, json.JSONDecodeError):
+        _library = list(read_pickle(_LIBRARY_FILE))
+    except Exception:  # no file yet, or a broken one (which pickle can fail on in any way)
         _library = []
 
 
 def _save() -> None:
-    with open(_LIBRARY_FILE, "w", encoding="utf-8") as f:
-        json.dump(_library, f, indent=2)
+    write_pickle(_LIBRARY_FILE, _library)
 
 
 def list_songs() -> list[dict]:

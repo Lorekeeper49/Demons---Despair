@@ -7,8 +7,8 @@ DATA_DIR — the read-only game data shipped with the app: actions/, demons/, fo
            buildozer.spec leaves out), which is the same as running from source.
 ASSETS_DIR — src/assets (fonts, images, audio, video): from source and in a phone build that's where it
            is; a desktop build has it in the bundle as assets/ (the first --add-data line).
-USER_DIR — where the app writes: characters.pkl, options.json, music_library.json. From source it's
-           the project root (as it always has been); in a desktop build it's the folder the
+USER_DIR — where the app writes: the save files in SAVES_DIR (its saves/ folder, see core/saves.py), and
+           screenshots/ and audio_cache/. From source it's the project root (as it always has been); in a desktop build it's the folder the
            executable is in; the mobile app points it at the phone's private app storage by setting
            DND_USER_DIR before anything in core is imported (see src/mobile/main.py).
 
@@ -57,6 +57,7 @@ def _assets_dir() -> Path:
 DATA_DIR = _data_dir()
 ASSETS_DIR = _assets_dir()
 USER_DIR = _user_dir()
+SAVES_DIR = USER_DIR / "saves"
 
 
 def data_path(*parts: str) -> Path:

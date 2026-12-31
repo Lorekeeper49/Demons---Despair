@@ -212,7 +212,7 @@ py -3.11 -m pip install kivy websockets
 py -3.11 src/mobile/main.py
 ```
 
-On a computer it uses the same `characters.pkl` as the desktop app. Builds:
+On a computer it uses the same `saves` folder as the desktop app. Builds:
 
 - **Android** — `buildozer.spec` at the project root. Pushing a `vX.Y.Z` tag builds the APK on
   GitHub; locally, Buildozer needs Linux (on Windows, WSL: option 2 of `build distributions.bat`).

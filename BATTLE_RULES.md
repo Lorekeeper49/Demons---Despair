@@ -357,7 +357,7 @@ results. `-1` (disadvantage) does the same but keeps the lower result.
 ### The party's d20 bonus
 
 The DM sets one **party d20 bonus** (DM Operator → Party & Enemies; `core/party.py`, saved in
-`party.json` in the user folder, permanent until changed, 0 to start, negative allowed). Every d20
+`saves/party.json` in the user folder, permanent until changed, 0 to start, negative allowed). Every d20
 rolled by a party member (anyone with `.ally`: player characters, DM allies, CPU allies) is
 **d20 + the roll's own bonus + the party bonus**: attacks, Action hits, counters, initiative and its
 tie-breaks, a Puppeteer's control roll, everything, because `prompt_roll` adds it itself for any

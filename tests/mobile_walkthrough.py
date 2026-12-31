@@ -643,5 +643,5 @@ asyncio.run(app.async_run(async_lib="asyncio"))
 if failures:
     print("WALKTHROUGH FAILED", *failures, sep="\n")
     sys.exit(1)
-assert (USER / "characters.pkl").exists(), "nothing was saved to the save folder"
+assert (USER / "saves" / "characters.pkl").exists(), "nothing was saved to the save folder"
 print("WALKTHROUGH OK")

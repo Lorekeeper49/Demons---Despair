@@ -52,7 +52,7 @@ def display_name(character) -> str:
 
 
 def enemy_speed() -> str:
-    """The enemy speed picked in the options (the default if options.json holds anything else)."""
+    """The enemy speed picked in the options (the default if options.pkl holds anything else)."""
     speed = options.get("enemy_speed")
     return speed if isinstance(speed, str) and speed in ENEMY_SPEEDS else DEFAULT_ENEMY_SPEED
 

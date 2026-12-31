@@ -4,7 +4,7 @@ calls; on a PC, `py -3.11 src/mobile/main.py` opens it in a phone-sized window t
 Where things are kept (core/paths.py): the game data (actions/, forms/, shapeshifts/, species/,
 translations.json) is read from next to the code, which is how the app package ships it; the saved
 characters and options go in the app's own private storage on a phone (DND_USER_DIR), and in the
-project folder on a PC — the same characters.pkl the desktop app uses."""
+project folder on a PC — the same saves folder the desktop app uses."""
 from __future__ import annotations
 
 import asyncio

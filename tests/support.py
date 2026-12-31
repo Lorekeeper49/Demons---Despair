@@ -5,6 +5,7 @@ BEFORE anything can save, so running these can never touch the real characters.p
 Run everything from the project root with:   python -m unittest discover -s tests -t .
 """
 import asyncio
+import os
 import random
 import sys
 import tempfile
@@ -14,9 +15,11 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 
+_scratch = tempfile.TemporaryDirectory()
+os.environ["DND_USER_DIR"] = _scratch.name  # before core is imported: no test sees the real saves/options
+
 import core.store as store
 
-_scratch = tempfile.TemporaryDirectory()
 store._SAVE_FILE = Path(_scratch.name) / "test_save.pkl"
 import core.party as party  # the DM's party d20 bonus: never the real party.json either
 

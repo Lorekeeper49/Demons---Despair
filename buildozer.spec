@@ -20,9 +20,10 @@ source.include_exts = py,json,md,png,ttf,txt
 # The desktop app, the server, tests, build output and release archives; the desktop's audio and video
 # (the phone app has no sound yet). Folders starting with "." (.git, .github, .buildozer...) are always
 # skipped by Buildozer.
-source.exclude_dirs = tests, build, dist, bin, releases, venv, src/desktop, src/server, src/assets/audio, src/assets/video
-# Saves and settings stay on the machine that made them: the phone keeps its own (core/paths.py's USER_DIR).
-source.exclude_patterns = characters.pkl, options.json, music_library.json, readme.md, claude.md, battle_rules.md, readable_rules.md, requirements*.txt
+source.exclude_dirs = tests, build, dist, bin, releases, saves, venv, src/desktop, src/server, src/assets/audio, src/assets/video
+# Saves and settings stay on the machine that made them: the phone keeps its own (core/paths.py's SAVES_DIR):
+# saves/ is left out above.
+source.exclude_patterns = readme.md, claude.md, battle_rules.md, readable_rules.md, requirements*.txt
 
 # websockets and certifi (the certificates for wss://): joining a table, core/network.py.
 requirements = python3,kivy,websockets,certifi

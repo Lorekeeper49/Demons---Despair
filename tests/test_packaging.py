@@ -107,10 +107,10 @@ class AndroidPackageTest(unittest.TestCase):
             self.assertTrue((ROOT / app[key].replace("./", "", 1)).is_file(), key)
 
     def test_saves_and_desktop_only_things_are_left_out(self):
-        for name in ("characters.pkl", "options.json", "music_library.json", "README.md", "CLAUDE.md"):
+        for name in ("README.md", "CLAUDE.md"):
             self.assertNotIn(name, self.files)
         for prefix in ("src/desktop/", "src/server/", "tests/", "releases/", "src/assets/audio/",
-                       "src/assets/video/", "build/"):
+                       "src/assets/video/", "build/", "saves/"):
             self.assertFalse([f for f in self.files if f.startswith(prefix)], prefix)
 
     def test_the_package_asks_for_what_the_phone_app_needs(self):

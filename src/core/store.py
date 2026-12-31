@@ -1,9 +1,8 @@
-import pickle
 import shutil
 import time
-from core.paths import user_path
+from core.saves import read_pickle, save_file, write_pickle
 
-_SAVE_FILE = user_path("characters.pkl")
+_SAVE_FILE = save_file("characters.pkl")
 
 characters: list = []
 
@@ -24,8 +23,7 @@ def save_characters() -> None:
         except FileNotFoundError:
             pass
         _state["error"] = None
-    with open(_SAVE_FILE, "wb") as f:
-        pickle.dump(characters, f, protocol=pickle.HIGHEST_PROTOCOL)
+    write_pickle(_SAVE_FILE, characters)
     for watcher in save_watchers:
         watcher()
 
@@ -38,8 +36,7 @@ def load_characters() -> str | None:
     ensure_loaded instead."""
     _state["loaded_from"], _state["error"] = _SAVE_FILE, None
     try:
-        with open(_SAVE_FILE, "rb") as f:
-            loaded = pickle.load(f)
+        loaded = read_pickle(_SAVE_FILE)
         characters.clear()
         characters.extend(loaded)
         return None

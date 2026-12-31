@@ -169,7 +169,7 @@ bin/
 
 .claude
 .vscode
-options.json
+# Save files stay on the machine that made them, except the shared roster
+saves/*
+!saves/characters.pkl
 audio_cache/
-music_library.json
-party.json
