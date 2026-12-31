@@ -17,6 +17,8 @@ Current message types (server → client):
   audio_state  {"type": "audio_state",  "to": [dm], "state": str}                     whether a player hears it
                (core/table_audio.py; the files themselves are server/files.py's)
   upload_key   {"type": "upload_key", "key": str}   to the DM on joining: what their uploads must carry
+  battle, battle_here, battle_ask, battle_do, battle_done, battle_end   the DM's battle on players' apps
+               (core/table_battle.py has what's in them)
   sheet_change {"type": "sheet_change", "to": [player], "uid": str, "token": str, "changes": {...}}
 
 Future message types (add routing in websocket_endpoint, handle in desktop/network.py):
@@ -36,9 +38,11 @@ if TYPE_CHECKING:  # (only named in annotations)
 
 MAX_NAME = 40
 # Passed on as they are, to the people they name and never to everyone: the DM calling for a player's roll and
-# their app answering (desktop/roll_calls.py), and the characters players bring (core/table_party.py).
+# their app answering (desktop/roll_calls.py), the characters players bring (core/table_party.py), what the DM
+# plays (core/table_audio.py) and the DM's battle (core/table_battle.py).
 ROUTED_TYPES = ("roll_request", "roll_cancel", "roll_ack", "roll_result", "sheets", "sheet_change",
-                "audio", "audio_state")
+                "audio", "audio_state",
+                "battle", "battle_here", "battle_ask", "battle_do", "battle_done", "battle_end")
 MAX_CHAT = 2000  # as core/network.py's
 
 class ConnectionManager:

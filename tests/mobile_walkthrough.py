@@ -526,6 +526,7 @@ async def chat_steps() -> None:
         await settle()
         assert app.screens.current == "tables" and network.unread == 0 and view.chat_button.disabled
         await roll_call_steps(dm)
+        await table_battle_steps(table)
 
         press(view, "Leave the table")
         await settle()
@@ -535,6 +536,82 @@ async def chat_steps() -> None:
         await dm.disconnect()
         await sam.disconnect()
     print("Chat OK")
+
+
+async def table_battle_steps(table) -> None:
+    """The DM starts a battle on another computer: the phone goes to it, places its character, and plays."""
+    import contextlib
+
+    from core.battle import BattleType
+    from core.battle_setup import new_battle, painted_grid
+    from core.characters import unregistered
+    from core.models import DemonEnemy
+    from core.table_battle import DMBattle
+
+    copy = table.guests[0].character
+    table.add_to_party(copy)
+    object.__setattr__(copy, "health", copy.max_health)
+    with unregistered():
+        orc = DemonEnemy(names={"English": "Table Orc"}, species="Human", health=200, strength=1, defense=0, speed=1,
+                         technique=0, support=0, veins_shown=False)
+    shared = DMBattle(table, stage=contextlib.nullcontext, redraw=lambda: None, report=lambda battle: None)
+    before = app.screens.current
+    battle = new_battle(BattleType.TACTICS, [copy], [orc], grid=painted_grid(5, 5, {}), placements={("enemies", orc): ((2, 2), "left")},
+                        ally_zone={(r, c) for r in range(5) for c in range(2)})
+    shared.show(battle)
+    await settle(1.0)
+    view = screen("table_battle")
+    assert app.screens.current == "table_battle", "the DM's battle didn't open on the phone"
+    shot("table_battle_placing")
+    await tap_board(view, (4, 4))
+    await settle(0.5)
+    assert battle.unplaced == [copy], "placed outside the start zone"
+    await tap_board(view, (2, 0))
+    await settle(0.5)
+    assert battle.position_of(copy) == (2, 0), (battle.position_of(copy), view.busy, view.battle.combatants)
+    assert buttons(view, "Move WalkHuman"), [b.text for b in buttons(view, "")]
+
+    starting = asyncio.ensure_future(battle.start())  # (the DM's dice too come up here, in the one process)
+    await answer_rolls()
+    await starting
+    while battle.current.character is not copy:
+        battle.next_turn()
+    await settle(1.0)
+    mine = view.battle.current.character
+    assert view.battle.my_turn and buttons(view, "End Turn") and not buttons(view, "End Battle")
+    app.back()
+    await settle()
+    assert app.screens.current == before
+    press(screen(before), "Battle", exact=True)
+    await settle()
+    assert app.screens.current == "table_battle"
+    await tap_board(view, (2, 1))
+    await settle(0.5)
+    assert battle.position_of(copy) == (2, 1) == view.battle.position_of(mine), battle.position_of(copy)
+    await tap_board(view, (2, 2))
+    await settle()
+    hands = next(f for f in mine.attack_forms if f.name == "Bare Hands")
+    view.pick["form"] = hands
+    view.refresh()
+    await settle()
+    shot("table_battle_turn")
+    await shot_whole("table_battle_turn_whole")
+    left = copy.attacks_remaining
+    press(view, "Attack", exact=True, last=True)
+    await settle(0.5)
+    await answer_rolls()  # (a hit's or the counter's, rolled in this process)
+    await settle(0.8)
+    assert copy.attacks_remaining < left or battle.current.character is orc, "the attack never reached the DM"
+    if battle.current.character is copy:
+        press(view, "End Turn")
+        await settle(0.8)
+    assert battle.current.character is orc and not buttons(view, "End Turn")
+    assert view.battle.waiting_for == "The DM is playing Table Orc."
+    shot("table_battle_watching")
+    shared.end()
+    await settle(0.8)
+    assert app.joined.battle is None and app.screens.current == before, app.screens.current
+    print("Table battle OK")
 
 
 async def roll_call_steps(dm) -> None:

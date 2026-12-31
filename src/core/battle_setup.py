@@ -5,6 +5,7 @@ person whose turn it is is setting up (the turn pick: Attack/Action, targets, ai
 affinities as far as the party knows them, and the pop-ups over whoever just got hit."""
 from __future__ import annotations
 
+import inspect
 from collections import Counter
 
 from core.battle import Battle, BattleType, HitResult, MultiHitOutcome
@@ -66,6 +67,19 @@ def step_report(battle: Battle, mark: int) -> list[str]:
     """What's been logged since the log was `mark` long, without the lines that only say whose turn it
     is: what the CPU just did, for the screen to show while it waits."""
     return [line for line in battle.log[mark:] if not line.startswith("-- Round ")]
+
+
+async def settled(outcome):
+    """What came of doing something in a battle: a player's copy of the DM's (core/table_battle.py) has to
+    ask the DM's app, so there it's awaited."""
+    return await outcome if inspect.isawaitable(outcome) else outcome
+
+
+def health_text(battle: Battle, character) -> str:
+    """ "45/60 HP", or for a player, that they can't tell (an enemy whose health bar the DM hides)."""
+    if battle.players_view and battle.health_hidden(character):
+        return "HP hidden"
+    return f"{max(0, character.health):.0f}/{character.max_health} HP"
 
 
 def painted_grid(rows: int, cols: int, terrain: dict) -> Grid:

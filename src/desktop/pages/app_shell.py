@@ -16,7 +16,7 @@ a real, independent @ui.page.
 from nicegui import context, ui
 
 from core.store import ensure_loaded
-from desktop import chat, roll_calls
+from desktop import chat, roll_calls, table_battle
 from desktop.theme import apply_global_styles
 from desktop.pages.title import title_view
 from desktop.pages.characters import characters_view
@@ -24,7 +24,7 @@ from desktop.pages.character_detail import character_detail_view
 from desktop.pages.character_creator import character_creator_view
 from desktop.pages.tables import tables_view
 from desktop.pages.dm_operator import dm_operator_view
-from desktop.pages.battle import battle_view, test_battle_view
+from desktop.pages.battle import battle_view, table_battle_view, test_battle_view
 
 _ROUTES = {
     "/": title_view,
@@ -35,6 +35,7 @@ _ROUTES = {
     "/dm_operator": dm_operator_view,
     "/battle": battle_view,
     "/test_battle": test_battle_view,
+    "/table_battle": table_battle_view,
 }
 
 
@@ -45,6 +46,7 @@ def _shell() -> None:
     ensure_loaded()
     roll_calls.register_client(context.client)  # where a roll the DM calls for can be shown
     ui.sub_pages(_ROUTES)
+    table_battle.battle_button()
     chat.chat_window()  # over every screen, while at a table
 
 

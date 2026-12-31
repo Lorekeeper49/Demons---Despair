@@ -46,8 +46,9 @@ class Sheets(unittest.TestCase):
         self.assertTrue(loaded.uid)
 
 
-class AtATable(unittest.IsolatedAsyncioTestCase):
-    """The DM's app and Sam's. Both are in this process, so they share a roster: Sam's are the players'."""
+class ATable(unittest.IsolatedAsyncioTestCase):
+    """The DM's app and Sam's. Both are in this process, so they share a roster: Sam's are the players'.
+    No tests of its own."""
 
     async def asyncSetUp(self):
         import uvicorn
@@ -95,6 +96,8 @@ class AtATable(unittest.IsolatedAsyncioTestCase):
         await self.until(lambda: self.table.guests)
         return self.table.guests[0].character
 
+
+class AtATable(ATable):
     async def test_only_the_ticked_ones_go_and_nobody_is_in_the_party(self):
         await asyncio.sleep(0.1)
         self.assertEqual(self.table.guests, [])  # two to choose from and none chosen

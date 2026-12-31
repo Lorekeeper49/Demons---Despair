@@ -157,6 +157,8 @@ class MultiHitOutcome:
 
 
 class Battle:
+    players_view = False  # True: a player's copy of the DM's battle (core/table_battle.py)
+
     def __init__(
         self,
         battle_type: BattleType,
@@ -213,9 +215,11 @@ class Battle:
         # them as it draws (clearing the list); only the last MAX_EVENTS are kept.
         self.events: list[dict] = []
         self._event_label: str | None = None
+        self.happened: list[tuple[int, dict]] = []  # the last events again, numbered, for core/table_battle.py
         self.knowledge = BattleKnowledge()  # what the CPUs have seen so far — see core/cpu/knowledge.py
         self.turns_taken: int = 0           # goes up every time a turn ends
         self._started = False
+        self.starting = False               # rolling initiative (start())
         # The DM's party start zone (TACTICS): the tiles the party may start on, every tile of the body.
         # None = anywhere. Only place() reads it, before start(); see core.battle_setup.new_battle.
         self.ally_zone: frozenset | None = None
@@ -226,7 +230,7 @@ class Battle:
         """Put a combatant on the grid, optionally facing a starting direction. TACTICS only, call before start()."""
         if self.battle_type is not BattleType.TACTICS:
             raise ValueError("place() only applies to TACTICS battles")
-        if self._started:
+        if self._started or self.starting:
             raise ValueError("place() is for before the battle starts")
         if facing not in _FACING_VECTORS:
             raise ValueError(f"invalid facing: {facing!r}")
@@ -255,7 +259,7 @@ class Battle:
 
     def unplace(self, character: DemonCharacter) -> None:
         """Take a combatant back off the grid before the battle starts (to place it again)."""
-        if self._started:
+        if self._started or self.starting:
             raise ValueError("unplace() is for before the battle starts")
         self._combatant_for(character).position = None
 
@@ -276,10 +280,14 @@ class Battle:
         for combatant in self.combatants:
             if combatant.character.health <= 0:  # down from before (a real battle saves health)
                 self._fall(combatant.character, 100, explode=False)
-        for combatant in self.combatants:
-            [combatant.initiative] = await prompt_roll(20, combatant.character.initiative_bonus, combatant.character,
-                                                       bonus_from="initiative")
-        self.turn_order = await self._resolve_initiative_order()
+        self.starting = True
+        try:
+            for combatant in self.combatants:
+                [combatant.initiative] = await prompt_roll(20, combatant.character.initiative_bonus,
+                                                           combatant.character, bonus_from="initiative")
+            self.turn_order = await self._resolve_initiative_order()
+        finally:
+            self.starting = False
         self.turn_index = 0
         while self.turn_order[self.turn_index].character.health <= 0 and self.turn_index < len(self.turn_order) - 1:
             self.turn_index += 1  # nobody who's down goes first
@@ -891,8 +899,10 @@ class Battle:
     def _note_event(self, character: DemonCharacter, kind: str, *, amount: float | None = None,
                     label: str | None = None) -> None:
         """Record something for the screen to show over `character` (see self.events)."""
-        self.events.append({"who": character, "kind": kind, "amount": amount, "label": label})
-        del self.events[:-self.MAX_EVENTS]
+        event = {"who": character, "kind": kind, "amount": amount, "label": label}
+        self.events.append(event)
+        self.happened.append((self.happened[-1][0] + 1 if self.happened else 1, event))
+        del self.events[:-self.MAX_EVENTS], self.happened[:-self.MAX_EVENTS]
 
     def _add_ailment(self, character: DemonCharacter, name: str, turns: int | None, *, source: DemonCharacter | None = None) -> None:
         """Ailments don't stack: getting one you already have restarts it at `turns` instead (never

@@ -21,6 +21,7 @@ from core.roll_answers import RollAnswers
 from core.roll_call import perform
 from core.store import load_characters
 from core.table_audio import PlayerAudio
+from core.table_battle import PlayerBattle
 from core.table_link import table_address
 from core.table_party import Bringing
 from mobile import links, theme
@@ -49,7 +50,7 @@ class DemonsApp(App):
         set_roll_prompt(kivy_roll_prompt)
         self.load_error = load_characters()
 
-        from mobile.screens.battle import BattleScreen
+        from mobile.screens.battle import BattleScreen, TableBattleScreen
         from mobile.screens.battle_setup import BattleSetupScreen
         from mobile.screens.importing import ImportScreen
         from mobile.screens.roster import RosterScreen
@@ -60,6 +61,7 @@ class DemonsApp(App):
         self.screens = ScreenManager(transition=NoTransition())
         for screen in (TitleScreen(name="title"), RosterScreen(name="roster"), SheetScreen(name="sheet"),
                        BattleSetupScreen(name="battle_setup"), BattleScreen(name="battle"),
+                       TableBattleScreen(name="table_battle"),
                        TablesScreen(name="tables"), ImportScreen(name="import")):
             self.screens.add_widget(screen)
         self.history: list[str] = []
@@ -69,6 +71,9 @@ class DemonsApp(App):
         self.bringing.watchers.append(self._characters_changed)
         self.audio = PlayerAudio(network, PhonePlayer())  # what the DM plays: music, ambience, sounds, voices
         self.roll_answers = RollAnswers(network, perform, self.notify)
+        self.joined = PlayerBattle(network, opened=lambda: self.go("table_battle"), closed=self._battle_closed,
+                                   notify=self.notify)  # the DM's battle, played from this phone
+        self.joined.watchers.append(self._battle_changed)
 
         root = paint(FloatLayout(), theme.BACKGROUND)
         root.add_widget(self.screens)
@@ -107,6 +112,18 @@ class DemonsApp(App):
         """The DM changed one of the characters at the table (or someone was ticked): show it as it is now."""
         if self.screens.current in ("sheet", "tables", "roster"):
             self.screens.current_screen.refresh()
+
+    def _battle_changed(self) -> None:
+        self.show_unread()
+        if self.screens.current == "table_battle":
+            self.screens.current_screen.refresh()
+
+    def _battle_closed(self, text: str | None) -> None:
+        if text:
+            self.notify(text)
+        self.history = [name for name in self.history if name != "table_battle"]
+        if self.screens.current == "table_battle":
+            self.back() if self.history else self.go("title")
 
     # ── Navigation ──────────────────────────────────────────────────────────────
 

@@ -114,8 +114,13 @@ for the multiplayer chat/session features, and a phone app (Android/iOS) built w
   characters they're using, and can open each one's sheet from there. The DM Operator then lists them
   under *At the table*. Nobody's in the party until the DM presses *Add to party*; battles and rolls use
   that party. Tab locks, Action changes and what happens in a battle reach the player's own app and are
-  saved there, and the player makes their own rolls on it. (The DM still plays out the turns on their
-  screen: players can't take theirs from their own app yet.)
+  saved there, and the player makes their own rolls on it.
+- **Battles at a table** — when the DM starts a battle, it opens by itself on every player's phone or
+  computer. Players put their characters in the start zone and play their own turns there (moving, attacks,
+  Actions, items, guarding, changing form), and watch everyone else's as they happen. They see only what the
+  table would: no enemy stats, affinities once they're found out, and no health for an enemy whose bar is
+  hidden. The DM can press *Play it here instead* to take a turn for a player, and plays the turns of
+  anyone who's lost their connection. Test battles stay on the DM's screen.
 - **Sound at a table** — what the DM plays in the DM Operator (music, ambience, sound effects, voice lines) is
   heard on every player's phone or computer too, in step with the DM's. The files go through the table's
   server (up to 100 MB each) and are kept by the players' apps, so a song is only sent once. Players can turn it
@@ -154,7 +159,8 @@ for a touch screen:
   popup you can answer with a physical die.
 - **Tables & chat** — join a table by scanning the QR code on the DM's Tables screen with the phone's
   camera (Android), or by its address, and chat with everyone in it. When the DM calls for
-  a roll, its prompt comes up on the phone, whatever screen is showing.
+  a roll, its prompt comes up on the phone, whatever screen is showing. When the DM starts a battle, the phone
+  goes to it, and you play your characters' turns there (*Battle* at the top takes you back to it).
 - **Importing characters** — on the computer, press *Export* on a character's sheet and send the
   `.json` file to the phone (email, a chat app, a cloud drive). Then, on the phone, go to *Characters*,
   then *Import characters*, and pick the file or paste what's in it.

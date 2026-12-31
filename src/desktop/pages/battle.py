@@ -24,6 +24,11 @@ any character can be put on either team, and everyone in it is a temporary copy
 (core.models.battle_copy) — nothing that happens to them is saved to the real characters. A
 character put on the other side than its own fights there as that side's equivalent (see
 core/characters/battle_copy.py), and the same character may be on both teams.
+
+At a table (core/table_battle.py), a real battle also opens on every player's app, and players take their own
+characters' turns there: this screen then has no controls, but a button to play the turn here instead.
+/table_battle (`table_battle_view`) is that battle in a player's app: the same screen over a TableBattle
+(`battle.players_view`), with controls on their own turns only.
 """
 import asyncio
 import json
@@ -33,6 +38,7 @@ from pathlib import Path
 from nicegui import context, ui
 
 import desktop.state as state
+from desktop import roll_calls
 from core.battle import Battle, BattleType
 from core.cpu.levels import level_for
 from core.attack_forms import FLY
@@ -42,8 +48,8 @@ from core.grid import (
 from core.battle_setup import (
     AFFINITY_COLORS, ENEMY_SPEEDS, FACING_ARROWS, MAX_GRID_SIZE, MAX_QUIET_CPU_TURNS, MIN_GRID_SIZE, NO_ELEMENT,
     TERRAIN_COLORS, TERRAIN_LABELS, action_messages, affinities, area_summary, display_name, enemy_speed,
-    enemy_step_delay, first_elements, hit_messages, new_battle, painted_grid, picked_targets, placement_message,
-    places_themselves, refusal_message, starting_spots, step_report, take_popups, target_limit, toggle_target,
+    enemy_step_delay, first_elements, health_text, hit_messages, new_battle, painted_grid, picked_targets, placement_message,
+    places_themselves, refusal_message, settled, starting_spots, step_report, take_popups, target_limit, toggle_target,
     turn_pick_for,
 )
 from core.describe import (
@@ -56,7 +62,8 @@ from core.store import characters, ensure_loaded
 # The DM Operator's Music panel, the same one: it follows whatever the music player is doing, so a
 # song started there keeps going here (the app is one page) and can be changed from either.
 from desktop.pages.dm_operator import _music_panel as music_panel
-from desktop.table import table
+from desktop.table import table, watch
+from desktop.table_battle import joined, shared
 
 # Shared with the mobile app (core/battle_setup.py).
 _TERRAIN_COLORS, _TERRAIN_LABELS = TERRAIN_COLORS, TERRAIN_LABELS
@@ -242,10 +249,35 @@ def battle_view(test: bool = False) -> None:
                 if not state.current_battle.started:
                     _placement_screen(state.current_battle, screen.refresh)
                 else:
-                    _battle_screen(screen.refresh)
+                    _battle_screen(state.current_battle, screen.refresh)
 
         state.battle_screen = (body, screen.refresh)
         screen()
+    ui.run_javascript(_KEEP_SCROLL_JS.replace("__ID__", body.html_id))
+
+
+def table_battle_view() -> None:
+    """/table_battle: the DM's battle, in a player's app."""
+    ui.query("body").style("margin: 0; overflow: hidden;")
+    ui.query(".q-page").style("display: flex; flex-direction: column; height: 100vh;")
+    with ui.row().classes("w-full items-center").style("padding: 8px 16px 8px 8px; gap: 4px; flex-shrink: 0;"):
+        ui.button(icon="arrow_back", on_click=lambda: ui.navigate.to("/tables")).props("flat round").style(
+            "color: white;")
+        ui.label("BATTLE").classes("cinzel").style("font-size: 22px; font-weight: bold; color: #cc2222;")
+
+    with ui.column().style("flex: 1; min-height: 0; overflow-y: auto; padding: 16px; gap: 12px; width: 100%;") as body:
+        @ui.refreshable
+        def screen() -> None:
+            battle = joined.battle
+            if battle is None:
+                ui.label("There's no battle at the table.").style("color: #888;")
+            elif not battle.started:
+                _placement_screen(battle, screen.refresh)
+            else:
+                _battle_screen(battle, screen.refresh)
+
+        screen()
+    watch(joined, body, screen.refresh)
     ui.run_javascript(_KEEP_SCROLL_JS.replace("__ID__", body.html_id))
 
 
@@ -267,7 +299,9 @@ def _report_panel(battle: Battle, *, cpu_acting: bool) -> None:
     """What the CPU just did, in plain sight until anything else happens, with the button that moves on
     to the next thing. Beside the map (under it in a narrow window), so its length never moves the map."""
     who, lines = None, []
-    if state.cpu_report is not None:
+    if battle.players_view:
+        who, lines = battle.report or (None, [])
+    elif state.cpu_report is not None:
         reported, name, said, length = state.cpu_report
         if reported is battle and length == len(battle.log):
             who, lines = name, said
@@ -432,9 +466,12 @@ async def _start_battle(picks: dict, refresh_screen, test: bool = False) -> None
         battle = new_battle(battle_type, allies, enemies, test=test, fallen_leave=picks["fallen_leave"],
                             grid=painted_grid(picks["rows"], picks["cols"], picks["terrain"]),
                             placements=_live_placements(picks), ally_zone=_live_zone(picks))
+        if not test:
+            shared.show(battle)  # on the players' apps, before their initiative's asked for
         if not battle.unplaced:  # otherwise the players place their characters first (_placement_screen)
             await battle.start()
     except ValueError as exc:
+        shared.end()
         ui.notify(str(exc), type="negative")
         return
 
@@ -651,14 +688,22 @@ def _save_map_clicked(picks: dict) -> None:
 
 def _placement_screen(battle: Battle, refresh_screen) -> None:
     """Before a battle with a party start zone begins: each player places their own character inside
-    it (Battle.unplaced, in the party's order), then the battle starts."""
-    waiting = battle.unplaced
+    it (Battle.unplaced, in the party's order), then the battle starts. At a table they do it in their own
+    app (which shows this too, for their own characters), or the DM does it here."""
+    view = battle.players_view
+    waiting = [c for c in battle.unplaced if not view or battle.is_mine(c)]
+    if battle.grid is None:  # a player's app, while initiative's rolled in a Strategy battle
+        ui.label(battle.waiting_for).style("color: white; font-size: 14px;")
+        return
     ui.label("Placing the party").classes("cinzel text-red-accent").style("font-size: 18px; font-weight: bold;")
     facing = state.placement_facing
     if waiting:
         who = waiting[0]
-        ui.label(f"{_char_name(who)}'s player: click a tile inside the green start zone for {_char_name(who)} "
-                 "to start on.").style("color: white; font-size: 14px;")
+        placer = None if view else shared.placed_by(who)
+        ui.label(f"{placer} is placing {_char_name(who)} in their own app. You can also do it here: click a tile "
+                 "inside the green start zone." if placer else
+                 f"{'Click' if view else _char_name(who) + chr(39) + 's player: click'} a tile inside the green start "
+                 f"zone for {_char_name(who)} to start on.").style("color: white; font-size: 14px;")
         with ui.row().classes("items-center").style("gap: 4px;"):
             ui.label("Facing:").style("color: #888; font-size: 12px;")
             for way, arrow in _FACING_ARROWS.items():
@@ -667,16 +712,22 @@ def _placement_screen(battle: Battle, refresh_screen) -> None:
                     "padding: 2px 8px; font-size: 12px; min-width: 0;"
                     + (" box-shadow: 0 0 0 2px white;" if facing == way else "")).tooltip(way)
     else:
-        ui.label("Everyone's placed.").style("color: white; font-size: 14px;")
+        ui.label(battle.waiting_for if view else "Everyone's placed.").style("color: white; font-size: 14px;")
 
-    def tile_clicked(position) -> None:
+    async def tile_clicked(position) -> None:
         if not waiting:
             return
         refusal = battle.placement_refusal(waiting[0], position, facing=facing)
         if refusal is not None:
             ui.notify(placement_message(refusal), type="warning")
             return
-        battle.place(waiting[0], position, facing=facing)
+        placed = await settled(battle.place(waiting[0], position, facing=facing))
+        if placed is not None and not placed.success:
+            _notify(placement_message(placed.reason), type="warning")
+        refresh_screen()
+
+    async def pick_up(character) -> None:
+        await settled(battle.unplace(character))
         refresh_screen()
 
     tile = _tile_px(battle)
@@ -698,13 +749,17 @@ def _placement_screen(battle: Battle, refresh_screen) -> None:
                         _token(battle, occupant)
 
     players = [c.character for c in battle.combatants
-               if places_themselves(c.character) and c.position is not None]
-    if players:
+               if places_themselves(c.character) and c.position is not None
+               and (not view or battle.is_mine(c.character))]
+    if players and not battle.starting:
         with ui.row().classes("items-center").style("gap: 6px; flex-wrap: wrap;"):
             ui.label("Placed:").style("color: #888; font-size: 12px;")
             for c in players:
-                ui.button(f"Move {_char_name(c)}", on_click=lambda c=c: (battle.unplace(c), refresh_screen())).classes(
+                ui.button(f"Move {_char_name(c)}", on_click=lambda c=c: pick_up(c)).classes(
                     "dnd-btn-ghost").style("padding: 2px 10px; font-size: 11px;")
+
+    if view:
+        return
 
     async def begin() -> None:
         try:
@@ -718,7 +773,7 @@ def _placement_screen(battle: Battle, refresh_screen) -> None:
         if not waiting:
             start = ui.button("Start the battle", on_click=lambda: _once(start, begin())).classes(
                 "dnd-btn").style("padding: 8px 24px;")
-        ui.button("Cancel", on_click=lambda: (setattr(state, "current_battle", None), refresh_screen())).classes(
+        ui.button("Cancel", on_click=lambda: (shared.end(), setattr(state, "current_battle", None), refresh_screen())).classes(
             "dnd-btn-ghost").style("padding: 8px 24px;").tooltip("Back to setup: nothing has happened yet")
 
 
@@ -727,29 +782,45 @@ def _tile_px(battle: Battle) -> int:
     return 34 if max(battle.grid.rows, battle.grid.cols) <= 20 else 24
 
 
+def _notify(text: str, type: str = "info") -> None:
+    """ui.notify, also when what was pressed has been redrawn since (a player waits for the DM's app)."""
+    try:
+        ui.notify(text, type=type)
+    except RuntimeError:
+        roll_calls.notify(text, type)
+
+
 # ── In battle ─────────────────────────────────────────────────────────────────────
 
-def _battle_screen(refresh_screen) -> None:
-    battle: Battle = state.current_battle
+def _battle_screen(battle: Battle, refresh_screen) -> None:
+    view = battle.players_view  # a player's app, showing the DM's battle
 
     if battle.is_over():
         winner = "Party" if battle.winner() == "allies" else "Enemies"
         ui.label(f"{winner} win!").classes("cinzel text-red-accent").style(
             "font-size: 24px; font-weight: bold;"
         )
-        ui.button(
-            "End Battle", on_click=lambda: _end_battle(refresh_screen)
-        ).classes("dnd-btn").style("padding: 8px 24px; margin-top: 4px;")
+        if view:
+            ui.label(battle.waiting_for).style("color: #888; font-size: 13px;")
+        else:
+            ui.button(
+                "End Battle", on_click=lambda: _end_battle(refresh_screen)
+            ).classes("dnd-btn").style("padding: 8px 24px; margin-top: 4px;")
         _log_panel(battle)
         _show_events(battle)
         return
 
     current = battle.current.character
-    if not battle.current_is_ai:
-        state.cpu_stalled = False
-    cpu_acting = battle.current_is_ai and not state.cpu_stalled
-    if cpu_acting:
-        _ensure_cpu_loop(battle)
+    if view:
+        cpu_acting, player, watching = False, None, not battle.my_turn
+    else:
+        if not battle.current_is_ai:
+            state.cpu_stalled = False
+        cpu_acting = battle.current_is_ai and not state.cpu_stalled
+        player = shared.played_by(battle)  # who's playing this turn in their own app, if anyone
+        watching = cpu_acting or player is not None
+        if cpu_acting:
+            _ensure_cpu_loop(battle)
 
     with ui.row().classes("items-center").style("gap: 12px; width: 100%; flex-wrap: wrap;"):
         ui.label(f"Round {battle.round}").style("color: #888; font-size: 12px; font-weight: bold;")
@@ -761,9 +832,10 @@ def _battle_screen(refresh_screen) -> None:
             ui.label(f"controlled by {_char_name(puppeteer)}").style(
                 "color: #aa66cc; font-size: 12px; font-weight: bold;"
             )
-        ui.label(f"Attacks: {current.attacks_remaining}").style("color: #aaa; font-size: 12px;")
-        ui.label(f"AP: {current.action_points}").style("color: #aaa; font-size: 12px;")
-        ui.label(f"Meter: {current.action_meter:.0f}%").style("color: #666; font-size: 11px;")
+        if not view or current.ally or battle.my_turn:
+            ui.label(f"Attacks: {current.attacks_remaining}").style("color: #aaa; font-size: 12px;")
+            ui.label(f"AP: {current.action_points}").style("color: #aaa; font-size: 12px;")
+            ui.label(f"Meter: {current.action_meter:.0f}%").style("color: #666; font-size: 11px;")
         if battle.battle_type is BattleType.TACTICS:
             altitude = battle.altitude_of(current)
             ui.label(f"Altitude: {altitude} m" if altitude else "On the ground").style(
@@ -776,15 +848,28 @@ def _battle_screen(refresh_screen) -> None:
             ui.label(f"CPU acting — level {level.number}, {level.name}…").style(
                 "color: #cc8844; font-size: 12px; font-weight: bold; margin-left: auto;"
             )
+        elif player is not None:
+            ui.label(f"{player} is playing this turn in their own app").style(
+                "color: #77dd77; font-size: 12px; font-weight: bold; margin-left: auto;")
+            ui.button("Play it here instead", on_click=_take_over).classes("dnd-btn-ghost").style(
+                "padding: 4px 14px; font-size: 12px;")
+        elif watching:
+            ui.label(battle.waiting_for).style(
+                "color: #cc8844; font-size: 12px; font-weight: bold; margin-left: auto;")
         else:
             with ui.row().style("gap: 8px; margin-left: auto;"):
-                if state.cpu_stalled:
+                if state.cpu_stalled and not view:
                     ui.button(
                         "End Battle", on_click=lambda: _end_battle(refresh_screen)
                     ).classes("dnd-btn-ghost").style("padding: 4px 14px; font-size: 12px;")
                 ui.button(
                     "End Turn", on_click=lambda: _end_turn(battle, refresh_screen)
                 ).classes("dnd-btn").style("padding: 4px 14px; font-size: 12px;")
+
+    late = None if view else shared.late(battle)
+    if late is not None:
+        ui.label(f"{late}'s app hasn't opened the battle: it, or the server, may be an older version. "
+                 "You can play their turn here.").style("color: #d4a017; font-size: 12px;")
 
     _turn_order_row(battle)
 
@@ -795,11 +880,11 @@ def _battle_screen(refresh_screen) -> None:
     with ui.row().style("width: 100%; gap: 16px; align-items: flex-start;"):
         if battle.battle_type is BattleType.TACTICS:
             with ui.element("div"):
-                _grid_panel(battle, refresh_screen, interactive=not cpu_acting)
+                _grid_panel(battle, refresh_screen, interactive=not watching)
         _report_panel(battle, cpu_acting=cpu_acting)
 
-    if cpu_acting:
-        _log_panel(battle)  # the player's controls come back when it's a person's turn
+    if watching:
+        _log_panel(battle)  # the controls come back when it's a person's turn here
         _show_events(battle)
         return
 
@@ -867,7 +952,7 @@ def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
                 ui.icon("link").style("color: #aa66cc; font-size: 14px;").tooltip(
                     f"{_char_name(c.controlled_by)} will play this character's next turn"
                 )
-            if not c.ally and not getattr(c, "veins_shown", True):
+            if not battle.players_view and not c.ally and not getattr(c, "veins_shown", True):
                 # Cosmetic only -- the DM still sees real numbers here, this is just a
                 # reminder that a player-facing display shouldn't show this one's HP bar.
                 ui.icon("visibility_off").style("color: #666; font-size: 13px;").tooltip(
@@ -876,7 +961,7 @@ def _combatant_chip(battle: Battle, combatant, *, is_current: bool) -> None:
         with ui.element("div").classes("stat-bar").style("margin-top: 4px;"):
             pct = (max(0, c.health) / c.max_health * 100) if c.max_health else 0
             ui.element("div").classes("stat-bar-fill").style(f"width: {pct:.0f}%;")
-        ui.label(f"{max(0, c.health):.0f}/{c.max_health} HP").style("color: #888; font-size: 10px;")
+        ui.label(health_text(battle, c)).style("color: #888; font-size: 10px;")
         if standing == "knocked_out" and battle.death_gauge_of(c) is not None:
             ui.label(f"death gauge {battle.death_gauge_of(c):.0f}/{c.max_health / 2:.0f}").style(
                 "color: #cc4444; font-size: 10px;"
@@ -959,7 +1044,7 @@ def _grid_cell(battle: Battle, position, occupants: list, covering: list, refres
     bg = _TERRAIN_COLORS.get(terrain, "#1a1a1a")
     current = battle.current.character
 
-    def on_click() -> None:
+    async def on_click() -> None:
         if not interactive:
             return
         pick = _turn_pick(current)
@@ -973,9 +1058,9 @@ def _grid_cell(battle: Battle, position, occupants: list, covering: list, refres
             refresh_screen()
             return
         if in_ring or is_start:
-            outcome = battle.reposition(current, position)
+            outcome = await settled(battle.reposition(current, position))
             if not outcome.success:
-                ui.notify(*refusal_message(outcome.reason))
+                _notify(*refusal_message(outcome.reason))
             refresh_screen()
 
     border = "2px solid #ddaa44" if in_area else "2px dashed #66aadd" if is_start else "1px solid #222"
@@ -1053,7 +1138,7 @@ def _hover_card(battle: Battle, character) -> None:
     """What hovering someone on the map shows."""
     ui.label(_char_name(character)).style(
         f"color: {'#77dd77' if character.ally else '#ff8888'}; font-size: 12px; font-weight: bold;")
-    ui.label(f"{max(0, character.health):.0f}/{character.max_health} HP"
+    ui.label(health_text(battle, character)
              + (f" · {ailments_text(character.ailments)}" if character.ailments else "")).style(
         "color: #aaa; font-size: 11px;")
     _affinity_chips(battle, character)
@@ -1076,7 +1161,7 @@ def _target_card(battle: Battle, current, target, reach: float | None) -> None:
         with ui.element("div").classes("stat-bar").style("margin-top: 4px;"):
             pct = (max(0, target.health) / target.max_health * 100) if target.max_health else 0
             ui.element("div").classes("stat-bar-fill").style(f"width: {pct:.0f}%;")
-        ui.label(f"{max(0, target.health):.0f}/{target.max_health} HP"
+        ui.label(health_text(battle, target)
                  + (f" · {ailments_text(target.ailments)}" if target.ailments else "")).style(
             "color: #888; font-size: 10px; margin-bottom: 3px;")
         _affinity_chips(battle, target)
@@ -1138,7 +1223,7 @@ def _toggle_target(battle: Battle, pick: dict, character) -> None:
     """A click on someone on the map (core.battle_setup.toggle_target)."""
     refused = toggle_target(battle, pick, character)
     if refused:
-        ui.notify(refused, type="info")
+        _notify(refused, type="info")
 
 
 def _turn_controls(battle: Battle, current, others: list, refresh_screen) -> None:
@@ -1254,7 +1339,7 @@ _attack_cost_note = attack_cost_note
 async def _do_attack(battle: Battle, user, pick: dict, refresh_screen) -> None:
     targets = _picked_targets(battle, pick)
     if not targets:
-        ui.notify("Pick a target first: from the list, or click them on the map.", type="negative")
+        _notify("Pick a target first: from the list, or click them on the map.", type="negative")
         return
     form = pick["form"]
     element = None if pick["element"] == _NO_ELEMENT or form.element else pick["element"]
@@ -1369,14 +1454,14 @@ async def _do_action(battle: Battle, user, pick: dict, refresh_screen) -> None:
     on_map = bool(action.area) and battle.battle_type is BattleType.TACTICS
     targets = [] if on_map else _picked_targets(battle, pick)
     if not on_map and not targets:
-        ui.notify("Pick at least one target: from the list, or click them on the map.", type="negative")
+        _notify("Pick at least one target: from the list, or click them on the map.", type="negative")
         return
     if on_map and action.area == "target" and pick["center"] is None:
-        ui.notify("Aim it first: press Aim on the map, then click a tile.", type="negative")
+        _notify("Aim it first: press Aim on the map, then click a tile.", type="negative")
         return
     outcome = await battle.use_action(user, targets, action, elements=pick["elements"], center=pick["center"])
     for text, kind in action_messages(action, outcome):
-        ui.notify(text, type=kind)
+        _notify(text, type=kind)
     if outcome.success:
         pick.update(action=None, center=None, aiming=False)  # back to the list for the next one
     refresh_screen()
@@ -1406,11 +1491,11 @@ def _item_panel(battle: Battle, current, others: list, refresh_screen) -> None:
 
 
 async def _do_item(battle: Battle, user, picked: dict, refresh_screen) -> None:
-    outcome = battle.use_item(user, picked["target"], picked["item"])
+    outcome = await settled(battle.use_item(user, picked["target"], picked["item"]))
     if outcome.success:
-        ui.notify(f"Used {picked['item'].name}.", type="positive")
+        _notify(f"Used {picked['item'].name}.", type="positive")
     else:
-        ui.notify(*refusal_message(outcome.reason))
+        _notify(*refusal_message(outcome.reason))
     refresh_screen()
 
 
@@ -1467,21 +1552,21 @@ def _shapeshift_panel(battle: Battle, current, refresh_screen) -> None:
 
 
 async def _do_shapeshift(battle: Battle, user, name, refresh_screen) -> None:
-    outcome = battle.switch_shapeshift(user, name)
+    outcome = await settled(battle.switch_shapeshift(user, name))
     if outcome.success:
-        ui.notify(f"{_char_name(user)} turns into {with_article(name)}." if name else f"{_char_name(user)} returns to their own body.",
+        _notify(f"{_char_name(user)} turns into {with_article(name)}." if name else f"{_char_name(user)} returns to their own body.",
                   type="info")
     else:
-        ui.notify(*refusal_message(outcome.reason))
+        _notify(*refusal_message(outcome.reason))
     refresh_screen()
 
 
 async def _do_switch(battle: Battle, user, name, refresh_screen) -> None:
-    outcome = battle.switch_traversal_form(user, name)
+    outcome = await settled(battle.switch_traversal_form(user, name))
     if outcome.success:
-        ui.notify(f"{_char_name(user)} switches to {name}." if name else f"{_char_name(user)} leaves their traversal form.", type="info")
+        _notify(f"{_char_name(user)} switches to {name}." if name else f"{_char_name(user)} leaves their traversal form.", type="info")
     else:
-        ui.notify(*refusal_message(outcome.reason))
+        _notify(*refusal_message(outcome.reason))
     refresh_screen()
 
 
@@ -1514,17 +1599,17 @@ def _control_panel(battle: Battle, current, refresh_screen) -> None:
 async def _do_control(battle: Battle, user, picked: dict, refresh_screen) -> None:
     outcome = await battle.take_control(user, picked["target"])
     if outcome.success and outcome.controlled:
-        ui.notify(
+        _notify(
             f"{_char_name(user)} takes control of {_char_name(picked['target'])} "
             f"(Charisma {outcome.roll} vs {outcome.difficulty:g}).", type="info",
         )
     elif outcome.success:
-        ui.notify(
+        _notify(
             f"{_char_name(user)} fails to take control of {_char_name(picked['target'])} "
             f"(Charisma {outcome.roll} vs {outcome.difficulty:g}).", type="warning",
         )
     else:
-        ui.notify(*refusal_message(outcome.reason))
+        _notify(*refusal_message(outcome.reason))
     refresh_screen()
 
 
@@ -1558,37 +1643,47 @@ def _movement_panel(battle: Battle, current, refresh_screen) -> None:
         ).style("color: #666; font-size: 11px;")
 
 
-def _do(outcome, refresh_screen) -> None:
+async def _do(outcome, refresh_screen) -> None:
+    outcome = await settled(outcome)
     if not outcome.success:
-        ui.notify(*refusal_message(outcome.reason))
+        _notify(*refusal_message(outcome.reason))
     refresh_screen()
 
 
 async def _do_guard(battle: Battle, current, refresh_screen) -> None:
-    outcome = battle.guard(current)
+    outcome = await settled(battle.guard(current))
     if outcome.success:
-        ui.notify(f"{_char_name(current)} guards.", type="info")
+        _notify(f"{_char_name(current)} guards.", type="info")
     else:
-        ui.notify(f"Can't guard ({outcome.reason.replace('_', ' ')}).", type="negative")
+        _notify(f"Can't guard ({outcome.reason.replace('_', ' ')}).", type="negative")
     refresh_screen()
 
 
 def _notify_hit_result(label: str, result) -> None:
     for text, kind in hit_messages(label, result):
-        ui.notify(text, type=kind)
+        _notify(text, type=kind)
 
 
 # ── End turn / battle / log ──────────────────────────────────────────────────────
 
 async def _end_turn(battle: Battle, refresh_screen) -> None:
-    battle.pass_turn(battle.current.character)
-    state.cpu_stalled = False
+    outcome = await settled(battle.pass_turn(battle.current.character))
+    if not outcome.success:
+        _notify(*refusal_message(outcome.reason))
+    if not battle.players_view:
+        state.cpu_stalled = False
     refresh_screen()
+
+
+def _take_over() -> None:
+    if not shared.take_over():
+        _notify("Their last move is still being played out: try again once the dice are in.", type="info")
 
 
 def _end_battle(refresh_screen) -> None:
     if state.current_battle is not None and not state.current_battle_is_test:
         state.current_battle.aftermath()  # the dead stay dead; those who left come back (real battles only)
+    shared.end()
     state.current_battle = None
     state.turn_pick = None
     state.current_battle_is_test = False

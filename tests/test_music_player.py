@@ -13,6 +13,9 @@ import tests.support  # noqa: F401  (puts src/ on the path)
 from desktop import music_player
 from desktop.music_player import SongLoadSuperseded, load_fraction, load_message
 from desktop.pages.dm_operator import _status_text
+from core.models import set_roll_prompt
+
+set_roll_prompt(None)  # importing the page registers its dice pop-up, which would wait for a click forever
 
 
 class LoadProgress(unittest.TestCase):

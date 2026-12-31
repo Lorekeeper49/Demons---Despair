@@ -32,6 +32,9 @@ class Page(Screen):
         self.chat_button = Btn("Chat", lambda: self.app.go("tables"), primary=False, width=0, color=theme.GOLD)
         self.chat_button.size_hint_x = None  # (width=0 alone would make it share the title's room)
         self.top_bar.add_widget(self.chat_button)
+        self.battle_button = Btn("Battle", lambda: self.app.go("table_battle"), width=0)  # back to the DM's battle
+        self.battle_button.size_hint_x = None
+        self.top_bar.add_widget(self.battle_button)
         # The whole page as a picture: Android's own scrolling screenshot can't see past a Kivy window.
         self.screenshot_button = Btn("Shot", self.save_screenshot, primary=False, width=dp(52), color=theme.DIM)
         self.screenshot_button.font_size = theme.SMALL
@@ -63,12 +66,17 @@ class Page(Screen):
         return where
 
     def show_unread(self) -> None:
-        """The way to the table's chat, on every other screen while at a table."""
+        """The ways to the table's chat and the DM's battle, on every other screen while there are any."""
         shown = network.connected and self.name != "tables"
         self.chat_button.text = f"Chat ({network.unread})" if network.unread else "Chat"
         self.chat_button.width = dp(84) if shown else 0
         self.chat_button.opacity = 1 if shown else 0
         self.chat_button.disabled = not shown
+        joined = getattr(self.app, "joined", None)
+        battle = joined is not None and joined.battle is not None and self.name != "table_battle"
+        self.battle_button.width = dp(72) if battle else 0
+        self.battle_button.opacity = 1 if battle else 0
+        self.battle_button.disabled = not battle
 
     def refresh(self) -> None:
         """Rebuild the body from scratch (keeping the scroll position)."""
