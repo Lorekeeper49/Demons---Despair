@@ -170,5 +170,6 @@ bin/
 .claude
 .vscode
 options.json
+audio_cache/
 music_library.json
 party.json

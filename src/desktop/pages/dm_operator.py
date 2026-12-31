@@ -23,7 +23,7 @@ from nicegui import ui, context
 import desktop.state as state
 
 from core.i18n import options, save_options, t
-from core.audio import list_audio_files
+from core.audio import list_audio_files, resolve_audio
 from core.battle_setup import display_name
 from core.constants import CHARACTER_SHEET_TABS
 from core.manuscript import load_manuscript
@@ -47,6 +47,7 @@ from desktop.roll_panel import roll_panel
 from desktop.actions_editor import actions_editor
 from desktop.forms_editor import forms_editor
 from desktop.network import network
+from desktop import table_audio
 from desktop.table import open_sheet, table, watch
 
 
@@ -215,9 +216,11 @@ def _voice_panel(client, *, grid_style: str) -> None:
 
         async def play() -> None:
             if picked["value"]:
+                table_audio.dm.sound("voice", resolve_audio(picked["value"], "voicelines"))
                 await play_voice(client, picked["value"], subtitle_area)
 
         async def stop() -> None:
+            table_audio.dm.sound("voice", None)
             await stop_voice(client)
 
         with ui.row().style("gap: 8px;"):
@@ -526,6 +529,7 @@ def _music_panel(client, *, grid_style: str) -> None:
                     return
                 token = song_state["load_token"] = object()
                 song_state["song"] = song
+                table_audio.dm.prepare(song)
                 remember_song(path, song.title)
                 library_select.set_options({e["json_path"]: e["title"] for e in list_songs()})
                 # The controls go out at once rather than at the next status poll, so a click right
@@ -541,6 +545,15 @@ def _music_panel(client, *, grid_style: str) -> None:
                     if song_state["load_token"] is token:
                         ui.notify(f"Couldn't load audio: {exc}", type="negative")
                     return
+                table_audio.share_music(client)
+
+            async def play() -> None:
+                table_audio.share_music(client)  # (the title theme too, if that's what's loaded)
+                await play_segment(client, int(segment_input.value or 0))
+
+            async def set_shared_volume(e) -> None:
+                table_audio.dm.volume = e.value / 100
+                await set_volume(client, e.value)
 
             async def pick_from_library(json_path: str) -> None:
                 if json_path:
@@ -565,6 +578,7 @@ def _music_panel(client, *, grid_style: str) -> None:
             ui.separator().style("border-color: #2a2a2a;")
 
             status_label = ui.label("").style("color: #888; font-size: 11px;")
+            players_label = ui.label("").style("color: #888; font-size: 11px;")
 
             def control(element):
                 controls.append(element)
@@ -575,7 +589,7 @@ def _music_panel(client, *, grid_style: str) -> None:
                     ui.number(label="Segment", value=0, min=0).style("width: 70px;").props("dense outlined")
                 )
                 control(ui.button(
-                    "Play", on_click=lambda: play_segment(client, int(segment_input.value or 0))
+                    "Play", on_click=play
                 ).classes("dnd-btn").style("font-size: 11px; padding: 3px 10px;"))
                 pause_button = control(ui.button(
                     "Pause/Resume", on_click=lambda: toggle_pause(client)
@@ -617,8 +631,8 @@ def _music_panel(client, *, grid_style: str) -> None:
             with ui.row().classes("items-center").style("gap: 6px; width: 100%;"):
                 ui.label("Vol").style("color: #666; font-size: 10px; width: 26px;").tooltip("0% and up")
                 ui.slider(
-                    min=0, max=200, step=5, value=100,
-                    on_change=lambda e: set_volume(client, e.value),
+                    min=0, max=200, step=5, value=table_audio.dm.volume * 100,
+                    on_change=set_shared_volume,
                 ).style("flex: 1;")
             with ui.row().classes("items-center").style("gap: 6px; width: 100%;"):
                 ui.label("Pitch").style("color: #666; font-size: 10px; width: 26px;").tooltip("Independent of speed")
@@ -682,6 +696,7 @@ def _music_panel(client, *, grid_style: str) -> None:
                  lambda colour: stop_button.style(f"color: {colour};"))
 
         async def poll() -> None:
+            _set("players", table_audio.dm.line, lambda text: players_label.set_text(text))
             try:
                 status = await peek_status(client)
             except Exception:  # the page is going away, or the engine is busy injecting
@@ -724,11 +739,16 @@ def _sfx_panel(client, *, grid_style: str) -> None:
         if not files:
             ui.label("No sound effects found.").style("color: #555; font-style: italic; font-size: 12px;")
             return
+
+        async def play(name: str) -> None:
+            table_audio.dm.sound("sfx", resolve_audio(name, "sounds"))
+            await play_sfx(client, name)
+
         with ui.row().style("flex-wrap: wrap; gap: 6px; flex: 1; min-height: 0; overflow-y: auto; align-content: flex-start;"):
             for name in files:
                 ui.button(
                     name,
-                    on_click=lambda _, n=name: play_sfx(client, n),
+                    on_click=lambda _, n=name: play(n),
                 ).classes("dnd-btn").style("font-size: 11px; padding: 4px 10px;")
 
 
@@ -748,9 +768,11 @@ def _ambient_panel(client, *, grid_style: str) -> None:
 
         async def play() -> None:
             if picked["value"]:
+                table_audio.dm.ambience(resolve_audio(picked["value"], "ambience"), options.get("ambience_volume", 0.5))
                 await change_ambience(client, picked["value"], 0.0, 99999.0, title=picked["value"])
 
         async def stop() -> None:
+            table_audio.dm.ambience(None, 0)
             await stop_ambience(client)
 
         with ui.row().classes("items-center").style("gap: 8px; width: 100%;"):
@@ -762,6 +784,7 @@ def _ambient_panel(client, *, grid_style: str) -> None:
             )
             async def set_volume_saved(e) -> None:
                 await set_ambience_volume(client, e.value)
+                table_audio.dm.ambience_volume(e.value)
                 save_options()
 
             ui.slider(

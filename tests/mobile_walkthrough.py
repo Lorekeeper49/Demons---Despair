@@ -461,6 +461,14 @@ async def chat_steps() -> None:
         for name in ("[x] Everyone", "[x] Mara (DM)", "[x] Sam"):
             assert buttons(view, name, exact=True), f"no {name} chip"
 
+        assert app.audio.line == "The DM isn't playing any music.", app.audio.line
+        press(view, "[x] Hear what the DM plays")
+        await settle()
+        assert not app.audio.on and buttons(view, "[  ] Hear what the DM plays")
+        press(view, "[  ] Hear what the DM plays")
+        await settle()
+        assert app.audio.on
+
         # The character this player's using goes to the DM; the DM locks a tab, and hurts them.
         from core.table_party import DMTable
         table = DMTable(dm)

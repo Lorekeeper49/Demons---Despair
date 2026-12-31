@@ -11,6 +11,7 @@ from core.table_link import join_page
 from desktop.chat import chat_panel
 from desktop.network import network
 from desktop.table import bringing, open_sheet, watch
+from desktop.table_audio import heard
 from desktop.pages.dm_display import push_content, push_fields, display_client_count, open_display_window
 
 _RENDER_URL_PLACEHOLDER = "wss://your-app.onrender.com/ws"
@@ -117,6 +118,18 @@ async def tables_view() -> None:
         watch(bringing, mine_card, mine.refresh)
         dm_box.on_value_change(lambda e: network.at_table or mine_card.set_visibility(not e.value))
 
+        # ── What the DM plays, for a player ───────────────────────────────────
+
+        sound_card = ui.element("div").classes("dnd-card").style("padding: 16px; width: 100%;")
+        with sound_card:
+            ui.label("Sound").style(
+                "color: #888; font-size: 11px; font-weight: bold; letter-spacing: 0.1em; margin-bottom: 6px;"
+            )
+            ui.checkbox("Hear what the DM plays: music, ambience, sounds and voices", value=heard.on,
+                        on_change=lambda e: heard.turn(bool(e.value))).style("color: white;")
+            sound_line = ui.label(heard.line).style("color: #888; font-size: 12px;")
+        watch(heard, sound_card, lambda: sound_line.set_text(heard.line))
+
         # ── The QR code to join with, once we're at a table ───────────────────
 
         qr_card = ui.element("div").classes("dnd-card").style("padding: 16px; width: 100%;")
@@ -202,6 +215,7 @@ async def tables_view() -> None:
         connect_btn.text = "Disconnect" if yes else "Connect"
         qr_card.set_visibility(yes)
         mine_card.set_visibility(not network.is_dm)
+        sound_card.set_visibility(yes and not network.is_dm)
         if yes:
             link = join_page(network.url, this_computer=_this_computer())
             qr_link.text = link

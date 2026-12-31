@@ -20,10 +20,12 @@ from core.network import network
 from core.roll_answers import RollAnswers
 from core.roll_call import perform
 from core.store import load_characters
+from core.table_audio import PlayerAudio
 from core.table_link import table_address
 from core.table_party import Bringing
 from mobile import links, theme
 from mobile.roll_popup import kivy_roll_prompt
+from mobile.table_audio import PhonePlayer
 from mobile.widgets import Column, Text, paint
 
 TOAST_SECONDS = 2.5
@@ -65,6 +67,7 @@ class DemonsApp(App):
         # The rolls the DM calls for while this phone is at a table: rolled in the same popup as a battle's.
         self.bringing = Bringing(network, self.notify)  # which of this phone's characters are at the table
         self.bringing.watchers.append(self._characters_changed)
+        self.audio = PlayerAudio(network, PhonePlayer())  # what the DM plays: music, ambience, sounds, voices
         self.roll_answers = RollAnswers(network, perform, self.notify)
 
         root = paint(FloatLayout(), theme.BACKGROUND)
@@ -80,6 +83,13 @@ class DemonsApp(App):
 
     def on_start(self):
         links.listen(self.open_link)
+
+    def on_pause(self):
+        self.audio.player.hush()  # nothing here runs while the phone's locked or showing another app
+        return True
+
+    def on_resume(self):
+        self.audio.replay()  # from where the DM's has got to by now
 
     def open_link(self, link: str) -> None:
         """A table's QR code was scanned: show Tables with its address filled in. Joining is still up to them."""

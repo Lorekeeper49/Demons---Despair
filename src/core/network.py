@@ -49,12 +49,17 @@ MAX_CHAT = 2000       # characters in one chat message (the server refuses more)
 _MAX_LOG = 500        # how many lines of chat are kept
 
 
-def _tls(url: str) -> dict:
-    """A phone's Python can't see the phone's own certificates, so wss:// there uses certifi's."""
-    if url.lower().startswith("wss:") and ("ANDROID_ARGUMENT" in os.environ or sys.platform == "ios"):
+def tls_context(url: str) -> ssl.SSLContext | None:
+    """A phone's Python can't see the phone's own certificates, so wss:// and https:// there use certifi's."""
+    if url.lower().startswith(("wss:", "https:")) and ("ANDROID_ARGUMENT" in os.environ or sys.platform == "ios"):
         import certifi
-        return {"ssl": ssl.create_default_context(cafile=certifi.where())}
-    return {}
+        return ssl.create_default_context(cafile=certifi.where())
+    return None
+
+
+def _tls(url: str) -> dict:
+    context = tls_context(url)
+    return {"ssl": context} if context else {}
 
 
 async def _open(url: str):

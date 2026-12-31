@@ -39,7 +39,7 @@ class _FakeClient:
     """Answers run_javascript from a script: the load id for startLoad, then one load record per poll."""
 
     def __init__(self, load_id, polls):
-        self.load_id, self.polls, self.calls = load_id, list(polls), []
+        self.id, self.load_id, self.polls, self.calls = "page", load_id, list(polls), []
 
     async def run_javascript(self, code, timeout=1.0):
         self.calls.append(code)
@@ -122,7 +122,7 @@ class FakeCtx {
                   this.audioWorklet = { addModule: async () => {} }; }
   createGain() { return { gain: params(), connect(x) { return x; } }; }
   createBufferSource() {
-    const s = { loop: false, startAt: null, offset: 0, duration: null, stopAt: null,
+    const s = { playbackRate: params(), loop: false, startAt: null, offset: 0, duration: null, stopAt: null,
                 connect() {}, start(at, offset, duration) { this.startAt = at; this.offset = offset;
                                                            this.duration = duration ?? null; },
                 stop(at) { this.stopAt = Math.max(at || 0, 0); } };
@@ -207,6 +207,31 @@ m.stop(); await advance(0.3);
 m.playSegment(1);
 await advance(3.0);
 out.replayAfterStop = { playing: m.playing, audible: audible() };
+
+// Speed: twice as fast gets twice as far, and the source itself is sped up.
+const near = (x) => Math.round(x * 10) / 10;
+m.playSegment(0); await advance(0.5);
+m.setSpeed(100); await settle(); await advance(0.2);
+out.faster = { pos: near(m.getStatus().position), source: sources[sources.length - 1].playbackRate.value };
+await advance(0.8);
+out.fasterStill = { index: m.regionIndex, playing: m.playing };  // into the loop a second early
+m.setSpeed(0); await settle(); m.stopNow(); await advance(0.3);
+
+// A player's app following the DM's.
+const dm = { region: 1, pos: 3, playing: true, paused: false, loop: null, volume: 0.5, rate: 1, pitch: 1 };
+m.follow(dm); await advance(0.5);
+out.followed = { index: m.regionIndex, pos: near(m.getStatus().position), volume: m.volumePercent, audible: audible() };
+const before = sources.length;
+m.follow({ ...dm, pos: 3.6 });  // near enough
+out.smallDrift = sources.length - before;
+m.follow({ ...dm, pos: 2.4 }); await advance(0.1);
+out.bigDrift = { restarts: sources.length - before, pos: near(m.getStatus().position), audible: audible() };
+await advance(2.0);
+out.wrapped = { pos: near(m.getStatus().position), next: near(m.nextBoundaryTime - m.ctx.currentTime) };
+m.follow({ ...dm, paused: true }); await advance(0.3);
+out.followedPause = audible();
+m.follow({ ...dm, loop: [0.5, 1.5], pos: 1.0 }); await advance(1.0);
+out.followedLoop = near(m.getStatus().position);
 console.log(JSON.stringify(out));
 """
 
@@ -251,6 +276,17 @@ class EngineTransport(unittest.TestCase):
         self.assertTrue(self.out["stopPaused"])
         self.assertEqual(self.out["afterStopPaused"],
                          {"playing": False, "paused": False, "ctx": "running", "audible": 0})
+
+    def test_speed_changes_the_speed(self):
+        self.assertEqual(self.out["faster"], {"pos": 0.9, "source": 2})
+        self.assertEqual(self.out["fasterStill"], {"index": 1, "playing": True})
+
+    def test_following_another_player(self):
+        self.assertEqual(self.out["followed"], {"index": 1, "pos": 3.5, "volume": 50, "audible": 1})
+        self.assertEqual(self.out["smallDrift"], 0)
+        self.assertEqual(self.out["bigDrift"], {"restarts": 1, "pos": 2.5, "audible": 1})
+        self.assertEqual(self.out["wrapped"], {"pos": 2.5, "next": 1.5})
+        self.assertEqual((self.out["followedPause"], self.out["followedLoop"]), (0, 1.0))
 
     def test_an_old_stop_timer_leaves_a_new_playback_alone(self):
         self.assertEqual(self.out["replayAfterStop"], {"playing": True, "audible": 1})

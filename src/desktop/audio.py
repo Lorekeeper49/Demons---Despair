@@ -44,6 +44,12 @@ def title_theme() -> Song | None:
         return None
 
 
+def may_play_title_theme() -> bool:
+    """Not over what the DM is playing, on a player's page opened (or reloaded) at a table."""
+    from desktop.network import network
+    return not network.at_table or network.is_dm
+
+
 def title_theme_credit() -> str:
     """"<title> -- <credits>" for the title theme, or "" if it's unavailable."""
     song = title_theme()
@@ -56,7 +62,7 @@ async def start_title_theme(client: Client) -> None:
     """Load the title theme into the song player and start it, at the saved music volume. Never
     raises: the session just has no title music if it can't (or the page goes away mid-load)."""
     song = title_theme()
-    if song is None:
+    if song is None or client.id in music_player.loaded_songs or not may_play_title_theme():
         return
     try:
         await music_player.load_song(client, song)
@@ -110,6 +116,17 @@ def setup_audio_elements() -> None:
     ui.add_body_html(_audio_elements_html())
 
 
+# The pages with audio in them, oldest first, and who to tell of a new one (desktop/table_audio.py).
+_clients: list[Client] = []
+on_new_page = lambda: None  # noqa: E731
+
+
+def newest_client() -> Client | None:
+    """The page sounds from the DM's app are played in: the last one opened that's still there."""
+    _clients[:] = [c for c in _clients if c.has_socket_connection]
+    return _clients[-1] if _clients else None
+
+
 _background_tasks: set[asyncio.Task] = set()  # strong references, so a running task isn't garbage-collected
 
 
@@ -128,6 +145,9 @@ async def setup_persistent_audio(client: Client) -> None:
     await client.run_javascript(
         f'document.querySelector("#app").insertAdjacentHTML("beforebegin", {_audio_elements_html()!r});'
     )
+    if not (client.page and client.page.path == "/dm_display"):  # (the players' screen isn't the app)
+        _clients.append(client)
+        on_new_page()
     # Loading the (long) title theme takes a moment; don't hold the rest of the page up for it.
     _title_theme_task = asyncio.create_task(start_title_theme(client))
     _background_tasks.add(_title_theme_task)
@@ -283,6 +303,12 @@ async def change_ambience(
     )
 
 
+async def play_ambience_url(client: Client, url: str) -> None:
+    """Loop an ambience from an address, whole (one the DM's app sent: desktop/table_audio.py)."""
+    vol = options.get("ambience_volume", 0.5)
+    await client.run_javascript(_loop_js("ambience", 0.0, 99999.0, vol, src_url=url))
+
+
 async def stop_ambience(client: Client) -> None:
     await client.run_javascript(_stop_js("ambience"))
 
@@ -296,13 +322,19 @@ async def set_ambience_volume(client: Client, volume: float) -> None:
 
 async def play_sfx(client: Client, src: str) -> None:
     """Play a one-shot sound effect. Interrupts any currently playing SFX."""
-    url = sfx_url(src)
-    vol = options.get("sound_effects_volume", 0.5)
+    await play_once_url(client, "sfx", sfx_url(src))
+
+
+async def play_once_url(client: Client, kind: str, url: str | None) -> None:
+    """Play a sound ("sfx" or "voice") from an address once, or stop that kind (None)."""
+    if url is None:
+        await client.run_javascript(_stop_js(kind))
+        return
+    vol = options.get("sound_effects_volume" if kind == "sfx" else "voice_volume", 0.5)
     await client.run_javascript(f"""
     (function() {{
-        var a = document.getElementById('sfx');
+        var a = document.getElementById('{kind}');
         if (!a) return;
-        if (a._loopHandler) {{ a.removeEventListener('timeupdate', a._loopHandler); a._loopHandler = null; }}
         a.src = '{url}';
         a.volume = {vol:.3f};
         a.load();
@@ -339,18 +371,7 @@ async def play_voice(
 
     await stop_voice(client)
 
-    url = voice_url(src)
-    vol = options.get("voice_volume", 0.5)
-    await client.run_javascript(f"""
-    (function() {{
-        var a = document.getElementById('voice');
-        if (!a) return;
-        a.src = '{url}';
-        a.volume = {vol:.3f};
-        a.load();
-        a.play().catch(function(){{}});
-    }})();
-    """)
+    await play_once_url(client, "voice", voice_url(src))
 
     if subtitle_el is None:
         return

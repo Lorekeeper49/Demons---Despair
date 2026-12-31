@@ -31,6 +31,7 @@ from desktop.audio import setup_persistent_audio
 
 # core.models.prompt_roll's dialog for a person's roll (core itself has no UI).
 import desktop.roll_dialog  # noqa: F401
+import desktop.table_audio  # noqa: F401  (what the DM plays, at a table)
 app.on_connect(setup_persistent_audio)
 
 # dm_display is a real, separate page (opened in its own browser window on a

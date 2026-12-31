@@ -25,6 +25,7 @@ class TablesScreen(Page):
         super().__init__(**kw)
         self.url, self.name_text, self.dm = options["table_url"] or "wss://", "", False
         self.connecting = False
+        self.sound_line: Text | None = None
         # Who gets it stays put above the log, and the line to write in below it.
         self.people = Column(padding=(theme.PAD, 0, theme.PAD, theme.GAP), spacing=dp(6))
         self.people_scroll = ScrollView(do_scroll_x=False, bar_width=dp(4), size_hint_y=None, height=0)
@@ -87,7 +88,7 @@ class TablesScreen(Page):
     # ── Who gets it ─────────────────────────────────────────────────────────────
 
     def _fit_people(self) -> None:
-        self.people_scroll.height = min(self.people.height, dp(300)) if network.connected else 0
+        self.people_scroll.height = min(self.people.height, max(dp(300), Window.height * 0.45)) if network.connected else 0
 
     def _build_people(self) -> None:
         self.people.clear_widgets()
@@ -113,6 +114,9 @@ class TablesScreen(Page):
             self.people.add_widget(hint(line))
             leave = Btn("Leave the table", lambda: self.app.spawn(network.disconnect()), primary=False)
             leave.height = dp(32)
+            self.sound_line = None
+            if not network.is_dm:
+                self._sound(self.people)
             if not network.is_dm:  # (below who gets the messages, which has to stay in sight)
                 self._your_characters(self.people)
             self.people.add_widget(leave)
@@ -122,6 +126,27 @@ class TablesScreen(Page):
     def _chip(text: str, on: bool, press) -> Chip:
         chip = Chip(("[x] " if on else "[  ] ") + text, active=on, on_press=press)
         return chip
+
+    # ── What the DM plays ───────────────────────────────────────────────────────
+
+    def _sound(self, box) -> None:
+        audio = self.app.audio
+        box.add_widget(heading("Sound"))
+        chips = Flow()
+        chips.add_widget(self._chip("Hear what the DM plays", audio.on, lambda: self._turn_sound(not audio.on)))
+        box.add_widget(chips)
+        self.sound_line = hint(audio.line)
+        box.add_widget(self.sound_line)
+        if self.sound_changed not in audio.watchers:
+            audio.watchers.append(self.sound_changed)
+
+    def sound_changed(self) -> None:
+        if self.sound_line is not None:
+            self.sound_line.text = self.app.audio.line
+
+    def _turn_sound(self, on: bool) -> None:
+        self.app.audio.turn(on)
+        self.refresh()
 
     # ── Which characters this player is using ───────────────────────────────────
 

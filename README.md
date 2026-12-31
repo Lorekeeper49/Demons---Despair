@@ -116,6 +116,10 @@ for the multiplayer chat/session features, and a phone app (Android/iOS) built w
   that party. Tab locks, Action changes and what happens in a battle reach the player's own app and are
   saved there, and the player makes their own rolls on it. (The DM still plays out the turns on their
   screen: players can't take theirs from their own app yet.)
+- **Sound at a table** — what the DM plays in the DM Operator (music, ambience, sound effects, voice lines) is
+  heard on every player's phone or computer too, in step with the DM's. The files go through the table's
+  server (up to 100 MB each) and are kept by the players' apps, so a song is only sent once. Players can turn it
+  off on the Tables screen; the Music panel shows whether each player's app is ready.
 - **Chat** — while you're at a table, everyone in it can write to everyone else, from any screen:
   press the chat button in the corner (on a phone, *Chat* at the top). The list shows the DM and all
   the players, each with a tick. Everyone is ticked to begin with; untick anyone, the DM included, and

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import secrets
 import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -20,9 +21,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import uvicorn
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, HTMLResponse
 
+from server.files import Refused
 from server.join_page import JOIN_PAGE
 from server.manager import ROUTED_TYPES, ConnectionManager
 
@@ -56,6 +58,28 @@ async def health() -> dict:
 async def join() -> str:
     """Where a table's QR code leads: opens the phone app with this server's address filled in."""
     return JOIN_PAGE
+
+
+@app.api_route("/audio/{file_id}", methods=["GET", "HEAD"])
+async def get_audio(file_id: str) -> FileResponse:
+    """A sound the DM's playing, for the players' apps."""
+    path = manager.files.find(file_id)
+    if path is None:
+        raise HTTPException(404)
+    return FileResponse(path, media_type="application/octet-stream", headers={"X-Content-Type-Options": "nosniff"})
+
+
+@app.put("/audio/{file_id}")
+async def put_audio(file_id: str, request: Request) -> dict:
+    """One from the DM's app: only whoever's the DM right now has the key."""
+    key = manager.upload_key
+    if key is None or not secrets.compare_digest(request.headers.get("X-Upload-Key", "").encode(), key.encode()):
+        raise HTTPException(403)
+    try:
+        await manager.files.put(file_id, int(request.headers.get("Content-Length") or 0), request.stream())
+    except Refused as exc:
+        raise HTTPException(exc.status, str(exc)) from exc
+    return {}
 
 
 @app.websocket("/ws")

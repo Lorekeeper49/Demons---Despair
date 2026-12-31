@@ -11,6 +11,7 @@ options: dict = {
     "voice_volume": 0.5,
     "language": "English",
     "table_url": "",  # the table last joined (both apps' Tables screen starts with it)
+    "table_audio": True,  # whether a player hears what the DM plays (core/table_audio.py)
     "enemy_speed": "normal",  # how fast CPU turns play: a key of core.battle_setup.ENEMY_SPEEDS
 }
 

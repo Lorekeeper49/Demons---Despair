@@ -13,17 +13,23 @@ Current message types (server → client):
   roll_result  {"type": "roll_result",  "to": [dm], "id": str, "value": int}
   roll_cancel  {"type": "roll_cancel",  "to": [player], "id": str}
   sheets       {"type": "sheets",       "to": [dm], "characters": [...]}               the characters a player is using
+  audio        {"type": "audio",        "to": [player], "kind": str, ...}             what the DM's playing
+  audio_state  {"type": "audio_state",  "to": [dm], "state": str}                     whether a player hears it
+               (core/table_audio.py; the files themselves are server/files.py's)
+  upload_key   {"type": "upload_key", "key": str}   to the DM on joining: what their uploads must carry
   sheet_change {"type": "sheet_change", "to": [player], "uid": str, "token": str, "changes": {...}}
 
 Future message types (add routing in websocket_endpoint, handle in desktop/network.py):
   show_image  {"type": "show_image", "to": [...], "url": str, "title": str}
-  play_sound  {"type": "play_sound", "to": [...], "src": str}
 """
 from __future__ import annotations
 
 import asyncio
+import secrets
 from datetime import datetime
 from typing import TYPE_CHECKING
+
+from server.files import FileStore
 
 if TYPE_CHECKING:  # (only named in annotations)
     from fastapi import WebSocket
@@ -31,7 +37,8 @@ if TYPE_CHECKING:  # (only named in annotations)
 MAX_NAME = 40
 # Passed on as they are, to the people they name and never to everyone: the DM calling for a player's roll and
 # their app answering (desktop/roll_calls.py), and the characters players bring (core/table_party.py).
-ROUTED_TYPES = ("roll_request", "roll_cancel", "roll_ack", "roll_result", "sheets", "sheet_change")
+ROUTED_TYPES = ("roll_request", "roll_cancel", "roll_ack", "roll_result", "sheets", "sheet_change",
+                "audio", "audio_state")
 MAX_CHAT = 2000  # as core/network.py's
 
 class ConnectionManager:
@@ -39,6 +46,8 @@ class ConnectionManager:
         # name → WebSocket
         self._clients: dict[str, WebSocket] = {}
         self._dm: str | None = None  # the one of them who's the DM
+        self.files = FileStore()
+        self.upload_key: str | None = None  # what the DM's uploads must carry
         self._lock = asyncio.Lock()
 
     @property
@@ -60,16 +69,20 @@ class ConnectionManager:
                 return f"This table already has a DM: {self._dm}."
             self._clients[name] = ws
             if dm:
-                self._dm = name
+                self._dm, self.upload_key = name, secrets.token_urlsafe(32)
         await self._broadcast_system(f"{name} connected.")
         await self._broadcast_client_list()
+        if dm:
+            await self._send_one(name, {"type": "upload_key", "key": self.upload_key})
         return None
 
     async def unregister(self, name: str) -> None:
         async with self._lock:
             self._clients.pop(name, None)
             if self._dm == name:
-                self._dm = None
+                self._dm = self.upload_key = None
+            if not self._clients:
+                self.files.clear()
         await self._broadcast_system(f"{name} disconnected.")
         await self._broadcast_client_list()
 

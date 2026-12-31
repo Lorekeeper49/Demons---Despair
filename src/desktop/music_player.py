@@ -95,6 +95,11 @@ _ENGINE_JS = """
             this.pendingAdvance = undefined; // undefined = default behavior; {targetIndex: n|null, stopAfter} = queued
             this.nextBoundaryTime = null;    // ctx time the current region naturally ends/loops
             this.handoffScheduled = false;
+            // Where it's got to: `startPos` (seconds into the file) was heard at `startedAt`, at `rate`.
+            this.startedAt = 0;
+            this.startPos = 0;
+            this.rate = 1;
+            this.cameFrom = null;            // the region playing before a scheduled handoff
             this.songTitle = "";
             this._tickHandle = null;
             this._ctxPromise = null;
@@ -255,6 +260,23 @@ _ENGINE_JS = """
             return Math.max(0.01, 1 + this.speedPercent / 100);
         }
 
+        /** Seconds into the current region's file, a loop's wraps counted. */
+        _position() {
+            const region = this.regions[this.regionIndex];
+            if (!region || !this.ctx) return 0;
+            const { start, end } = this._regionBounds(region);
+            let pos = this.startPos + Math.max(0, this.ctx.currentTime - this.startedAt) * this.rate;
+            if ((this.manualLoop || region.loops) && pos >= end) pos = start + (pos - start) % (end - start);
+            return Math.min(pos, end);
+        }
+
+        /** Count from here on (before anything changes how the position moves). */
+        _markPosition() {
+            if (!this.ctx || this.ctx.currentTime < this.startedAt) return;
+            this.startPos = this._position();
+            this.startedAt = this.ctx.currentTime;
+        }
+
         // ── Core transport ──────────────────────────────────────────────
 
         _haltAll(when) {
@@ -305,6 +327,8 @@ _ENGINE_JS = """
                 src.loopEnd = end;
             }
             const startOffset = start + offsetIntoRegion;
+            const rate = this._effectiveRate();
+            src.playbackRate.value = rate;  // SoundTouch only undoes what this does to the pitch
             if (useLoop || region.end == null) {
                 src.start(atTime, startOffset);
             } else {
@@ -316,20 +340,23 @@ _ENGINE_JS = """
             // otherwise keep looping underneath the next segment forever.
             for (const old of this.sources) { try { old.stop(atTime); } catch (e) {} }
             this.sources = [src];
+            this.cameFrom = this.playing ? this.regionIndex : null;
+            this.startedAt = atTime;
+            this.startPos = startOffset;
+            this.rate = rate;
             this.regionIndex = index;
             this.playing = true;
             this.paused = false;
             this.handoffScheduled = false;
 
-            const rate = this._effectiveRate();
             if (useLoop) {
                 // No fixed natural end -- the next boundary is the next time this
                 // loop wraps back to `start`.
                 const period = (end - start) / rate;
                 if (this.ctx.currentTime <= atTime) {
                     // Not audible yet (still scheduled ahead) -- its first
-                    // boundary is one full period after it actually starts.
-                    this.nextBoundaryTime = atTime + period;
+                    // boundary is when it first gets to the loop's end.
+                    this.nextBoundaryTime = atTime + (end - startOffset) / rate;
                 } else {
                     // Already playing (e.g. recomputing after a live loop-point
                     // change) -- find the next period boundary after now.
@@ -489,7 +516,9 @@ _ENGINE_JS = """
 
         setLoop(start, end) {
             if (!this._ready()) return false;
+            this._markPosition();
             this.manualLoop = { start, end };
+            if (this.startPos >= end) this.startPos = start;  // (the source goes back to the loop's start)
             const src = this.sources[this.sources.length - 1];
             if (src) { src.loop = true; src.loopStart = start; src.loopEnd = end; }
             // Recompute the boundary against the new loop, keeping current phase.
@@ -503,11 +532,16 @@ _ENGINE_JS = """
 
         stopLooping() {
             if (!this._ready()) return false;
+            this._markPosition();
             this.manualLoop = null;
             const region = this.regions[this.regionIndex];
             const src = this.sources[this.sources.length - 1];
             if (src) { src.loop = !!(region && region.loops); }
             this.handoffScheduled = false;
+            if (this.playing && region) {
+                const { end } = this._regionBounds(region);
+                this.nextBoundaryTime = this.ctx.currentTime + (end - this.startPos) / this.rate;
+            }
         }
 
         _applyVolume(instant) {
@@ -531,12 +565,56 @@ _ENGINE_JS = """
             const p = this.stNode.parameters.get("playbackRate");
             if (instant) p.setValueAtTime(rate, this.ctx.currentTime);
             else p.linearRampToValueAtTime(rate, this.ctx.currentTime + RAMP);
-            // Existing scheduled boundary times were computed with the old rate;
-            // best-effort correction rather than a full reschedule.
-            if (this.playing && this.nextBoundaryTime != null) {
-                const remaining = Math.max(0, this.nextBoundaryTime - this.ctx.currentTime);
-                this.nextBoundaryTime = this.ctx.currentTime + remaining;
+            if (rate === this.rate) return;
+            for (const s of this.sources) {
+                if (instant) s.playbackRate.setValueAtTime(rate, this.ctx.currentTime);
+                else {
+                    s.playbackRate.setValueAtTime(this.rate, this.ctx.currentTime);
+                    s.playbackRate.linearRampToValueAtTime(rate, this.ctx.currentTime + RAMP);
+                }
             }
+            this._markPosition();
+            // The boundary comes that much sooner or later (a handoff already scheduled stays where it is).
+            if (this.playing && this.nextBoundaryTime != null && !this.handoffScheduled) {
+                const remaining = Math.max(0, this.nextBoundaryTime - this.ctx.currentTime);
+                this.nextBoundaryTime = this.ctx.currentTime + remaining * this.rate / rate;
+            }
+            this.rate = rate;
+        }
+
+        /** Play as the DM's player does (core/table_audio.py's `play`): only what's different changes, and
+            the position only if it's out by more than anyone would notice. */
+        follow(play) {
+            if (!this._ready()) return false;
+            const percent = play.volume * 100, pitch = Math.log2(play.pitch) * 100, speed = (play.rate - 1) * 100;
+            if (Math.abs(percent - this.volumePercent) > 0.01) this.setVolume(percent);
+            if (Math.abs(pitch - this.pitchPercent) > 0.01) this.setPitch(pitch);
+            if (Math.abs(speed - this.speedPercent) > 0.01) this.setSpeed(speed);
+            if (!play.playing || play.paused) {
+                if (this.playing) this.stopNow();
+                return true;
+            }
+            const loop = play.loop ? { start: play.loop[0], end: play.loop[1] } : null;
+            const sameLoop = JSON.stringify(loop) === JSON.stringify(this.manualLoop);
+            if (this.playing && sameLoop) {
+                if (this.ctx.currentTime < this.startedAt && play.region === this.cameFrom) return true;
+                if (play.region === this.regionIndex) {
+                    const { start, end } = this._regionBounds(this.regions[this.regionIndex]);
+                    let gap = Math.abs(this._position() - play.pos);
+                    if (loop || this.regions[this.regionIndex].loops) gap = Math.min(gap, Math.abs(end - start - gap));
+                    if (gap < 0.35) return true;
+                }
+            }
+            this.transportGen++;
+            this.pendingAdvance = undefined;
+            this.stopRequested = false;
+            this._haltAll();
+            this._restoreGain();
+            if (this.paused) this.ctx.resume();
+            this.manualLoop = loop;
+            const { start } = this._regionBounds(this.regions[play.region]);
+            this._playRegion(play.region, play.pos - start, this.ctx.currentTime + 0.02);
+            return true;
         }
 
         async setVolume(percent) { this.volumePercent = percent; this._applyVolume(false); }
@@ -555,6 +633,13 @@ _ENGINE_JS = """
                 pitchPercent: this.pitchPercent,
                 speedPercent: this.speedPercent,
                 manualLoop: this.manualLoop,
+                // For the players' apps (core/table_audio.py):
+                regions: this.regions.map(r => [r.bufferIndex, r.start,
+                    r.end != null ? r.end : this.buffers[r.bufferIndex].duration, r.loops]),
+                position: this._position(),
+                starting: this.playing && !!this.ctx && this.ctx.currentTime < this.startedAt,
+                rate: this._effectiveRate(),
+                pitch: Math.pow(2, this.pitchPercent / 100),
                 contextTime: this.ctx ? this.ctx.currentTime : 0,
                 ready: this._ready(),
                 load: this.loadStatus(),
@@ -582,7 +667,8 @@ async def _ensure_engine(client: Client) -> None:
         await client.run_javascript(_ENGINE_JS)
 
 
-def _music_url(path) -> str:
+def file_url(path) -> str:
+    """Where this app serves an audio file from wherever it is on this computer."""
     return f"/song_file/{_register_file(Path(path))}"
 
 
@@ -595,6 +681,7 @@ class SongLoadSuperseded(Exception):
 
 
 LOAD_POLL_SECONDS = 0.25
+loaded_songs: dict[str, Song] = {}  # client id -> the song its engine has ready
 
 
 async def load_song(
@@ -612,8 +699,9 @@ async def load_song(
     stops as the load starts, and no control acts until it's ready. Raises RuntimeError if the
     audio couldn't be loaded, SongLoadSuperseded if another load replaced this one.
     """
+    loaded_songs.pop(client.id, None)
     await _ensure_engine(client)
-    urls = [_music_url(seg.path) for seg in song.segments]
+    urls = [file_url(seg.path) for seg in song.segments]
     loop_flags = [seg.is_loop for seg in song.segments]
     # json.dumps, not repr() -- repr() of a Python bool list gives [True, False],
     # which isn't valid JS (it needs lowercase true/false); JSON syntax is a
@@ -634,6 +722,7 @@ async def load_song(
             if inspect.isawaitable(result):
                 await result
         if load.get("state") == "ready":
+            loaded_songs[client.id] = song
             return
         if load.get("state") == "error":
             raise RuntimeError(load.get("error") or "the audio couldn't be loaded")
@@ -733,6 +822,12 @@ async def set_speed(client: Client, percent: float) -> None:
     """-100 to 100. Independent of pitch. 0 = normal speed, -100 = stopped, 100 = double speed."""
     await _ensure_engine(client)
     await client.run_javascript(f"window.__dndMusic.setSpeed({float(percent)})")
+
+
+async def follow(client: Client, play: dict) -> None:
+    """Play as the DM's player does: `play` as in core/table_audio.py."""
+    await _ensure_engine(client)
+    await client.run_javascript(f"window.__dndMusic.follow({json.dumps(play)})")
 
 
 async def get_status(client: Client) -> dict:
